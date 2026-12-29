@@ -1,0 +1,26 @@
+# Android / Gradle
+.gradle/
+local.properties
+.worktree/
+.idea/
+*.iml
+.externalNativeBuild/
+.cxx/
+captures/
+build/
+app/build/
+*/build/
+
+# Signing secrets — never commit these
+*.jks
+*.keystore
+keystore.properties
+key.properties
+.env
+.env.*
+!.env.example
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.log
