@@ -432,7 +432,11 @@ fun LightOSScreen() {
             .joinToString(" • ")
             .ifEmpty { "LightOS" }
     }
-    val qDisplay = if (aiBusy) aiCurrentQ else (latest?.q ?: "")
+    val echoText = when {
+        aiBusy && aiCurrentQ.isNotEmpty() -> aiCurrentQ
+        aiBusy -> ""
+        else -> latest?.q ?: ""
+    }
     val aDisplay = if (aiBusy) aiStreamingText + " ▌" else (latest?.a ?: "")
 
     val dotsProgress by remember(listState, visibleTools.size) {
@@ -491,23 +495,13 @@ fun LightOSScreen() {
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(Modifier.height(4.dp))
-                            if (qDisplay.isNotEmpty()) {
-                                Text(
-                                    qDisplay,
-                                    color = GrayQ,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 15.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                             if (aDisplay.isNotEmpty()) {
                                 Text(
                                     aDisplay,
                                     color = Color(0xFFFAFAFA),
                                     fontSize = 13.sp,
                                     lineHeight = 17.sp,
-                                    maxLines = 3,
+                                    maxLines = 4,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -771,14 +765,31 @@ fun LightOSScreen() {
                         }
                     }
 
-                    // ---- bottom AI controls: icon-only so the text field stays wide ----
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = zonePad, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
+                    // ---- bottom AI controls: question echo + icon-only row (wide text field) ----
+                    Column(Modifier.fillMaxWidth().padding(horizontal = zonePad)) {
+                        Box(
+                            Modifier.fillMaxWidth().height(18.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (echoText.isNotEmpty()) {
+                                Text(
+                                    echoText,
+                                    color = GrayQ,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
                         CircleIconButton(
                             icon = Icons.Default.Mic,
                             desc = "Bicara",
@@ -794,15 +805,18 @@ fun LightOSScreen() {
                             keyboardActions = KeyboardActions(onSend = { onSendText() }),
                             modifier = Modifier
                                 .weight(1f)
+                                .height(40.dp)
                                 .clip(RoundedCornerShape(50))
                                 .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
                                 .background(Color.White.copy(alpha = 0.06f))
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp),
                             decorationBox = { inner ->
-                                if (aiInput.isEmpty()) {
-                                    Text("Pesan…", color = GrayDim, fontSize = 13.sp)
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                                    if (aiInput.isEmpty()) {
+                                        Text("Pesan…", color = GrayDim, fontSize = 13.sp)
+                                    }
+                                    inner()
                                 }
-                                inner()
                             }
                         )
                         CircleIconButton(
@@ -822,6 +836,7 @@ fun LightOSScreen() {
                             },
                             dimmed = !voiceOn
                         )
+                        }
                     }
                 }
             }
@@ -873,23 +888,29 @@ private fun CircleIconButton(
 ) {
     Box(
         Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(if (active) Color.White else Color.Transparent)
-            .border(1.dp, if (active) Color.White else Color.White.copy(alpha = 0.35f), CircleShape)
+            .size(48.dp)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            icon,
-            contentDescription = desc,
-            tint = when {
-                active -> Color.Black
-                dimmed -> Color.White.copy(alpha = 0.45f)
-                else -> Color.White
-            },
-            modifier = Modifier.size(18.dp)
-        )
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (active) Color.White else Color.Transparent)
+                .border(1.dp, if (active) Color.White else Color.White.copy(alpha = 0.35f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = desc,
+                tint = when {
+                    active -> Color.Black
+                    dimmed -> Color.White.copy(alpha = 0.45f)
+                    else -> Color.White
+                },
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
 
