@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview LightOS — Light Phone III di Infinix GT 30 Pro</title>
+<style>
+  :root{
+    --bg:#e9e6e0; --panel:#ffffff; --panel2:#f7f6f3; --line:#d9d7d0;
+    --text:#171717; --muted:#5f6066; --accent:#111111;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(900px 600px at 15% -10%, rgba(255,255,255,.85), transparent 60%),
+      radial-gradient(700px 500px at 110% 10%, rgba(255,255,255,.55), transparent 60%),
+      linear-gradient(180deg,#f4f2ed 0%, #e7e4de 55%, #dbd8d1 100%);
+    color:var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    min-height:100vh;
+  }
+  .layout{
+    max-width:1180px; margin:0 auto; padding:22px 20px 40px;
+    display:grid; grid-template-columns:minmax(300px,430px) minmax(320px,1fr);
+    gap:30px; align-items:start;
+  }
+  @media (max-width:900px){
+    .layout{grid-template-columns:1fr; padding:16px 14px 34px}
+    .stage-wrap{position:static !important}
+  }
+  .stage-wrap{position:sticky; top:18px}
+  .stage-caption{max-width:430px; margin:12px auto 0; color:var(--muted); font-size:13px; line-height:1.5; text-align:center}
+  .stage-caption b{color:#171717}
+
+  /* ---------- Perangkat Infinix GT 30 Pro (frame + tombol) ---------- */
+  .gt-device{
+    position:relative;
+    width:min(94vw, 400px, calc(94vh * 75.8 / 163.7));
+    aspect-ratio:75.8 / 163.7;
+    margin:0 auto;
+    padding:14px 10px 24px;
+    background:linear-gradient(100deg,#e3e5e9 0%,#aeb4bd 16%,#cfd3d9 48%,#969da7 82%,#dde0e5 100%);
+    border:1px solid #a8adb6;
+    border-radius:38px;
+    box-shadow:0 28px 70px rgba(0,0,0,.30), 0 6px 18px rgba(0,0,0,.20), inset 0 1px 0 rgba(255,255,255,.85), inset 0 -2px 5px rgba(70,76,86,.55);
+  }
+  .layout.actual-size .gt-device{width:75.8mm; height:163.7mm; aspect-ratio:auto; max-height:none}
+  .layout.actual-size .stage-wrap{position:static}
+  .gt-btn{
+    position:absolute; right:-5px; width:6px; z-index:20;
+    background:linear-gradient(90deg,#8f959e,#d4d8de);
+    border:1px solid #6d727b; border-radius:0 4px 4px 0;
+    box-shadow:1px 1px 3px rgba(0,0,0,.28);
+  }
+  .gt-btn-power{top:21%; height:10.5%}
+  .gt-btn-vol-up{top:34.5%; height:8%}
+  .gt-btn-vol-down{top:44%; height:8%}
+  .gt-bottom{
+    position:absolute; bottom:6px; left:50%; transform:translateX(-50%); z-index:20;
+    display:flex; align-items:center; gap:12px;
+  }
+  .gt-speaker{
+    width:52px; height:8px;
+    background-image:radial-gradient(circle,#000 0 1.6px,#6b6b73 2.1px,transparent 2.7px);
+    background-size:9px 8px; background-repeat:repeat-x;
+  }
+  .gt-usbc{width:24px; height:9px; border:1.5px solid #77777f; border-radius:99px; background:#050506; box-shadow:inset 0 0 3px #000}
+  .gt-sim{width:30px; height:2px; border-radius:99px; background:#4b4b52}
+
+  /* ---------- Layar Infinix GT 30 Pro (di dalam frame) ---------- */
+  .gt-phone{
+    position:relative;
+    width:100%; height:100%;
+    background:#000;
+    border:none;
+    border-radius:26px;
+    overflow:hidden;
+  }
+  .gt-status{
+    position:absolute; inset:0 0 auto 0; height:6.5%; z-index:40;
+    display:flex; align-items:flex-start; justify-content:space-between;
+    padding:3.2% 7% 0; color:#e4e4e7; font-size:11px; letter-spacing:.02em;
+    pointer-events:none;
+  }
+  .gt-status .icons{display:flex; gap:5px; align-items:center; opacity:.9}
+  .punch{
+    position:absolute; top:1.45%; left:50%; transform:translateX(-50%); z-index:41;
+    width:13px; height:13px; border-radius:50%;
+    background:radial-gradient(circle at 38% 35%, #3f3f46 0 18%, #0b0b10 45%, #000 70%);
+    box-shadow:0 0 0 2px #050505, inset 0 0 2px #000;
+    pointer-events:none;
+  }
+  .gesture-bar{
+    position:absolute; bottom:1.3%; left:50%; transform:translateX(-50%); z-index:40;
+    width:38%; height:5px; border-radius:99px; background:rgba(255,255,255,.75);
+    pointer-events:none;
+  }
+  .hidden{display:none !important}
+
+  /* ---------- Badan virtual Light Phone III di dalam layar ---------- */
+  .lp-body{
+    position:absolute; left:50%; top:22.5%; transform:translateX(-50%);
+    width:94%; height:64%; aspect-ratio:auto;
+    background:transparent;
+    border:none;
+    border-radius:0;
+    box-shadow:none;
+    display:flex; flex-direction:column;
+    transition:width .45s ease, height .45s ease, top .45s ease;
+    z-index:10;
+  }
+  .gt-phone.fullbleed .lp-body{
+    width:100%; height:100%; aspect-ratio:auto; top:0; transform:translateX(-50%);
+    border-radius:0;
+  }
+  .gt-phone.fullbleed .lp-topbar,.gt-phone.fullbleed .lp-screen{top:0}
+  .gt-phone.fullbleed .lp-wheel{top:25%}
+  .lp-wheel{
+    position:absolute; left:-9px; top:calc(48.28% - 31px); width:15px; height:62px; z-index:12;
+    background:repeating-linear-gradient(180deg,#3a3a3e 0 3px,#050505 3px 6px);
+    border:1px solid #000; border-radius:8px 3px 3px 8px;
+    box-shadow:-2px 2px 6px rgba(0,0,0,.6); cursor:pointer;
+  }
+  .lp-wheel:hover{filter:brightness(1.5)}
+  .lp-sidebtn{
+    position:absolute; right:-7px; top:17%; width:11px; height:46px; z-index:12;
+    background:linear-gradient(90deg,#101012,#2c2c30); border:1px solid #000;
+    border-radius:3px 8px 8px 3px; cursor:pointer;
+  }
+  .lp-sidebtn2{
+    position:absolute; right:-6px; top:31%; width:9px; height:34px; z-index:12;
+    background:#17171a; border:1px solid #000; border-radius:3px 7px 7px 3px;
+  }
+
+  .lp-topbar{height:8%; position:relative; top:-11.24%; flex:0 0 auto}
+  .lp-earpiece{
+    position:absolute; left:50%; top:48%; width:33%; height:3px; border-radius:99px;
+    background:#000; box-shadow:inset 0 1px 1px rgba(255,255,255,.08);
+  }
+
+  .lp-screen{
+    flex:1 1 auto; margin:0 4.6%; position:relative; top:-11.24%; overflow:hidden; container-type:size;
+    background:
+      radial-gradient(120% 90% at 18% 0%, rgba(255,255,255,.075), transparent 46%),
+      #040404;
+    border:none; border-radius:0;
+    color:#f8fafc;
+  }
+  /* ---------- Tampilan di dalam layar LPIII ---------- */
+  .view{position:absolute; inset:0; padding:16px 18px; padding:4cqh 18px; display:flex; flex-direction:column}
+  .view[hidden]{display:none !important}
+
+  .tools-head{display:block; text-align:center; padding-bottom:16px; padding-bottom:4.2cqh}
+  .tools-time{font-size:clamp(30px,8vw,38px); font-size:10cqh; font-weight:300; line-height:1.1}
+  .tools-date{font-size:13px; font-size:3.4cqh; line-height:1.25; color:#a1a1aa; margin-top:5px; margin-top:1.3cqh; text-align:center}
+  .tool-scroll{overflow-y:auto; scrollbar-width:none; margin:6px -6px 0; margin-top:1.6cqh; padding:0 6px}
+  .tool-scroll::-webkit-scrollbar{display:none}
+  .tool-row{
+    padding:16px 12px; padding:4.35cqh 12px;
+    font-size:clamp(21px,5.6vw,27px); font-size:7.2cqh; line-height:1.22; font-weight:700;
+    cursor:pointer; white-space:nowrap; text-align:center;
+    display:flex; justify-content:center; align-items:center;
+  }
+  .scroll-dots{
+    position:absolute; right:9px; top:56%; transform:translateY(-50%); z-index:4;
+    display:flex; flex-direction:column; gap:7px; pointer-events:none;
+  }
+  .scroll-dots span{width:7px; height:7px; border-radius:50%; border:1.5px solid rgba(255,255,255,.85)}
+  .scroll-dots span.on{background:#fff}
+
+  /* ---------- Zona AI mockup: strip atas & percakapan bawah ---------- */
+  .ai-top{
+    position:absolute; left:7.3%; right:7.3%; top:7.6%; height:8.8%; z-index:15;
+    display:flex; flex-direction:column; color:#e4e4e7;
+  }
+  .ai-strip{
+    flex:0 0 auto; text-align:center; margin-bottom:4px;
+    color:#a1a1aa; font-size:11px; letter-spacing:.14em; text-transform:uppercase;
+  }
+  .ai-strip.on{color:#fff}
+  .ai-zone{
+    position:absolute; left:7.3%; right:7.3%; bottom:5.2%; z-index:15;
+    color:#e4e4e7;
+  }
+  .ai-latest{flex:1 1 auto; min-height:0; overflow:hidden; cursor:pointer}
+  .ai-q{font-size:11.5px; color:#8b8b93; line-height:1.35; margin:0 0 2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .ai-a{font-size:13px; color:#fafafa; line-height:1.4; margin:0}
+  .ai-a.streaming::after{content:"▌"; margin-left:2px; animation:aiBlink 1s steps(1) infinite}
+  @keyframes aiBlink{0%,49%{opacity:1}50%,100%{opacity:0}}
+  .ai-full-log{flex:1 1 auto; min-height:0; overflow-y:auto; scrollbar-width:none; padding-right:2px}
+  .ai-full-log::-webkit-scrollbar{display:none}
+  .ai-back{
+    flex:0 0 auto; align-self:flex-start; margin-top:10px; background:transparent; color:#fff;
+    border:1px solid rgba(255,255,255,.45); border-radius:99px; padding:10px 16px; cursor:pointer; font-size:14px; font-family:inherit;
+  }
+  .ai-line{font-size:12.5px; line-height:1.4; margin:0 0 5px}
+  .ai-line b{color:#71717a; font-size:10px; letter-spacing:.12em; text-transform:uppercase; margin-right:7px; font-weight:600}
+  .ai-line.ai-user{color:#fafafa}
+  .ai-controls{
+    flex:0 0 auto; display:flex; gap:7px; align-items:center;
+    border-top:1px solid rgba(255,255,255,.14); padding-top:8px;
+  }
+  .ai-controls button{
+    flex:0 0 auto; background:transparent; color:#e4e4e7; border:1px solid rgba(255,255,255,.35);
+    border-radius:99px; padding:6px 12px; font-size:12px; cursor:pointer; font-family:inherit;
+  }
+  .ai-controls button.listening{background:#f5f5f4; color:#000; border-color:#f5f5f4; font-weight:600}
+  .ai-controls .ai-icon-btn{
+    width:38px; height:38px; padding:0; border-radius:50%;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .ai-controls .ai-icon-btn svg{width:18px; height:18px}
+  .ai-controls .ai-icon-btn.off{opacity:.45}
+  .ai-controls input{
+    flex:1 1 auto; min-width:0; background:rgba(255,255,255,.06); color:#fff;
+    border:1px solid rgba(255,255,255,.25); border-radius:99px; padding:6px 12px; font-size:13px; font-family:inherit;
+  }
+  .ai-controls input::placeholder{color:#71717a}
+  .ai-controls input:focus{outline:none; border-color:rgba(255,255,255,.6)}
+  .gt-phone.fullbleed .ai-top,.gt-phone.fullbleed .ai-zone{display:none}
+
+  .searchbox{
+    border:1px solid rgba(255,255,255,.35); border-radius:99px; padding:10px 14px;
+    color:#a1a1aa; font-size:14px; margin:10px 0 6px;
+  }
+  .app-row{padding:11px 8px; border-bottom:1px solid rgba(255,255,255,.08); font-size:16px; display:flex; justify-content:space-between}
+  .app-row span:last-child{color:#71717a; font-size:12px}
+
+  .config-row{display:flex; justify-content:space-between; align-items:center; padding:10.5px 4px; border-bottom:1px solid rgba(255,255,255,.09); font-size:16px}
+  .toggle{
+    min-width:86px; border:1px solid rgba(255,255,255,.4); background:transparent; color:#e4e4e7;
+    border-radius:99px; padding:6px 10px; font-size:12px; cursor:pointer;
+  }
+  .toggle[aria-pressed="true"]{background:#f5f5f4; color:#000; border-color:#f5f5f4; font-weight:600}
+
+  .detail{position:absolute; inset:0; background:#050505; padding:22px 20px; display:flex; flex-direction:column; z-index:5}
+  .detail[hidden]{display:none !important}
+  .detail h3{margin:34px 0 10px; font-size:30px; font-weight:400}
+  .detail p{color:#a1a1aa; line-height:1.6; font-size:15px}
+  .detail .back{
+    align-self:flex-start; margin-top:auto; background:transparent; color:#fff;
+    border:1px solid rgba(255,255,255,.45); border-radius:99px; padding:10px 16px; cursor:pointer; font-size:14px;
+  }
+
+  /* ---------- Panel kanan ---------- */
+  .panel{display:grid; gap:16px}
+  .card{background:linear-gradient(180deg,var(--panel2),var(--panel)); border:1px solid var(--line); border-radius:20px; padding:20px; box-shadow:0 12px 32px rgba(0,0,0,.07)}
+  .badge{display:inline-block; font-size:11px; letter-spacing:.12em; color:#fff; background:#111111; border-radius:99px; padding:5px 10px; font-weight:700}
+  h1{font-size:clamp(26px,3.4vw,38px); line-height:1.12; margin:14px 0 10px; font-weight:650}
+  h2{font-size:17px; margin:0 0 12px}
+  p{color:var(--muted); line-height:1.65; margin:8px 0}
+  p b, li b{color:#171717}
+  ul{color:var(--muted); line-height:1.65; margin:8px 0; padding-left:20px}
+  .seg{display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 4px}
+  .seg button{
+    background:#ffffff; color:#27272a; border:1px solid var(--line); border-radius:99px;
+    padding:9px 13px; font-size:13.5px; cursor:pointer;
+  }
+  .seg button.active{background:#111111; color:#ffffff; border-color:#111111; font-weight:650}
+  .checkrow{display:flex; align-items:center; gap:10px; padding:7px 0; color:#27272a; font-size:14.5px; cursor:pointer}
+  .checkrow input{width:17px; height:17px; accent-color:#111111}
+  .spec{display:grid; grid-template-columns:1fr auto; gap:8px 14px; font-size:14px}
+  .spec dt{color:var(--muted)} .spec dd{margin:0; text-align:right; color:#171717; font-variant-numeric:tabular-nums}
+  .note{border-left:3px solid #111111; padding-left:12px}
+  .small{font-size:13px}
+  code{background:#ffffff; border:1px solid var(--line); border-radius:6px; padding:1px 6px; color:#171717; font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="layout">
+  <!-- STAGE: layar GT 30 Pro -->
+  <div class="stage-wrap">
+    <div class="gt-device" id="gtDevice" title="Infinix GT 30 Pro">
+      <div class="gt-btn gt-btn-power" title="Tombol power"></div>
+      <div class="gt-btn gt-btn-vol-up" title="Volume atas"></div>
+      <div class="gt-btn gt-btn-vol-down" title="Volume bawah"></div>
+    <div class="gt-phone" id="gtPhone" title="Layar Infinix GT 30 Pro">
+      <div class="gt-status" id="gtStatus">
+        <span id="gtTime">--:--</span>
+        <span class="icons"><span>5G</span><span>▰▰▰▱</span><span class="battery-pct">86%</span></span>
+      </div>
+      <div class="punch" id="punchHole"></div>
+      <div class="gesture-bar" id="gestureBar"></div>
+
+      <!-- Badan virtual Light Phone III -->
+      <div class="lp-body" id="lpBody">
+        <div class="lp-wheel" id="wheel" title="Klik untuk pindah pilihan (simulasi clickable wheel)" role="button" aria-label="Pindah pilihan tools"></div>
+        <div class="lp-sidebtn" id="shutter" title="Tombol shutter samping (konsep: buka Kamera)"></div>
+        <div class="lp-sidebtn2"></div>
+
+        <div class="lp-topbar">
+          <div class="lp-earpiece"></div>
+        </div>
+
+        <div class="lp-screen">
+          <!-- TOOLS -->
+          <section class="view" id="view-tools">
+            <div class="tools-head">
+              <div><div class="tools-time" id="toolsTime">--:--</div><div class="tools-date" id="toolsDate"></div></div>
+            </div>
+            <div class="tool-scroll" id="toolList"></div>
+            <div class="scroll-dots" aria-hidden="true"><span></span><span class="on"></span><span></span></div>
+          </section>
+
+          <!-- DRAWER -->
+          <section class="view" id="view-drawer" hidden>
+            <div class="tools-head"><div><div class="tools-time">Semua Aplikasi</div></div></div>
+            <div class="searchbox">Cari aplikasi…</div>
+            <div class="tool-scroll" id="appList"></div>
+          </section>
+
+          <!-- CONFIG -->
+          <section class="view" id="view-config" hidden>
+            <div class="tools-head"><div><div class="tools-time">Atur Tools</div></div></div>
+            <div class="tool-scroll" id="configList"></div>
+          </section>
+
+          <!-- AI: percakapan lengkap -->
+          <section class="view" id="view-ai" hidden>
+            <div class="tools-head"><div><div class="tools-time">Asisten</div></div></div>
+            <div class="ai-full-log" id="aiFullLog">
+              <p class="ai-line ai-user"><b>Kamu</b>Buatkan pengingat belajar jam 7 malam</p>
+              <p class="ai-line"><b>Asisten</b>Siap — pengingat belajar pukul 19:00 dibuat.</p>
+            </div>
+            <button type="button" class="ai-back" id="aiBack">‹ Kembali</button>
+          </section>
+
+          <!-- DETAIL -->
+          <div class="detail" id="detail" hidden>
+            <h3 id="detailTitle"></h3>
+            <p id="detailDesc"></p>
+            <button class="back" id="detailBack">‹ Kembali</button>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="ai-top" id="aiTop">
+        <div class="ai-strip" id="aiStrip"><span id="aiStripText">Alarm 06:00 • Baterai 86%</span></div>
+        <div class="ai-latest" id="aiLatest" title="Ketuk untuk percakapan lengkap">
+          <p class="ai-q" id="aiQ">Buatkan pengingat belajar jam 7 malam</p>
+          <p class="ai-a" id="aiA">Siap — pengingat belajar pukul 19:00 dibuat.</p>
+        </div>
+      </div>
+      <div class="ai-zone" id="aiZone">
+        <div class="ai-controls">
+          <button type="button" id="aiMicBtn" class="ai-icon-btn" aria-label="Bicara"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
+          <input id="aiTextInput" type="text" placeholder="Pesan…" aria-label="Tulis pesan untuk asisten (mockup)">
+          <button type="button" id="aiSendBtn" class="ai-icon-btn" aria-label="Kirim"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg></button>
+          <button type="button" id="aiVoiceBtn" class="ai-icon-btn" aria-pressed="true" aria-label="Suara jawaban"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg></button>
+        </div>
+      </div>
+    </div>
+      <div class="gt-bottom" title="Speaker, USB-C, dan SIM tray GT 30 Pro">
+        <span class="gt-speaker"></span><span class="gt-usbc"></span><span class="gt-sim"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- PANEL KONTROL & SPEC -->
+  <div class="panel">
+    <section class="card">
+      <div class="seg" id="layoutSeg">
+        <button data-layout="lp" class="active">1:1 Light Phone III</button>
+        <button data-layout="full">Sesuaikan layar GT 30 Pro</button>
+      </div>
+      <div class="seg" id="viewSeg">
+        <button data-view="tools" class="active">Daftar Tools</button>
+        <button data-view="drawer">Semua Aplikasi</button>
+        <button data-view="config">Pengaturan Tools</button>
+      </div>
+      <label class="checkrow"><input type="checkbox" id="chkPunch" checked> Kamera punch-hole di tengah atas</label>
+      <label class="checkrow"><input type="checkbox" id="chkStatus" checked> Status bar Android (XOS)</label>
+      <label class="checkrow"><input type="checkbox" id="chkGesture" checked> Gesture bar bawah</label>
+      <label class="checkrow"><input type="checkbox" id="chkActualSize"> Ukuran perkiraan 1:1 di layar (75,8 × 163,7 mm)</label>
+    </section>
+
+  </div>
+</div>
+
+<script>
+  const TOOLS = [
+    {id:'telepon', label:'Telepon', desc:'Membuka aplikasi Telepon asli di GT 30 Pro untuk panggilan.'},
+    {id:'pesan', label:'Pesan', desc:'Membuka aplikasi pesan/SMS asli.'},
+    {id:'kamera', label:'Kamera', desc:'Membuka Kamera asli GT 30 Pro. Hasil foto tetap berwarna seperti aslinya — yang hitam-putih hanya permukaan LightOS.'},
+    {id:'album', label:'Album', desc:'Membuka galeri foto asli.'},
+    {id:'musik', label:'Musik', desc:'Membuka aplikasi musik pilihanmu.'},
+    {id:'rute', label:'Rute', desc:'Membuka Peta dan navigasi.'},
+    {id:'catatan', label:'Catatan', desc:'Membuka aplikasi catatan.'},
+    {id:'kalkulator', label:'Kalkulator', desc:'Membuka kalkulator.'},
+    {id:'alarm', label:'Alarm', desc:'Membuka jam/alarm asli.'},
+    {id:'timer', label:'Timer', desc:'Membuka timer/stopwatch asli.'},
+    {id:'kalender', label:'Kalender', desc:'Membuka kalender asli.'},
+    {id:'cuaca', label:'Cuaca', desc:'Membuka informasi cuaca pilihanmu.'},
+    {id:'hotspot', label:'Hotspot', desc:'Membuka pengaturan hotspot Android.'},
+    {id:'authenticator', label:'Authenticator', desc:'Membuka aplikasi kode verifikasi 2FA.'},
+    {id:'game', label:'Game Space', desc:'Jalan keluar ke mode gaming GT 30 Pro — permainan favoritmu tetap satu ketukan pergi, tanpa memenuhi home.'},
+    {id:'pengaturan', label:'Pengaturan LightOS', desc:'Mengatur tools yang tampil, urutan daftar, dan tampilan. Membuka layar Pengaturan Tools pada preview ini.', action:'config'}
+  ];
+  const APPS = ['WhatsApp','Instagram','TikTok','YouTube','Chrome','Mobile Legends','Play Store','Pengaturan Android','Galeri','File Manager'];
+  const visible = new Set(TOOLS.map(t=>t.id));
+  let selectedToolId = TOOLS[0].id;
+
+  const $ = (s)=>document.querySelector(s);
+  const toolList = $('#toolList'), configList = $('#configList'), appList = $('#appList');
+
+  const TOOL_ORDER = ['telepon','alarm','album','kalender','kamera','catatan','pesan','musik','rute','kalkulator','timer','cuaca','hotspot','authenticator','game','pengaturan'];
+  function orderedTools(){ return TOOL_ORDER.map(id=>TOOLS.find(t=>t.id===id)).filter(Boolean); }
+  function visibleTools(){ return orderedTools().filter(t=>visible.has(t.id)); }
+
+  function renderTools(){
+    toolList.innerHTML = '';
+    visibleTools().forEach(t=>{
+      const row = document.createElement('div');
+      row.className = 'tool-row' + (t.id===selectedToolId ? ' selected' : '');
+      row.dataset.id = t.id;
+      row.innerHTML = '<span>'+t.label+'</span>';
+      row.addEventListener('click', ()=>{ selectedToolId=t.id; renderTools(); openTool(t); });
+      toolList.appendChild(row);
+    });
+    updateScrollDots();
+  }
+  const scrollDots = document.querySelectorAll('.scroll-dots span');
+  function updateScrollDots(){
+    const max = toolList.scrollHeight - toolList.clientHeight;
+    const p = max > 0 ? toolList.scrollTop / max : 0.5;
+    const idx = p < 0.34 ? 0 : (p > 0.66 ? 2 : 1);
+    scrollDots.forEach((d,i)=>d.classList.toggle('on', i===idx));
+  }
+  toolList.addEventListener('scroll', updateScrollDots);
+  function renderConfig(){
+    configList.innerHTML = '';
+    orderedTools().forEach(t=>{
+      const row = document.createElement('div');
+      row.className = 'config-row';
+      const on = visible.has(t.id);
+      row.innerHTML = '<span>'+t.label+'</span>';
+      const btn = document.createElement('button');
+      btn.className='toggle'; btn.setAttribute('aria-pressed', on); btn.textContent = on ? 'Tampil' : 'Sembunyi';
+      btn.addEventListener('click', ()=>{
+        if(visible.has(t.id)) visible.delete(t.id); else visible.add(t.id);
+        if(!visibleTools().some(x=>x.id===selectedToolId)) selectedToolId = visibleTools()[0]?.id;
+        renderTools(); renderConfig();
+      });
+      row.appendChild(btn); configList.appendChild(row);
+    });
+  }
+  function renderApps(){
+    appList.innerHTML='';
+    APPS.forEach(a=>{
+      const row=document.createElement('div'); row.className='app-row';
+      row.innerHTML='<span>'+a+'</span><span>Android</span>'; appList.appendChild(row);
+    });
+  }
+
+  function showView(name){
+    ['tools','drawer','config','ai'].forEach(v=>{ $('#view-'+v).hidden = (v!==name); });
+    $('#detail').hidden = true;
+    document.querySelectorAll('#viewSeg button').forEach(b=>b.classList.toggle('active', b.dataset.view===name));
+  }
+  function openTool(t){
+    if(t.action==='config'){ showView('config'); return; }
+    $('#detailTitle').textContent = t.label;
+    $('#detailDesc').textContent = t.desc;
+    $('#detail').hidden = false;
+  }
+
+  // jam & tanggal Indonesia
+  function tick(){
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2,'0');
+    const mm = String(now.getMinutes()).padStart(2,'0');
+    const time = hh + ':' + mm;
+    ['#toolsTime','#gtTime'].forEach(s=>{ const el=document.querySelector(s); if(el) el.textContent=time; });
+    const date = new Intl.DateTimeFormat('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(now);
+    $('#toolsDate').textContent = date;
+  }
+  tick(); setInterval(tick, 1000);
+  if(navigator.getBattery){ navigator.getBattery().then(b=>{
+    const upd=()=>document.querySelectorAll('.battery-pct').forEach(el=>el.textContent=Math.round(b.level*100)+'%');
+    upd(); b.addEventListener('levelchange', upd);
+  }).catch(()=>{}); }
+
+  // interaksi
+  $('#detailBack').addEventListener('click', ()=>{ $('#detail').hidden=true; });
+  $('#wheel').addEventListener('click', ()=>{
+    const list = visibleTools(); if(!list.length) return;
+    const i = list.findIndex(t=>t.id===selectedToolId);
+    selectedToolId = list[(i+1)%list.length].id;
+    renderTools();
+    const el = toolList.querySelector('[data-id="'+selectedToolId+'"]');
+    if(el) el.scrollIntoView({block:'nearest'});
+  });
+  $('#shutter').addEventListener('click', ()=>{
+    showView('tools');
+    const cam = TOOLS.find(t=>t.id==='kamera');
+    selectedToolId='kamera'; renderTools(); openTool(cam);
+  });
+
+  document.querySelectorAll('#viewSeg button').forEach(b=>b.addEventListener('click', ()=>showView(b.dataset.view)));
+  document.querySelectorAll('#layoutSeg button').forEach(b=>b.addEventListener('click', ()=>{
+    document.querySelectorAll('#layoutSeg button').forEach(x=>x.classList.toggle('active', x===b));
+    $('#gtPhone').classList.toggle('fullbleed', b.dataset.layout==='full');
+  }));
+  $('#chkPunch').addEventListener('change', e=>$('#punchHole').classList.toggle('hidden', !e.target.checked));
+  $('#chkStatus').addEventListener('change', e=>$('#gtStatus').classList.toggle('hidden', !e.target.checked));
+  $('#chkGesture').addEventListener('change', e=>$('#gestureBar').classList.toggle('hidden', !e.target.checked));
+  $('#chkActualSize').addEventListener('change', e=>document.querySelector('.layout').classList.toggle('actual-size', e.target.checked));
+
+  // --- Mockup zona AI lokal (simulasi preview, belum AI sungguhan) ---
+  const aiStrip = $('#aiStrip'), aiStripText = $('#aiStripText');
+  const aiQ = $('#aiQ'), aiA = $('#aiA'), aiLatest = $('#aiLatest'), aiFullLog = $('#aiFullLog');
+  const aiMicBtn = $('#aiMicBtn'), aiTextInput = $('#aiTextInput'), aiSendBtn = $('#aiSendBtn'), aiVoiceBtn = $('#aiVoiceBtn');
+  const AI_IDLE = 'Alarm 06:00 • Baterai 86%';
+  const AI_SEND_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>';
+  const AI_STOP_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></svg>';
+  const AI_SAMPLES = [
+    {q:'Apa cuaca di Kudus hari ini?', a:'Di Kudus hari ini cerah, sekitar 29 derajat. Cocok untuk jalan sore.'},
+    {q:'Ringkaskan catatan belanjaku', a:'Belanja: beras, telur, kopi, dan sabun — masih di bawah seratus ribu.'},
+    {q:'Jam berapa alarm berikutnya?', a:'Alarm berikutnya pukul 06:00.'}
+  ];
+  let aiBusy = false, aiVoiceOn = true, aiSampleIdx = 0;
+  let aiStreamTimer = null, aiListenTimer = null, aiCurrentQ = '', aiCurrentAnswer = '';
+  function aiSetStrip(text, on){
+    aiStripText.textContent = text;
+    aiStrip.classList.toggle('on', !!on);
+  }
+  function aiShowStop(on){
+    aiSendBtn.innerHTML = on ? AI_STOP_SVG : AI_SEND_SVG;
+    aiSendBtn.setAttribute('aria-label', on ? 'Stop' : 'Kirim');
+  }
+  function aiAddFull(who, text, cls){
+    const p = document.createElement('p');
+    p.className = 'ai-line' + (cls ? ' ' + cls : '');
+    const b = document.createElement('b'); b.textContent = who; p.appendChild(b);
+    const span = document.createElement('span'); span.textContent = text; p.appendChild(span);
+    aiFullLog.appendChild(p);
+    aiFullLog.scrollTop = aiFullLog.scrollHeight;
+  }
+  function aiSpeak(text){
+    if(!aiVoiceOn || !('speechSynthesis' in window)) return;
+    try{
+      const u = new SpeechSynthesisUtterance(text); u.lang = 'id-ID'; u.rate = 1;
+      window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
+    }catch(e){}
+  }
+  function aiFinish(stopped){
+    if(aiStreamTimer){ clearInterval(aiStreamTimer); aiStreamTimer = null; }
+    let shown;
+    if(stopped){
+      shown = aiA.textContent.trim() + ' …dihentikan.';
+      if('speechSynthesis' in window) window.speechSynthesis.cancel();
+    } else {
+      shown = aiCurrentAnswer;
+    }
+    aiA.textContent = shown;
+    aiA.classList.remove('streaming');
+    aiAddFull('Kamu', aiCurrentQ, 'ai-user');
+    aiAddFull('Asisten', shown, '');
+    aiBusy = false;
+    aiShowStop(false);
+    aiSetStrip(AI_IDLE, false);
+  }
+  function aiStop(){
+    if(aiListenTimer){
+      clearTimeout(aiListenTimer); aiListenTimer = null;
+      aiMicBtn.classList.remove('listening');
+    }
+    if(aiStreamTimer){ aiFinish(true); return; }
+    aiBusy = false;
+    aiShowStop(false);
+    aiSetStrip(AI_IDLE, false);
+  }
+  function aiRun(q, answerText){
+    aiBusy = true;
+    aiCurrentQ = q; aiCurrentAnswer = answerText;
+    aiQ.textContent = q;
+    aiA.textContent = '';
+    aiA.classList.add('streaming');
+    aiSetStrip('Menjawab…', true);
+    aiShowStop(true);
+    aiSpeak(answerText);
+    const words = answerText.split(' ');
+    let i = 0;
+    aiStreamTimer = setInterval(()=>{
+      aiA.textContent = words.slice(0, ++i).join(' ');
+      if(i >= words.length) aiFinish(false);
+    }, 85);
+  }
+  function aiMockAnswer(q){
+    const t = q.toLowerCase();
+    if(t.includes('alarm')) return 'Alarm berikutnya pukul 06:00.';
+    if(t.includes('cuaca')) return 'Di Kudus hari ini cerah, sekitar 29 derajat.';
+    if(t.includes('belajar') || t.includes('ingat')) return 'Siap — pengingatnya saya catat.';
+    return 'Baik, saya mengerti. Saya bantu selesaikan itu.';
+  }
+  aiMicBtn.addEventListener('click', ()=>{
+    if(aiBusy) return;
+    aiBusy = true;
+    aiShowStop(true);
+    aiMicBtn.classList.add('listening');
+    aiSetStrip('Mendengarkan…', true);
+    aiListenTimer = setTimeout(()=>{
+      aiListenTimer = null;
+      const smp = AI_SAMPLES[aiSampleIdx++ % AI_SAMPLES.length];
+      aiMicBtn.classList.remove('listening');
+      aiRun(smp.q, smp.a);
+    }, 1000);
+  });
+  function aiSendCurrent(){
+    const q = aiTextInput.value.trim(); if(!q || aiBusy) return;
+    aiTextInput.value = '';
+    aiRun(q, aiMockAnswer(q));
+  }
+  aiSendBtn.addEventListener('click', ()=>{ if(aiBusy) aiStop(); else aiSendCurrent(); });
+  aiTextInput.addEventListener('keydown', e=>{ if(e.key==='Enter') aiSendCurrent(); });
+  aiVoiceBtn.addEventListener('click', ()=>{
+    aiVoiceOn = !aiVoiceOn;
+    aiVoiceBtn.classList.toggle('off', !aiVoiceOn);
+    aiVoiceBtn.setAttribute('aria-pressed', String(aiVoiceOn));
+    if(!aiVoiceOn && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+  });
+  aiLatest.addEventListener('click', ()=>{
+    showView('ai');
+    aiFullLog.scrollTop = aiFullLog.scrollHeight;
+  });
+  $('#aiBack').addEventListener('click', ()=>showView('tools'));
+  aiFullLog.scrollTop = aiFullLog.scrollHeight;
+
+  renderTools(); renderConfig(); renderApps(); showView('tools');
+</script>
+</body>
+</html>

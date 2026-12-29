@@ -11,14 +11,17 @@ Package name di atas bersifat permanen. Update tanpa uninstall hanya bekerja bil
 
 ## Fitur saat ini
 
-- Homescreen Compose dengan jam dan tanggal
-- Daftar aplikasi yang dapat dibuka dari launcher
-- Pencarian aplikasi berdasarkan nama/package
-- Buka aplikasi dengan tap; tekan lama untuk membuka aplikasi atau info aplikasi
-- Minta peran default sebagai launcher/home melalui `RoleManager.ROLE_HOME`
-- Tombol membuka pengaturan launcher default agar pengguna dapat beralih kembali
-- Tombol **Cek pembaruan** yang memeriksa GitHub Releases terbaru (`letmemidd/LightOS`)
-- Workflow GitHub Actions untuk build debug dan rilis APK bertanda tangan
+LightOS dibangun ulang dari preview desain (folder `preview/`) sebagai launcher yang meniru tampilan Light Phone III di dalam layar Infinix GT 30 Pro. MVP saat ini (1.1.0, belum dirilis) berisi:
+
+- Homescreen hitam-putih: strip konteks atas (alarm berikutnya & baterai), panel jawaban AI terbaru, dan daftar tools rata tengah (pas 4 label terlihat) dengan header jam/tanggal Indonesia serta titik indikator scroll di kanan
+- Knob virtual di tepi kiri (ketuk untuk berpindah pilihan) & tombol shutter di kanan (membuka Kamera)
+- Tools membuka aplikasi sistem asli (Telepon, Pesan, Kamera, Album, Kalender, Alarm, Musik, Rute, Kalkulator, Timer, Hotspot); Cuaca/Authenticator masih halaman keterangan
+- Pengaturan Tools: tampilkan/sembunyikan tiap tool, tersimpan lokal di perangkat
+- Semua Aplikasi: drawer teks berisi aplikasi terpasang dengan pencarian
+- Zona AI (stub): Bicara/Kirim/Suara, transkrip dan jawaban simulasi streaming yang bisa dihentikan, panel jawaban dapat dibuka menjadi percakapan penuh. AI lokal sungguhan menyusul setelah uji di perangkat
+- Dapat dipilih sebagai launcher default lewat Pengaturan Android (kategori `HOME` pada manifest)
+
+Prototype v1.0.0 (grid aplikasi generik) sudah digantikan MVP ini. Logika cek pembaruan manual di `update/UpdateChecker.kt` dipertahankan untuk dipakai lagi nanti.
 
 ## Build lokal
 
