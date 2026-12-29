@@ -1,0 +1,107 @@
+import java.io.File
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+// Version values can be overridden by the GitHub Release workflow using:
+// ./gradlew -PappVersionName=vX.Y.Z -PappVersionCode=...
+// For local builds they fall back to gradle.properties.
+val appVersionCodeValue = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull() ?: 1
+val appVersionNameValue = providers.gradleProperty("appVersionName").orNull ?: "1.0.0"
+
+// Release signing is intentionally only configured when a keystore is supplied
+// through an environment variable (GitHub Actions) or local Gradle properties.
+// This keeps secrets out of the repository while allowing unsigned local builds.
+val releaseKeystorePath = providers.environmentVariable("LIGHTOS_KEYSTORE_PATH").orNull
+    ?: providers.gradleProperty("lightosKeystorePath").orNull
+val releaseKeystoreFile: File? = releaseKeystorePath?.takeIf { it.isNotBlank() }?.let { file(it) }
+val releaseStorePassword = providers.environmentVariable("KEY_STORE_PASSWORD").orNull
+    ?: providers.gradleProperty("lightosStorePassword").orNull
+val releaseKeyAlias = providers.environmentVariable("KEY_ALIAS").orNull
+    ?: providers.gradleProperty("lightosKeyAlias").orNull
+val releaseKeyPassword = providers.environmentVariable("KEY_PASSWORD").orNull
+    ?: providers.gradleProperty("lightosKeyPassword").orNull
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+}
+
+android {
+    namespace = "com.letmemidd.lightos"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.letmemidd.lightos"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = appVersionCodeValue
+        versionName = appVersionNameValue
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        vectorDrawables {
+            useSupportLibrary = true
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            if (releaseKeystoreFile != null) {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            if (releaseKeystoreFile != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.kotlinx.coroutines.android)
+
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.ui.graphics)
+    implementation(libs.compose.ui.tooling.preview)
+    implementation(libs.compose.material3)
+
+    testImplementation(libs.junit)
+}

@@ -1,1 +1,99 @@
 # LightOS
+
+LightOS adalah aplikasi launcher pengganti homescreen Android yang dibuat secara native dengan **Kotlin + Jetpack Compose**.
+
+- Package / `applicationId`: `com.letmemidd.lightos`
+- Minimum Android: Android 8.0 (API 26)
+- Target SDK: 35
+- Distribusi: GitHub Releases (APK universal bertanda tangan)
+
+Package name di atas bersifat permanen. Update tanpa uninstall hanya bekerja bila package name, signing key, dan urutan `versionCode` selalu konsisten.
+
+## Fitur saat ini
+
+- Homescreen Compose dengan jam dan tanggal
+- Daftar aplikasi yang dapat dibuka dari launcher
+- Pencarian aplikasi berdasarkan nama/package
+- Buka aplikasi dengan tap; tekan lama untuk membuka aplikasi atau info aplikasi
+- Minta peran default sebagai launcher/home melalui `RoleManager.ROLE_HOME`
+- Tombol membuka pengaturan launcher default agar pengguna dapat beralih kembali
+- Tombol **Cek pembaruan** yang memeriksa GitHub Releases terbaru (`letmemidd/LightOS`)
+- Workflow GitHub Actions untuk build debug dan rilis APK bertanda tangan
+
+## Build lokal
+
+Buka folder repo di Android Studio, atau jalankan dari terminal:
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+Hasil debug APK berada di:
+
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+Build `assembleRelease` di lokal tanpa kredensial signing akan menghasilkan APK release unsigned. APK production yang dibagikan harus dibuat oleh workflow Release dan ditandatangani dengan keystore yang sama pada setiap rilis.
+
+## Signing melalui GitHub Secrets
+
+Secret berikut adalah nama yang dibaca workflow release. Jangan pernah mengisi atau membagikan nilai aslinya di repo, README, issue, chat, atau log:
+
+| Secret | Isi |
+|---|---|
+| `KEYSTORE_BASE64` | File `.jks` yang di-encode Base64 |
+| `KEY_ALIAS` | Alias keystore, saat ini `lightos` |
+| `KEY_STORE_PASSWORD` | Password keystore |
+| `KEY_PASSWORD` | Password key |
+
+Keystore dibuat sekali di komputer pemilik, dicadangkan offline di minimal dua tempat, lalu hanya Base64-nya yang ditaruh di GitHub Secrets. Workflow mendekode file tersebut di runner sementara, membangun APK, lalu runner dimusnahkan setelah selesai.
+
+## Cara rilis versi baru
+
+Gunakan tag GitHub dengan format:
+
+```text
+vMAJOR.MINOR.PATCH
+```
+
+Contoh untuk versi `1.0.1`:
+
+```bash
+git tag v1.0.1
+git push origin v1.0.1
+```
+
+Workflow akan:
+
+1. Memvalidasi format versi.
+2. Menghitung `versionCode` dari tag: `MAJOR*10000 + MINOR*100 + PATCH` (`MINOR` dan `PATCH` harus di bawah 100).
+3. Mendekode keystore dari `KEYSTORE_BASE64`.
+4. Membangun `:app:assembleRelease` dengan signing production.
+5. Memverifikasi signature APK dengan `apksigner`.
+6. Mengunggah `LightOS-vX.Y.Z.apk` dan file `.sha256` ke GitHub Release.
+
+`versionCode` dari tag harus selalu naik. Jangan memakai ulang nomor versi lama untuk kode yang berbeda.
+
+## Cara pengguna mengupdate
+
+1. Unduh APK dari GitHub Release terbaru.
+2. Install langsung di atas LightOS lama; jangan uninstall terlebih dahulu.
+3. Android dapat meminta izin instalasi dari browser/file manager yang digunakan.
+4. Data dan status launcher dipertahankan karena package name dan signing key sama.
+
+Catatan khusus launcher: uji selalu jalur install-over sebelum menjadikan build baru sebagai default home pada perangkat produksi.
+
+## Struktur singkat
+
+```text
+app/src/main/java/com/letmemidd/lightos/
+  MainActivity.kt
+  launcher/            akses aplikasi terinstall dan role launcher default
+  ui/HomeScreen.kt     homescreen Compose
+  ui/theme/Theme.kt    tema Material 3
+  update/              pengecekan rilis GitHub terbaru
+.github/workflows/
+  android-ci.yml       build debug dan unit test
+  android-release.yml  build signed APK dan GitHub Release
+```
