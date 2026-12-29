@@ -11,7 +11,7 @@ Package name di atas bersifat permanen. Update tanpa uninstall hanya bekerja bil
 
 ## Fitur saat ini
 
-LightOS dibangun ulang dari preview desain (folder `preview/`) sebagai launcher yang meniru tampilan Light Phone III di dalam layar Infinix GT 30 Pro. MVP saat ini (1.1.0, belum dirilis) berisi:
+LightOS dibangun ulang dari preview desain (folder `preview/`) sebagai launcher yang meniru tampilan Light Phone III di dalam layar Infinix GT 30 Pro. MVP saat ini (terbaru 1.1.1) berisi:
 
 - Homescreen hitam-putih: strip konteks atas (alarm berikutnya & baterai), panel jawaban AI terbaru, dan daftar tools rata tengah (pas 4 label terlihat) dengan header jam/tanggal Indonesia serta titik indikator scroll di kanan
 - Knob virtual di tepi kiri (ketuk untuk berpindah pilihan) & tombol shutter di kanan (membuka Kamera)

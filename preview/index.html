@@ -184,7 +184,7 @@
     color:#e4e4e7;
   }
   .ai-latest{flex:1 1 auto; min-height:0; overflow:hidden; cursor:pointer}
-  .ai-q{font-size:11.5px; color:#8b8b93; line-height:1.35; margin:0 0 2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .ai-echo{font-size:11.5px; color:#8b8b93; line-height:1.35; margin:0 0 6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-height:16px}
   .ai-a{font-size:13px; color:#fafafa; line-height:1.4; margin:0}
   .ai-a.streaming::after{content:"▌"; margin-left:2px; animation:aiBlink 1s steps(1) infinite}
   @keyframes aiBlink{0%,49%{opacity:1}50%,100%{opacity:0}}
@@ -207,14 +207,14 @@
   }
   .ai-controls button.listening{background:#f5f5f4; color:#000; border-color:#f5f5f4; font-weight:600}
   .ai-controls .ai-icon-btn{
-    width:38px; height:38px; padding:0; border-radius:50%;
+    width:40px; height:40px; padding:0; border-radius:50%;
     display:flex; align-items:center; justify-content:center;
   }
   .ai-controls .ai-icon-btn svg{width:18px; height:18px}
   .ai-controls .ai-icon-btn.off{opacity:.45}
   .ai-controls input{
-    flex:1 1 auto; min-width:0; background:rgba(255,255,255,.06); color:#fff;
-    border:1px solid rgba(255,255,255,.25); border-radius:99px; padding:6px 12px; font-size:13px; font-family:inherit;
+    flex:1 1 auto; min-width:0; height:40px; background:rgba(255,255,255,.06); color:#fff;
+    border:1px solid rgba(255,255,255,.25); border-radius:99px; padding:0 12px; font-size:13px; font-family:inherit;
   }
   .ai-controls input::placeholder{color:#71717a}
   .ai-controls input:focus{outline:none; border-color:rgba(255,255,255,.6)}
@@ -339,11 +339,11 @@
       <div class="ai-top" id="aiTop">
         <div class="ai-strip" id="aiStrip"><span id="aiStripText">Alarm 06:00 • Baterai 86%</span></div>
         <div class="ai-latest" id="aiLatest" title="Ketuk untuk percakapan lengkap">
-          <p class="ai-q" id="aiQ">Buatkan pengingat belajar jam 7 malam</p>
           <p class="ai-a" id="aiA">Siap — pengingat belajar pukul 19:00 dibuat.</p>
         </div>
       </div>
       <div class="ai-zone" id="aiZone">
+        <p class="ai-echo" id="aiEcho">Buatkan pengingat belajar jam 7 malam</p>
         <div class="ai-controls">
           <button type="button" id="aiMicBtn" class="ai-icon-btn" aria-label="Bicara"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
           <input id="aiTextInput" type="text" placeholder="Pesan…" aria-label="Tulis pesan untuk asisten (mockup)">
@@ -510,7 +510,7 @@
 
   // --- Mockup zona AI lokal (simulasi preview, belum AI sungguhan) ---
   const aiStrip = $('#aiStrip'), aiStripText = $('#aiStripText');
-  const aiQ = $('#aiQ'), aiA = $('#aiA'), aiLatest = $('#aiLatest'), aiFullLog = $('#aiFullLog');
+  const aiA = $('#aiA'), aiLatest = $('#aiLatest'), aiFullLog = $('#aiFullLog'), aiEcho = $('#aiEcho');
   const aiMicBtn = $('#aiMicBtn'), aiTextInput = $('#aiTextInput'), aiSendBtn = $('#aiSendBtn'), aiVoiceBtn = $('#aiVoiceBtn');
   const AI_IDLE = 'Alarm 06:00 • Baterai 86%';
   const AI_SEND_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>';
@@ -522,6 +522,7 @@
   ];
   let aiBusy = false, aiVoiceOn = true, aiSampleIdx = 0;
   let aiStreamTimer = null, aiListenTimer = null, aiCurrentQ = '', aiCurrentAnswer = '';
+  let aiLastQ = 'Buatkan pengingat belajar jam 7 malam';
   function aiSetStrip(text, on){
     aiStripText.textContent = text;
     aiStrip.classList.toggle('on', !!on);
@@ -566,6 +567,7 @@
     if(aiListenTimer){
       clearTimeout(aiListenTimer); aiListenTimer = null;
       aiMicBtn.classList.remove('listening');
+      aiEcho.textContent = aiLastQ;
     }
     if(aiStreamTimer){ aiFinish(true); return; }
     aiBusy = false;
@@ -575,7 +577,8 @@
   function aiRun(q, answerText){
     aiBusy = true;
     aiCurrentQ = q; aiCurrentAnswer = answerText;
-    aiQ.textContent = q;
+    aiLastQ = q;
+    aiEcho.textContent = q;
     aiA.textContent = '';
     aiA.classList.add('streaming');
     aiSetStrip('Menjawab…', true);
@@ -600,6 +603,7 @@
     aiBusy = true;
     aiShowStop(true);
     aiMicBtn.classList.add('listening');
+    aiEcho.textContent = '';
     aiSetStrip('Mendengarkan…', true);
     aiListenTimer = setTimeout(()=>{
       aiListenTimer = null;
