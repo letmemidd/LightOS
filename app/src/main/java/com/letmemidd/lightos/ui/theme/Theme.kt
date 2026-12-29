@@ -5,21 +5,25 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
+/**
+ * LightOS is always pure black on the main surface (Light Phone style),
+ * regardless of the system theme.
+ */
 @Composable
 fun LightOSTheme(content: @Composable () -> Unit) {
     val colorScheme = darkColorScheme(
-        primary = Color(0xFF7DD3FC),
-        onPrimary = Color(0xFF082F49),
-        primaryContainer = Color(0xFF164E63),
-        onPrimaryContainer = Color(0xFFE0F2FE),
-        secondary = Color(0xFFFFC857),
-        onSecondary = Color(0xFF451A03),
-        background = Color(0xFF08111F),
-        onBackground = Color(0xFFF8FAFC),
-        surface = Color(0xFF0D1B2E),
-        onSurface = Color(0xFFF8FAFC),
-        surfaceVariant = Color(0xFF16283F),
-        onSurfaceVariant = Color(0xFFCBD5E1)
+        primary = Color.White,
+        onPrimary = Color.Black,
+        primaryContainer = Color.White,
+        onPrimaryContainer = Color.Black,
+        secondary = Color(0xFFA1A1AA),
+        onSecondary = Color.Black,
+        background = Color.Black,
+        onBackground = Color.White,
+        surface = Color.Black,
+        onSurface = Color.White,
+        surfaceVariant = Color(0xFF111113),
+        onSurfaceVariant = Color(0xFFA1A1AA)
     )
 
     MaterialTheme(

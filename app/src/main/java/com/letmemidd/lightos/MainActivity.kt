@@ -4,7 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import com.letmemidd.lightos.ui.HomeScreen
+import com.letmemidd.lightos.ui.LightOSScreen
 import com.letmemidd.lightos.ui.theme.LightOSTheme
 
 class MainActivity : ComponentActivity() {
@@ -13,7 +13,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             LightOSTheme {
-                HomeScreen()
+                LightOSScreen()
             }
         }
     }
