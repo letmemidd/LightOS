@@ -20,6 +20,10 @@ jobs:
     timeout-minutes: 30
 
     steps:
+      - name: TEMP convert Kotlin errors to annotations
+        if: failure()
+        run: |
+          grep -E "^e: " build.log 2>/dev/null | sed -E 's/^e: file:\/\/[^ ]+\.kt:([0-9]+):([0-9]+) (.+)$/::error file=app-module-placeholder,line=\1,col=\2::\3/' | while IFS= read -r line; do echo "$line"; done || true
       - name: Checkout
         uses: actions/checkout@v4
 
