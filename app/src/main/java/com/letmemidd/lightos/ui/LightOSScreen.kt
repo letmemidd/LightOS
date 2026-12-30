@@ -54,6 +54,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1151,15 +1152,20 @@ fun LightOSScreen() {
         Column(
             Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                .then(if (statusOn) Modifier.statusBarsPadding() else Modifier)
                 .navigationBarsPadding()
+                .imePadding()
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val pageW = maxWidth
-                val pageH = maxHeight
+                var frozenPageH by remember(maxWidth, statusOn) { mutableStateOf(maxHeight) }
+                LaunchedEffect(maxHeight) { if (maxHeight > frozenPageH) frozenPageH = maxHeight }
+                val pageH = frozenPageH
                 val zonePad = pageW * 0.073f
                 val aiTopH = (pageH * 0.145f).coerceAtLeast(92.dp)
                 val echoH = maxOf(pageH * 0.154944f - 46.dp, 40.5.dp)
+                val bottomPad = pageH * 0.052f
+                val echoTopY = pageH - (echoH + 9.dp + 26.dp + bottomPad)
                 val showNotifTop = notifOn && notifText != null && !dndActive && !aiBusy
 
                 Column(Modifier.fillMaxSize()) {
@@ -1743,21 +1749,28 @@ fun LightOSScreen() {
                             }
 
                             LpView.Drawer -> {
-                                Column(Modifier.fillMaxSize()) {
+                                Column(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .padding(top = previewH * 0.04f + pageH * 0.028f, start = 18.dp, end = 18.dp)
+                                ) {
                                     Text(
-                                        "Semua Aplikasi",
+                                        "Aplikasi",
                                         color = Color.White,
-                                        fontSize = 32.sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
+                                        fontFamily = appFont,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth().clickable { view = LpView.Tools }
                                     )
+                                    Spacer(Modifier.height(previewH * 0.042f))
                                     Spacer(Modifier.height(10.dp))
                                     BasicTextField(
                                         value = drawerQuery,
                                         onValueChange = { drawerQuery = it },
                                         singleLine = true,
-                                        textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                                        textStyle = TextStyle(color = Color.White, fontSize = 14.sp, fontFamily = appFont),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(50))
@@ -1765,7 +1778,7 @@ fun LightOSScreen() {
                                             .padding(horizontal = 14.dp, vertical = 11.dp),
                                         decorationBox = { inner ->
                                             if (drawerQuery.isEmpty()) {
-                                                Text("Cari aplikasi…", color = GrayDim, fontSize = 14.sp)
+                                                Text("Cari aplikasi…", color = GrayDim, fontSize = 14.sp, fontFamily = appFont)
                                             }
                                             inner()
                                         }
@@ -1777,19 +1790,15 @@ fun LightOSScreen() {
                                                 Modifier
                                                     .fillMaxWidth()
                                                     .clickable { launchLauncherApp(ctx, app) }
-                                                    .padding(vertical = 11.dp, horizontal = 4.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
+                                                    .padding(vertical = 11.dp, horizontal = 8.dp)
                                             ) {
-                                                Text(app.label, color = Color.White, fontSize = 16.sp, maxLines = 1)
-                                                Text("Android", color = GrayDim, fontSize = 12.sp)
+                                                Text(app.label, color = Color.White, fontSize = 16.sp, fontFamily = appFont, maxLines = 1)
                                             }
                                             HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                                         }
                                     }
                                 }
                             }
-
                             LpView.Config -> {
                                 Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
                                     Text(
@@ -2154,7 +2163,7 @@ fun LightOSScreen() {
                                     ) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             if (battPctOn) {
-                                                Text("$battLevelNow", modifier = Modifier.offset(x = (-5).dp), color = Color.White.copy(alpha = 0.65f), fontSize = 8.sp, lineHeight = 8.sp)
+                                                Text("$battLevelNow", color = Color.White.copy(alpha = 0.65f), fontSize = 8.sp, lineHeight = 8.sp)
                                                 Spacer(Modifier.height(2.dp))
                                             }
                                             BatteryMiniIcon(battLevelNow, battChargingNow, Color.White.copy(alpha = 0.88f))
@@ -2309,7 +2318,7 @@ fun LightOSScreen() {
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = zonePad)
-                            .padding(bottom = pageH * 0.052f)
+                            .padding(bottom = bottomPad)
                     ) {
                         Box(Modifier.fillMaxWidth().height(echoH)) {
                             Box(
@@ -2408,7 +2417,7 @@ fun LightOSScreen() {
                     Modifier
                         .align(Alignment.TopStart)
                         .offset(x = zonePad, y = aiTopH + 51.dp)
-                        .size(width = pageW - zonePad * 2, height = pageH * 0.615f)
+                        .size(width = pageW - zonePad * 2, height = echoTopY - (aiTopH + 51.dp))
                         .border(1.dp, Color.White.copy(alpha = 0.22f))
                 )
                 if (screenOff) {
@@ -2515,17 +2524,17 @@ private fun BatteryMiniIcon(level: Int, charging: Boolean, color: Color) {
         }
     }
     ThinIconCanvas(size = 16.dp, modifier = Modifier.graphicsLayer { alpha = blink.value }) {
-        drawRoundRect(color, Offset(2.5f, 8f), Size(16f, 8f), CornerRadius(2.5f, 2.5f), style = stroke24())
+        drawRoundRect(color, Offset(4f, 8f), Size(16f, 8f), CornerRadius(2.5f, 2.5f), style = stroke24())
         drawLine(color, Offset(21.5f, 10.5f), Offset(21.5f, 13.5f), 1.6f, StrokeCap.Round)
         val w = 11f * level.coerceIn(0, 100) / 100f
         if (w > 0.5f) {
-            drawRoundRect(color, Offset(5f, 10.3f), Size(w, 3.4f), CornerRadius(1f, 1f))
+            drawRoundRect(color, Offset(6.5f, 10.3f), Size(w, 3.4f), CornerRadius(1f, 1f))
         }
         if (charging) {
             val bolt = path24 {
-                moveTo(11.8f, 8.7f); lineTo(8.7f, 12.5f); lineTo(11f, 12.5f)
-                lineTo(10f, 15.3f); lineTo(13.4f, 11.4f); lineTo(11.1f, 11.4f)
-                lineTo(12f, 8.7f); close()
+                moveTo(13.3f, 8.7f); lineTo(10.2f, 12.5f); lineTo(12.5f, 12.5f)
+                lineTo(11.5f, 15.3f); lineTo(14.9f, 11.4f); lineTo(12.6f, 11.4f)
+                lineTo(13.5f, 8.7f); close()
             }
             drawPath(bolt, Color.White)
         }
@@ -2755,7 +2764,7 @@ private fun MicAiButton(listening: Boolean, animKey: Int, onClick: () -> Unit) {
             drawRoundRect(fg, Offset(9f, 2.8f), Size(6f, 11f), CornerRadius(3f, 3f), style = stroke24())
             val arc = path24 {
                 moveTo(5.5f, 10.5f)
-                arcTo(Rect(Offset(5.5f, 4f), Size(13f, 13f)), 180f, 180f, true)
+                arcTo(Rect(Offset(5.5f, 4f), Size(13f, 13f)), 180f, -180f, true)
             }
             drawPath(arc, fg, style = stroke24())
             drawLine(fg, Offset(12f, 17f), Offset(12f, 20.5f), 1.6f, StrokeCap.Round)
