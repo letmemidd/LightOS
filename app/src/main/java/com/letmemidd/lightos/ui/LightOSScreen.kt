@@ -1163,9 +1163,10 @@ fun LightOSScreen() {
                 val pageH = frozenPageH
                 val zonePad = pageW * 0.073f
                 val aiTopH = (pageH * 0.145f).coerceAtLeast(92.dp)
-                val echoH = maxOf(pageH * 0.154944f - 46.dp, 40.5.dp)
+                val echoH = maxOf(pageH * 0.0993f, 50.dp)
                 val bottomPad = pageH * 0.052f
-                val echoTopY = pageH - (echoH + 9.dp + 26.dp + bottomPad)
+                val echoTopY = pageH - (echoH + 19.dp + 32.dp + bottomPad)
+                val borderTopY = maxOf(aiTopH + 51.dp, pageH * 0.2043f)
                 val showNotifTop = notifOn && notifText != null && !dndActive && !aiBusy
 
                 Column(Modifier.fillMaxSize()) {
@@ -1174,7 +1175,7 @@ fun LightOSScreen() {
                         Modifier
                             .fillMaxWidth()
                             .height(aiTopH)
-                            .padding(top = pageH * 0.035f)
+                            .padding(top = pageH * 0.076f)
                             .padding(horizontal = zonePad)
                             .clipToBounds()
                             .clickable(enabled = !showNotifTop && (exchanges.isNotEmpty() || aiBusy)) { aiReturnView = view; view = LpView.AiFull }
@@ -1186,7 +1187,7 @@ fun LightOSScreen() {
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    ThinIconCanvas(size = 13.dp) {
+                                    ThinIconCanvas(size = 16.dp) {
                                         val c = GrayText
                                         drawLine(c, Offset(7.3f, 3.8f), Offset(5.2f, 5.9f), 1.6f, StrokeCap.Round)
                                         drawLine(c, Offset(16.7f, 3.8f), Offset(18.8f, 5.9f), 1.6f, StrokeCap.Round)
@@ -1195,7 +1196,7 @@ fun LightOSScreen() {
                                         drawLine(c, Offset(5.2f, 19.8f), Offset(3.7f, 21.7f), 1.6f, StrokeCap.Round)
                                         drawLine(c, Offset(18.8f, 19.8f), Offset(20.3f, 21.7f), 1.6f, StrokeCap.Round)
                                     }
-                                    Spacer(Modifier.width(7.dp))
+                                    Spacer(Modifier.width(8.dp))
                                     Text(
                                         alarmLabel.removePrefix("Alarm "),
                                         color = GrayText,
@@ -1225,36 +1226,36 @@ fun LightOSScreen() {
                                     Row(
                                         Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(9.dp)
                                     ) {
                                         BasicTextField(
                                             value = replyText,
                                             onValueChange = { replyText = it },
                                             singleLine = true,
-                                            textStyle = TextStyle(color = Color.White, fontSize = 10.sp, fontFamily = appFont),
+                                            textStyle = TextStyle(color = Color.White, fontSize = 11.sp, fontFamily = appFont),
                                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                             keyboardActions = KeyboardActions(onSend = { sendReply() }),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(26.dp)
+                                                .height(32.dp)
                                                 .clip(RoundedCornerShape(50))
                                                 .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
                                                 .background(Color.White.copy(alpha = 0.06f))
-                                                .padding(horizontal = 12.dp),
+                                                .padding(horizontal = 15.dp),
                                             decorationBox = { inner ->
                                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                                                     if (replyText.isEmpty()) {
-                                                        Text("Balas…", color = GrayDim, fontSize = 10.sp, fontFamily = appFont)
+                                                        Text("Balas…", color = GrayDim, fontSize = 11.sp, fontFamily = appFont)
                                                     }
                                                     inner()
                                                 }
                                             }
                                         )
                                         Box(
-                                            Modifier.size(24.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape).clickable { sendReply() },
+                                            Modifier.size(30.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape).clickable { sendReply() },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            ThinIconCanvas(size = 12.dp) {
+                                            ThinIconCanvas(size = 16.dp) {
                                                 val c = Color(0xFFE4E4E7)
                                                 drawPath(path24 { moveTo(21f, 3f); lineTo(10.5f, 13.5f) }, c, style = stroke24())
                                                 drawPath(path24 { moveTo(21f, 3f); lineTo(14.5f, 21f); lineTo(10.5f, 13.5f); lineTo(3f, 9.5f); close() }, c, style = stroke24())
@@ -1268,10 +1269,10 @@ fun LightOSScreen() {
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Box(
-                                            Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(6.dp)),
+                                            Modifier.size(27.dp).clip(RoundedCornerShape(7.dp)).border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(7.dp)),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            BellMiniIcon(true, 15.dp)
+                                            BellMiniIcon(true, 18.dp)
                                         }
                                         Text(
                                             notifText ?: "",
@@ -1285,10 +1286,10 @@ fun LightOSScreen() {
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                             Box(
-                                                Modifier.size(24.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape).clickable { if (NotificationStore.replyInput != null) replyMode = true else readNotif() },
+                                                Modifier.size(30.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape).clickable { if (NotificationStore.replyInput != null) replyMode = true else readNotif() },
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                ThinIconCanvas(size = 13.dp) {
+                                                ThinIconCanvas(size = 16.dp) {
                                                     drawPath(path24 {
                                                         moveTo(9f, 17f); lineTo(4f, 12f); lineTo(9f, 7f)
                                                         moveTo(4f, 12f); lineTo(13f, 12f)
@@ -1297,20 +1298,20 @@ fun LightOSScreen() {
                                                 }
                                             }
                                             Box(
-                                                Modifier.size(24.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape).clickable { readNotif() },
+                                                Modifier.size(30.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape).clickable { readNotif() },
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                ThinIconCanvas(size = 13.dp) {
+                                                ThinIconCanvas(size = 16.dp) {
                                                     drawPath(path24 {
                                                         moveTo(5f, 12.5f); lineTo(9.5f, 17f); lineTo(19f, 7.5f)
                                                     }, Color.White, style = stroke24())
                                                 }
                                             }
                                             Box(
-                                                Modifier.size(24.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape).clickable { NotificationStore.cancelCurrent() },
+                                                Modifier.size(30.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape).clickable { NotificationStore.cancelCurrent() },
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                ThinIconCanvas(size = 13.dp) {
+                                                ThinIconCanvas(size = 16.dp) {
                                                     val c = Color.White
                                                     drawLine(c, Offset(4f, 7f), Offset(20f, 7f), 1.6f, StrokeCap.Round)
                                                     drawPath(path24 {
@@ -2117,7 +2118,7 @@ fun LightOSScreen() {
                             }
                             if (pageCount > 1) {
                                 // scroll dots: centre at 56% of the screen area
-                                val dotsHalfH = ((pageCount * 7 + (pageCount - 1) * 7) / 2).dp
+                                val dotsHalfH = ((pageCount * 8 + (pageCount - 1) * 8) / 2).dp
                                 Box(
                                     Modifier
                                         .align(Alignment.TopEnd)
@@ -2161,9 +2162,9 @@ fun LightOSScreen() {
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                                             if (battPctOn) {
-                                                Text("$battLevelNow", color = Color.White.copy(alpha = 0.65f), fontSize = 8.sp, lineHeight = 8.sp)
+                                                Text("$battLevelNow", color = Color.White.copy(alpha = 0.65f), fontSize = 8.sp, lineHeight = 8.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                                                 Spacer(Modifier.height(2.dp))
                                             }
                                             BatteryMiniIcon(battLevelNow, battChargingNow, Color.White.copy(alpha = 0.88f))
@@ -2236,7 +2237,7 @@ fun LightOSScreen() {
                                         contentAlignment = Alignment.Center
                                     ) {
                                         val bellOn = notifText != null && notifOn && !dndActive
-                                        Box(Modifier.size(13.dp)) {
+                                        Box(Modifier.size(16.dp)) {
                                             BellMiniIcon(bellOn)
                                             if (bellOn) {
                                                 Box(
@@ -2275,7 +2276,7 @@ fun LightOSScreen() {
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = -(zonePad - 2.dp), y = screenH * 0.56f - 31.dp)
+                                .offset(x = -(zonePad - 3.dp), y = screenH * 0.56f - 36.dp)
                         ) {
                             WheelKnob(onStep = { d -> knobStep(d) })
                         }
@@ -2326,15 +2327,15 @@ fun LightOSScreen() {
                                     .fillMaxSize()
                                     .then(gestureZoneModifier)
                                     .border(1.dp, Color.White.copy(alpha = 0.18f))
-                                    .padding(start = 8.dp, end = 8.dp),
+                                    .padding(start = 10.dp, end = 10.dp),
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 if (echoText.isNotEmpty()) {
                                     Text(
                                         echoText,
                                         color = Color(0xFF8B8B93),
-                                        fontSize = 10.sp,
-                                        lineHeight = 13.5.sp,
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp,
                                         fontFamily = appFont,
                                         maxLines = 3,
                                         overflow = TextOverflow.Ellipsis
@@ -2344,22 +2345,22 @@ fun LightOSScreen() {
                             Box(
                                 Modifier
                                     .align(Alignment.TopStart)
-                                    .offset(x = -(zonePad - 9.dp), y = 0.dp)
-                                    .size(width = 18.dp, height = 1.dp)
+                                    .offset(x = -(pageW * 0.0667f), y = 0.dp)
+                                    .size(width = pageW * 0.0474f, height = 1.dp)
                                     .background(Color.White.copy(alpha = 0.18f))
                             )
                             Box(
                                 Modifier
                                     .align(Alignment.BottomStart)
-                                    .offset(x = -(zonePad - 9.dp), y = 0.dp)
-                                    .size(width = 18.dp, height = 1.dp)
+                                    .offset(x = -(pageW * 0.0667f), y = 0.dp)
+                                    .size(width = pageW * 0.0474f, height = 1.dp)
                                     .background(Color.White.copy(alpha = 0.18f))
                             )
                             Box(
                                 Modifier
                                     .align(Alignment.CenterStart)
-                                    .offset(x = -(zonePad - 4.dp), y = 5.dp)
-                                    .size(30.dp)
+                                    .offset(x = -(pageW * 0.043f) - 18.dp, y = 0.dp)
+                                    .size(36.dp)
                                     .clickable {
                                         gearAnimKey++
                                         view = LpView.Config
@@ -2369,31 +2370,31 @@ fun LightOSScreen() {
                                 GearIconTop(gearAnimKey)
                             }
                         }
-                        Spacer(Modifier.height(9.dp))
+                        Spacer(Modifier.height(19.dp))
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            horizontalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
                         MicAiButton(aiListening, micAnimKey) { micAnimKey++; onMic() }
                         BasicTextField(
                             value = aiInput,
                             onValueChange = { aiInput = it },
                             singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontSize = 10.sp, fontFamily = appFont),
+                            textStyle = TextStyle(color = Color.White, fontSize = 11.sp, fontFamily = appFont),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = { if (aiBusy) stopAi() else { sendAnimKey++; onSendText() } }),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(26.dp)
+                                .height(32.dp)
                                 .clip(RoundedCornerShape(50))
                                 .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
                                 .background(Color.White.copy(alpha = 0.06f))
-                                .padding(horizontal = 12.dp),
+                                .padding(horizontal = 15.dp),
                             decorationBox = { inner ->
                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                                     if (aiInput.isEmpty()) {
-                                        Text("Pesan…", color = GrayDim, fontSize = 10.sp, fontFamily = appFont)
+                                        Text("Pesan…", color = GrayDim, fontSize = 11.sp, fontFamily = appFont)
                                     }
                                     inner()
                                 }
@@ -2416,8 +2417,8 @@ fun LightOSScreen() {
                 Box(
                     Modifier
                         .align(Alignment.TopStart)
-                        .offset(x = zonePad, y = aiTopH + 51.dp)
-                        .size(width = pageW - zonePad * 2, height = echoTopY - (aiTopH + 51.dp))
+                        .offset(x = zonePad, y = borderTopY)
+                        .size(width = pageW - zonePad * 2, height = echoTopY - borderTopY)
                         .border(1.dp, Color.White.copy(alpha = 0.22f))
                 )
                 if (screenOff) {
@@ -2523,7 +2524,7 @@ private fun BatteryMiniIcon(level: Int, charging: Boolean, color: Color) {
             blink.snapTo(1f)
         }
     }
-    ThinIconCanvas(size = 16.dp, modifier = Modifier.graphicsLayer { alpha = blink.value }) {
+    ThinIconCanvas(size = 18.dp, modifier = Modifier.graphicsLayer { alpha = blink.value }) {
         drawRoundRect(color, Offset(4f, 8f), Size(16f, 8f), CornerRadius(2.5f, 2.5f), style = stroke24())
         drawLine(color, Offset(21.5f, 10.5f), Offset(21.5f, 13.5f), 1.6f, StrokeCap.Round)
         val w = 11f * level.coerceIn(0, 100) / 100f
@@ -2544,7 +2545,7 @@ private fun BatteryMiniIcon(level: Int, charging: Boolean, color: Color) {
 @Composable
 private fun DataMiniIcon(on: Boolean) {
     val color = if (on) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.38f)
-    ThinIconCanvas(size = 13.dp) {
+    ThinIconCanvas(size = 16.dp) {
         val bars = listOf(
             Offset(5f, 17f) to Offset(5f, 14.5f),
             Offset(9.3f, 17f) to Offset(9.3f, 12f),
@@ -2561,7 +2562,7 @@ private fun DataMiniIcon(on: Boolean) {
 @Composable
 private fun WifiMiniIcon(on: Boolean) {
     val color = if (on) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.38f)
-    ThinIconCanvas(size = 13.dp) {
+    ThinIconCanvas(size = 16.dp) {
         drawArc(color, 180f, 180f, false, Offset(1.5f, 8.7f), Size(21f, 21f), style = stroke24())
         drawArc(color, 180f, 180f, false, Offset(6.5f, 13.7f), Size(11f, 11f), style = stroke24())
         drawCircle(color, 1.1f, Offset(12f, 19.2f), style = stroke24())
@@ -2571,7 +2572,7 @@ private fun WifiMiniIcon(on: Boolean) {
 @Composable
 private fun BtMiniIcon(on: Boolean) {
     val color = if (on) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.38f)
-    ThinIconCanvas(size = 13.dp) {
+    ThinIconCanvas(size = 16.dp) {
         val p = path24 {
             moveTo(7f, 7f); lineTo(17f, 17f); lineTo(12f, 22f); lineTo(12f, 2f)
             lineTo(17f, 7f); lineTo(7f, 17f)
@@ -2581,7 +2582,7 @@ private fun BtMiniIcon(on: Boolean) {
 }
 
 @Composable
-private fun BellMiniIcon(on: Boolean, iconSize: Dp = 13.dp) {
+private fun BellMiniIcon(on: Boolean, iconSize: Dp = 16.dp) {
     val color = if (on) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.38f)
     ThinIconCanvas(size = iconSize) {
         val body = path24 {
@@ -2610,7 +2611,7 @@ private fun MoonMiniIcon(on: Boolean, animKey: Int) {
     val sx = piecewise(progress.value, 0f to 1f, 0.3f to 0.92f, 0.62f to 1.05f, 1f to 1f)
     val sy = piecewise(progress.value, 0f to 1f, 0.3f to 1.06f, 0.62f to 0.95f, 1f to 1f)
     ThinIconCanvas(
-        size = 13.dp,
+        size = 16.dp,
         modifier = Modifier.graphicsLayer {
             rotationZ = rot; scaleX = sx; scaleY = sy
             transformOrigin = TransformOrigin(0.5f, 0.8f)
@@ -2647,7 +2648,7 @@ private fun NavModeIcon(active: Boolean, animKey: Int) {
     val pop = piecewise(progress.value, 0f to 1f, 0.3f to 0.9f, 0.65f to 1.06f, 1f to 1f)
     val chev = (Math.sin(progress.value.toDouble() * Math.PI) * 3.3).toFloat()
     ThinIconCanvas(
-        size = 13.dp,
+        size = 16.dp,
         modifier = Modifier.graphicsLayer { scaleX = pop; scaleY = pop }
     ) {
         withTransform({ translate(0f, -chev) }) {
@@ -2671,7 +2672,7 @@ private fun NoteModeIcon(active: Boolean, animKey: Int) {
     val sx = piecewise(progress.value, 0f to 1f, 0.25f to 0.96f, 0.55f to 1.04f, 0.8f to 0.99f, 1f to 1f)
     val sy = piecewise(progress.value, 0f to 1f, 0.25f to 1.05f, 0.55f to 0.95f, 0.8f to 1.01f, 1f to 1f)
     ThinIconCanvas(
-        size = 13.dp,
+        size = 16.dp,
         modifier = Modifier.graphicsLayer {
             rotationZ = rot; scaleX = sx; scaleY = sy
             transformOrigin = TransformOrigin(0.5f, 0.85f)
@@ -2691,7 +2692,7 @@ private fun SunModeIcon(active: Boolean, animKey: Int) {
     val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
     val raysRot = piecewise(progress.value, 0f to 0f, 0.4f to 18f, 1f to 45f)
     val raysScale = piecewise(progress.value, 0f to 1f, 0.4f to 1.18f, 1f to 1f)
-    ThinIconCanvas(size = 13.dp) {
+    ThinIconCanvas(size = 16.dp) {
         withTransform({ scale(raysScale, raysScale, Offset(12f, 12f)) }) {
             drawCircle(color, 3.2f, Offset(12f, 12f), style = stroke24())
         }
@@ -2721,7 +2722,7 @@ private fun GearIconTop(animKey: Int) {
     val rot = piecewise(progress.value, 0f to 0f, 0.18f to 35f, 0.68f to 150f, 0.85f to 196f, 1f to 180f)
     val sc = piecewise(progress.value, 0f to 1f, 0.18f to 0.94f, 0.68f to 1.03f, 0.85f to 1.01f, 1f to 1f)
     ThinIconCanvas(
-        size = 15.dp,
+        size = 18.dp,
         modifier = Modifier.graphicsLayer { rotationZ = rot; scaleX = sc; scaleY = sc }
     ) {
         val gear = path24 {
@@ -2748,14 +2749,14 @@ private fun MicAiButton(listening: Boolean, animKey: Int, onClick: () -> Unit) {
     val sy = piecewise(progress.value, 0f to 1f, 0.22f to 1.05f, 0.45f to 0.95f, 0.68f to 1.02f, 1f to 1f)
     val fg = if (listening) Color.Black else Color(0xFFE4E4E7)
     Box(
-        Modifier.size(26.dp).clip(CircleShape)
+        Modifier.size(32.dp).clip(CircleShape)
             .background(if (listening) Color(0xFFF5F5F4) else Color.Transparent)
             .border(1.dp, if (listening) Color(0xFFF5F5F4) else Color.White.copy(alpha = 0.35f), CircleShape)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         ThinIconCanvas(
-            size = 13.dp,
+            size = 16.dp,
             modifier = Modifier.graphicsLayer {
                 rotationZ = rot; scaleX = sx; scaleY = sy
                 transformOrigin = TransformOrigin(0.5f, 0.8f)
@@ -2781,12 +2782,12 @@ private fun SendAiButton(animKey: Int, onClick: () -> Unit) {
     val al = piecewise(progress.value, 0f to 1f, 0.4f to 1f, 0.44f to 0f, 0.46f to 0f, 0.5f to 1f, 1f to 1f)
     val fg = Color(0xFFE4E4E7)
     Box(
-        Modifier.size(26.dp).clip(CircleShape)
+        Modifier.size(32.dp).clip(CircleShape)
             .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        ThinIconCanvas(size = 13.dp) {
+        ThinIconCanvas(size = 16.dp) {
             withTransform({ translate(tx, ty); scale(sc, sc) }) {
                 val c = fg.copy(alpha = fg.alpha * al)
                 drawPath(path24 { moveTo(21f, 3f); lineTo(10.5f, 13.5f) }, c, style = stroke24())
@@ -2806,13 +2807,13 @@ private fun SpeakerAiButton(on: Boolean, animKey: Int, onClick: () -> Unit) {
     fun waveT(delay: Float): Float =
         if (animKey == 0) 1f else ((progress.value - delay) / 0.56f).coerceIn(0f, 1f)
     Box(
-        Modifier.size(26.dp).clip(CircleShape)
+        Modifier.size(32.dp).clip(CircleShape)
             .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         ThinIconCanvas(
-            size = 13.dp,
+            size = 16.dp,
             modifier = Modifier.graphicsLayer { scaleX = pop; scaleY = pop }
         ) {
             drawPath(path24 {
@@ -3044,11 +3045,11 @@ private fun SettingsToggleRow(
 
 @Composable
 private fun ScrollDots(pages: Int, active: Int) {
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         repeat(pages) { i ->
             Box(
                 Modifier
-                    .size(7.dp)
+                    .size(8.dp)
                     .clip(CircleShape)
                     .background(if (i == active) Color.White else Color.Transparent)
                     .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
@@ -3061,7 +3062,7 @@ private fun ScrollDots(pages: Int, active: Int) {
 private fun WheelKnob(onStep: (Int) -> Unit) {
     Box(
         Modifier
-            .size(width = 32.dp, height = 62.dp)
+            .size(width = 38.dp, height = 72.dp)
             .pointerInput(Unit) {
                 detectTapGestures(onTap = { onStep(1) })
             }
@@ -3090,7 +3091,7 @@ private fun WheelKnob(onStep: (Int) -> Unit) {
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .size(width = 15.dp, height = 62.dp)
+                .size(width = 18.dp, height = 72.dp)
                 .clip(shape)
                 .background(Color(0xFF050505))
                 .border(1.dp, Color.Black, shape)

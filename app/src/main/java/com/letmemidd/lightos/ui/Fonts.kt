@@ -23,7 +23,11 @@ private fun assetFamily(ctx: Context, base: String): FontFamily {
         path = "fonts/$file",
         assetManager = ctx.assets,
         weight = weight,
-        style = FontStyle.Normal
+        style = FontStyle.Normal,
+        // Pin the wght axis explicitly: relying on the default left the
+        // variation settings empty on this Compose version, so every
+        // requested weight fell back to the same heavy system face.
+        variationSettings = FontVariation.Settings(weight, FontStyle.Normal)
     )
     return FontFamily(
         listOf(
