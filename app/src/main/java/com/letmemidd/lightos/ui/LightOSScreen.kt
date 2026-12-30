@@ -156,7 +156,7 @@ import kotlin.math.roundToInt
 
 private data class ToolDef(val id: String, val label: String, val desc: String)
 
-private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, ConfigNotif, AiFull, Detail }
+private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, AiFull, Detail }
 
 private enum class KnobMode { Nav, Volume, Bright }
 
@@ -567,7 +567,6 @@ fun LightOSScreen() {
         )
     }
     val notifText by NotificationStore.latest.collectAsState()
-    var notifOn by remember { mutableStateOf(true) }
     var battPctOn by remember { mutableStateOf(true) }
     var miniDataOn by remember { mutableStateOf(true) }
     var miniWifiOn by remember { mutableStateOf(true) }
@@ -960,7 +959,7 @@ fun LightOSScreen() {
     BackHandler(enabled = view != LpView.Tools) {
         view = when (view) {
             LpView.FolderEdit -> LpView.Folder
-            LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigNotif -> LpView.Config
+            LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission -> LpView.Config
             LpView.AiFull -> aiReturnView
             LpView.Detail -> detailReturnView
             else -> LpView.Tools
@@ -1028,7 +1027,7 @@ fun LightOSScreen() {
                 val zonePad = pageW * 0.073f
                 val aiTopH = (pageH * 0.145f).coerceAtLeast(92.dp)
                 val echoH = maxOf(pageH * 0.154944f - 46.dp, 40.5.dp)
-                val showNotifTop = notifOn && notifText != null && !dndActive && !aiBusy
+                val showNotifTop = notifText != null && !dndActive && !aiBusy
 
                 Column(Modifier.fillMaxSize()) {
                     // ---- top AI panel: status strip + latest answer / notification (preview parity) ----
@@ -1681,11 +1680,6 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
-                                            SettingsMenuRow("Notifikasi", settingsSp, settingsPad, appFont) {
-                                                view = LpView.ConfigNotif
-                                            }
-                                        }
-                                        item {
                                             SettingsMenuRow("Tools", settingsSp, settingsPad, appFont) {
                                                 view = LpView.ConfigTools
                                             }
@@ -1842,43 +1836,6 @@ fun LightOSScreen() {
                                         }
                                         item {
                                             SettingsToggleRow("Getar", "Aktif", true, settingsSp, settingsPad, appFont, pillMinWidth = 64.dp) { }
-                                        }
-                                    }
-                                }
-                            }
-
-                            LpView.ConfigNotif -> {
-                                Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
-                                    Text(
-                                        "Notifikasi",
-                                        color = Color.White,
-                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
-                                        fontWeight = FontWeight.Light,
-                                        fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
-                                    )
-                                    Spacer(Modifier.height(previewH * 0.042f))
-                                    LazyColumn(Modifier.fillMaxSize()) {
-                                        item {
-                                            SettingsToggleRow("Tampilkan di Layar", if (notifOn) "Tampil" else "Sembunyi", notifOn, settingsSp, settingsPad, appFont) {
-                                                notifOn = !notifOn
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Notifikasi Contoh", "Kirim", false, settingsSp, settingsPad, appFont) {
-                                                val samples = listOf(
-                                                    "WhatsApp: Ibu: jangan lupa bawa charger ya",
-                                                    "Telepon: Panggilan tidak terjawab",
-                                                    "Pesan: Kode verifikasi masuk"
-                                                )
-                                                val sample = samples[notifSampleIdx % samples.size]
-                                                notifSampleIdx++
-                                                NotificationStore.key = "contoh-" + notifSampleIdx
-                                                NotificationStore.contentIntent = null
-                                                NotificationStore.latest.value = sample
-                                            }
                                         }
                                     }
                                 }
@@ -2076,15 +2033,14 @@ fun LightOSScreen() {
                                             .pointerInput(Unit) {
                                                 detectTapGestures(
                                                     onTap = {
-                                                        notifOn = !notifOn
-                                                        setStrip(if (notifOn) "Notifikasi di layar tampil" else "Notifikasi di layar sembunyi")
+                                                        setStrip("Notifikasi selalu tampil")
                                                     },
-                                                    onLongPress = { view = LpView.ConfigNotif }
+                                                    onLongPress = { }
                                                 )
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        val bellOn = notifText != null && notifOn && !dndActive
+                                        val bellOn = notifText != null && !dndActive
                                         Box(Modifier.size(13.dp)) {
                                             BellMiniIcon(bellOn)
                                             if (bellOn) {
@@ -2113,7 +2069,7 @@ fun LightOSScreen() {
                                 .pointerInput(Unit) {
                                     detectTapGestures(
                                         onTap = { toggleDnd() },
-                                        onLongPress = { view = LpView.ConfigNotif }
+                                        onLongPress = { }
                                     )
                                 },
                             contentAlignment = Alignment.Center
