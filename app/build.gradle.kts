@@ -38,6 +38,7 @@ android {
         versionName = appVersionNameValue
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += "arm64-v8a" }
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -96,6 +97,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.0")
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

@@ -55,6 +55,7 @@
              Granted optionally from Pengaturan > Perizinan. -->
         <service
             android:name=".LightOSNotificationListenerService"
+            android:icon="@drawable/ic_stat_lightos"
             android:directBootAware="true"
             android:enabled="true"
             android:exported="true"

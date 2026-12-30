@@ -266,6 +266,11 @@
   #view-folder .tools-head,#view-folder-edit .tools-head,#view-settings .tools-head,#view-settings-display .tools-head,#view-settings-perizinan .tools-head,#view-settings-notif .tools-head,#view-settings-gesture .tools-head,#view-settings-tools .tools-head,#view-settings-asisten .tools-head,#view-ai .tools-head{cursor:pointer}
   #toolsHead{user-select:none; -webkit-user-select:none}
   .tools-time{font-size:clamp(30px,8vw,38px); font-size:10cqh; font-weight:300; line-height:1.1}
+  .ai-head{display:flex; align-items:center; gap:6px}
+  .ai-head>div{flex:1}
+  .ai-clear-btn{flex:0 0 auto; width:36px; height:36px; display:flex; align-items:center; justify-content:center; background:transparent; border:none; border-radius:10px; color:#d4d4d8; cursor:pointer; padding:0}
+  .ai-clear-btn svg{width:20px; height:20px}
+  .ai-clear-btn:active{background:rgba(255,255,255,.10)}
   .tools-date{font-size:13px; font-size:3.4cqh; line-height:1.25; color:#a1a1aa; margin-top:5px; margin-top:1.3cqh; text-align:center}
   .tool-scroll{overflow-y:auto; scrollbar-width:none; margin:6px -6px 0; margin-top:1.6cqh; padding:0 6px}
   .tool-scroll::-webkit-scrollbar{display:none}
@@ -390,6 +395,9 @@
     border-radius:99px; padding:6px 10px; font-size:12px; cursor:pointer;
   }
   .toggle[aria-pressed="true"]{background:#f5f5f4; color:#000; border-color:#f5f5f4; font-weight:600}
+  .font-samples{padding:4px 18px 12px; display:flex; flex-direction:column; gap:3px}
+  .font-sample{font-size:20px; color:#e4e4e7; display:flex; gap:14px; align-items:baseline}
+  .font-sample span{font-size:10px; color:#8b8b93; width:82px; flex:0 0 auto; font-weight:400}
   .settings-label{margin:16px 4px 4px; font-size:12px; letter-spacing:.16em; text-transform:uppercase; color:#71717a}
   .settings-label:first-child{margin-top:2px}
   .seg-dark{display:flex; gap:6px}
@@ -640,6 +648,12 @@
               <div class="config-row"><span>Jam &amp; Tanggal</span><button type="button" class="toggle" id="setHeaderToggle" aria-pressed="true">Tampil</button></div>
               <div class="config-row"><span>Ukuran Teks</span><span class="seg-dark"><button type="button" class="toggle label-size-btn" data-size="small" aria-pressed="false" aria-label="Ukuran teks kecil" title="Kecil"><span class="a a-small">A</span></button><button type="button" class="toggle label-size-btn" data-size="standard" aria-pressed="true" aria-label="Ukuran teks standar" title="Standar"><span class="a a-standard">A</span></button><button type="button" class="toggle label-size-btn" data-size="large" aria-pressed="false" aria-label="Ukuran teks besar" title="Besar"><span class="a a-large">A</span></button></span></div>
             <div class="config-row"><span>Font</span><button type="button" class="toggle" id="setFontBtn">Roboto</button></div>
+            <div class="font-samples">
+              <div class="font-sample" style="font-weight:300"><span>Light 300</span>Aa Gg 0123</div>
+              <div class="font-sample" style="font-weight:400"><span>Normal 400</span>Aa Gg 0123</div>
+              <div class="font-sample" style="font-weight:600"><span>SemiBold 600</span>Aa Gg 0123</div>
+              <div class="font-sample" style="font-weight:700"><span>Bold 700</span>Aa Gg 0123</div>
+            </div>
             </div>
           </section>
 
@@ -689,12 +703,13 @@
 
               <div class="settings-label">Model</div>
               <div class="config-row"><span>Sumber</span><button type="button" class="toggle" id="asSourceBtn" title="Ketuk untuk berganti sumber">Model Lokal</button></div>
-              <div class="config-row" id="asLocalRow"><span>Model Lokal</span><button type="button" class="toggle" id="asDownloadBtn" title="Ketuk untuk mengunduh (±2,4 GB). Setelah siap, ketuk lagi untuk mengunduh ulang / menghapus.">Unduh</button></div>
+              <div class="config-row"><span>Pilihan Model</span><button type="button" class="toggle" id="asModelBtn" title="Ketuk untuk berganti model">Gemma 4 E2B · 2,6 GB</button></div>
+              <div class="config-row" id="asLocalRow"><span>Model Lokal</span><button type="button" class="toggle" id="asDownloadBtn" title="Ketuk untuk mengunduh (±2,6 GB). Setelah siap, ketuk lagi untuk mengunduh ulang / menghapus.">Unduh</button></div>
               <div class="config-row" id="asModelManageRow" hidden><span>Kelola Model</span><span class="seg-dark"><button type="button" class="toggle" id="asRedownloadBtn">Unduh Ulang</button><button type="button" class="toggle" id="asModelDeleteBtn">Hapus</button></span></div>
               <div class="config-row" id="asApiRow" hidden><span>Kunci API</span><input type="password" class="as-input" id="asApiKeyInput" placeholder="sk-…" aria-label="Kunci API"></div>
               <div class="config-row"><span>Kreativitas</span><span class="seg-dark" id="asTempSeg"><button type="button" class="toggle" data-temp="rendah" aria-pressed="false">Rendah</button><button type="button" class="toggle" data-temp="sedang" aria-pressed="true">Sedang</button><button type="button" class="toggle" data-temp="tinggi" aria-pressed="false">Tinggi</button></span></div>
               <div class="config-row"><span>Panjang Jawaban</span><span class="seg-dark" id="asLenSeg"><button type="button" class="toggle" data-len="singkat" aria-pressed="false">Singkat</button><button type="button" class="toggle" data-len="sedang" aria-pressed="true">Sedang</button><button type="button" class="toggle" data-len="panjang" aria-pressed="false">Panjang</button></span></div>
-              <p class="as-note" id="asModelNote">Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,4 GB) untuk memasangnya; setelah siap, AI berjalan sepenuhnya di perangkat.</p>
+              <p class="as-note" id="asModelNote">Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,6 GB) untuk memasang Gemma 4 E2B; setelah siap, AI berjalan sepenuhnya di perangkat.</p>
 
               <div class="settings-label">Suara</div>
               <div class="config-row"><span>Output Suara</span><button type="button" class="toggle" id="asVoiceToggle" aria-pressed="true">Aktif</button></div>
@@ -722,7 +737,7 @@
 
           <!-- AI: percakapan lengkap -->
           <section class="view" id="view-ai" hidden>
-            <div class="tools-head"><div><div class="tools-time">Asisten</div></div></div>
+            <div class="tools-head ai-head"><div><div class="tools-time">Asisten</div></div><button type="button" class="ai-clear-btn" id="aiClearBtn" title="Hapus percakapan" aria-label="Hapus percakapan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 5v2"/><path d="M6.5 7l.9 12.1A1.8 1.8 0 0 0 9.2 21h5.6a1.8 1.8 0 0 0 1.8-1.9L17.5 7"/><path d="M10 11v5.5M14 11v5.5"/></svg></button></div>
             <div class="ai-full-log" id="aiFullLog">
               <p class="ai-line ai-user"><b>Kamu</b>Buatkan pengingat belajar jam 7 malam</p>
               <p class="ai-line"><b>Asisten</b>Siap — pengingat belajar pukul 19:00 dibuat.</p>
@@ -2006,6 +2021,11 @@
   const aiStrip = $('#aiStrip');
   const notifView = $('#notifView'), notifAppIcon = $('#notifAppIcon'), notifText = $('#notifText');
   const aiA = $('#aiA'), aiLatest = $('#aiLatest'), aiFullLog = $('#aiFullLog'), aiEcho = $('#aiEcho');
+  const aiClearBtn = $('#aiClearBtn');
+  if(aiClearBtn) aiClearBtn.addEventListener('click', ()=>{
+    if(aiFullLog) aiFullLog.innerHTML = '';
+    setStripTempHTML(STRIP_ICONS.mic, 'Percakapan dihapus');
+  });
   const aiMicBtn = $('#aiMicBtn'), aiTextInput = $('#aiTextInput'), aiSendBtn = $('#aiSendBtn'), aiVoiceBtn = $('#aiVoiceBtn');
   function aiRenderIdle(on){
     if(aiNotifShown){ aiSetStripHTML(STRIP_ICONS.bellOn, 'Notifikasi tampil', true); return; }
@@ -2134,11 +2154,22 @@
     name:'Asisten', role:'', style:'netral', humor:false, emoji:false,
     source:'lokal', temp:'sedang', len:'sedang',
     voiceName:'', voiceOn:true, rate:1, pitch:1,
-    memory:true, offer:true, honest:true, localOnly:true, apiKey:'', lessons:[], modelReady:false
+    memory:true, offer:true, honest:true, localOnly:true, apiKey:'', lessons:[], modelReady:false, modelId:'gemma4_e2b'
   };
   try{ const savedAs = JSON.parse(localStorage.getItem(AS_KEY) || 'null'); if(savedAs) asState = Object.assign(asState, savedAs); }catch(e){}
   function asSave(){ try{ localStorage.setItem(AS_KEY, JSON.stringify(asState)); }catch(e){} }
   let asDownloading = false;
+  const AS_MODELS = [
+    {id:'qwen3_dyn', name:'Qwen3 0,6B Dinamis', size:'0,34 GB'},
+    {id:'qwen3_06', name:'Qwen3 0,6B', size:'0,6 GB'},
+    {id:'gemma4_e2b', name:'Gemma 4 E2B', size:'2,6 GB'},
+    {id:'gemma4_e2b_unc', name:'Gemma 4 E2B Uncensored', size:'2,55 GB'},
+    {id:'gemma4_e2b_abl', name:'Gemma 4 E2B Abliterated', size:'2,56 GB'},
+    {id:'gemma4_e4b', name:'Gemma 4 E4B', size:'3,5 GB'}
+  ];
+  function asModel(){ return AS_MODELS.find(m=>m.id===asState.modelId) || AS_MODELS[2]; }
+  function asNoteReady(){ return asModel().name + ' siap — jawaban kini dihasilkan model lokal di perangkat. Ketuk “Siap · ' + asModel().size + '” untuk mengunduh ulang atau menghapusnya.'; }
+  function asNoteNotReady(){ return 'Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±' + asModel().size + ') untuk memasang ' + asModel().name + '; setelah siap, AI berjalan sepenuhnya di perangkat.'; }
   function asTone(kind){
     const s = asState.style;
     if(kind === 'teach') return s === 'formal' ? 'Baik, saya pelajari: ' : s === 'santai' ? 'Oke, sudah saya hafal: ' : 'Siap, saya pelajari: ';
@@ -2235,13 +2266,14 @@
     if(apiRow) apiRow.hidden = asState.source !== 'api';
     const apiInput = $('#asApiKeyInput'); if(apiInput) apiInput.value = asState.apiKey || '';
     const dlBtn = $('#asDownloadBtn');
-    if(dlBtn && !asDownloading) dlBtn.textContent = asState.modelReady ? 'Siap · 2,4 GB' : 'Unduh';
+    const modelBtn = $('#asModelBtn'); if(modelBtn) modelBtn.textContent = asModel().name + ' · ' + asModel().size;
+    if(dlBtn && !asDownloading) dlBtn.textContent = asState.modelReady ? 'Siap · ' + asModel().size : 'Unduh';
     const manageRow = $('#asModelManageRow');
     if(manageRow) manageRow.hidden = true;
     const modelNote = $('#asModelNote');
     if(modelNote && asState.source === 'lokal') modelNote.textContent = asState.modelReady
-      ? 'Model lokal siap dipakai sepenuhnya di perangkat. Ketuk “Siap · 2,4 GB” untuk mengunduh ulang atau menghapusnya.'
-      : 'Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,4 GB) untuk memasangnya; setelah siap, AI berjalan sepenuhnya di perangkat.';
+      ? asNoteReady()
+      : asNoteNotReady();
     const voiceBtn = $('#asVoiceBtn'); if(voiceBtn) voiceBtn.textContent = asState.voiceName || 'Sistem';
     asRenderLessons();
   }
@@ -2278,8 +2310,8 @@
     if(note) note.textContent = asState.source === 'api'
       ? 'Lengkapi kunci API provider-mu. Jawaban diambil dari API eksternal — butuh internet.'
       : asState.modelReady
-        ? 'Model lokal siap dipakai sepenuhnya di perangkat. Ketuk “Siap · 2,4 GB” untuk mengunduh ulang atau menghapusnya.'
-        : 'Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,4 GB) untuk memasangnya; setelah siap, AI berjalan sepenuhnya di perangkat.';
+        ? asNoteReady()
+        : asNoteNotReady();
   });
   const asApiKeyInput = $('#asApiKeyInput');
   if(asApiKeyInput) asApiKeyInput.addEventListener('input', ()=>{ asState.apiKey = asApiKeyInput.value; asSave(); });
@@ -2293,13 +2325,13 @@
     let p = 0;
     const iv = setInterval(()=>{
       p += 20;
-      asDownloadBtn.textContent = p >= 100 ? 'Siap · 2,4 GB' : 'Mengunduh… ' + p + '%';
+      asDownloadBtn.textContent = p >= 100 ? 'Siap · ' + asModel().size : 'Mengunduh… ' + p + '%';
       if(p >= 100){
         clearInterval(iv);
         asDownloading = false;
         asState.modelReady = true; asSave();
         const note = $('#asModelNote');
-        if(note) note.textContent = 'Model lokal siap dipakai sepenuhnya di perangkat. Ketuk “Siap · 2,4 GB” untuk mengunduh ulang atau menghapusnya.';
+        if(note) note.textContent = asNoteReady();
       }
     }, 250);
   }
@@ -2320,7 +2352,19 @@
     if(asDownloadBtn) asDownloadBtn.textContent = 'Unduh';
     if(asModelManageRow) asModelManageRow.hidden = true;
     const note = $('#asModelNote');
-    if(note) note.textContent = 'Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,4 GB) untuk memasangnya; setelah siap, AI berjalan sepenuhnya di perangkat.';
+    if(note) note.textContent = asNoteNotReady();
+  });
+  const asModelBtn = $('#asModelBtn');
+  if(asModelBtn) asModelBtn.addEventListener('click', ()=>{
+    const i = AS_MODELS.findIndex(m=>m.id===asState.modelId);
+    asState.modelId = AS_MODELS[(i + 1) % AS_MODELS.length].id;
+    asState.modelReady = false; asSave();
+    asModelBtn.textContent = asModel().name + ' · ' + asModel().size;
+    if(asDownloadBtn) asDownloadBtn.textContent = 'Unduh';
+    if(asModelManageRow) asModelManageRow.hidden = true;
+    const note = $('#asModelNote');
+    if(note && asState.source === 'lokal') note.textContent = asNoteNotReady();
+    setStripTempHTML(STRIP_ICONS.mic, 'Model: ' + asModel().name);
   });
   const asVoiceBtn = $('#asVoiceBtn');
   if(asVoiceBtn) asVoiceBtn.addEventListener('click', ()=>{

@@ -143,6 +143,7 @@ import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.letmemidd.lightos.LocalLlm
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -650,6 +651,51 @@ private fun aiMockAnswer(
     }
 }
 
+private fun asSystemPrompt(
+    name: String, role: String, style: String, humor: Boolean, emoji: Boolean,
+    memory: Boolean, honest: Boolean, lessons: List<String>
+): String {
+    val sb = StringBuilder()
+    sb.append("Kamu adalah ").append(name).append(", asisten pribadi di aplikasi LightOS.")
+    if (role.isNotBlank()) sb.append(" Peranmu: ").append(role).append(".")
+    sb.append(" Balas dalam Bahasa Indonesia yang natural, kecuali pengguna memakai bahasa lain.")
+    when (style) {
+        "formal" -> sb.append(" Gunakan gaya formal dan sopan.")
+        "santai" -> sb.append(" Gunakan gaya santai seperti teman, tapi tetap jelas.")
+        else -> sb.append(" Gunakan gaya hangat dan jelas.")
+    }
+    if (humor) sb.append(" Sesekali boleh bercanda ringan bila cocok.")
+    if (emoji) sb.append(" Kamu boleh memakai emoji secukupnya.") else sb.append(" Jangan memakai emoji.")
+    if (honest) sb.append(" Jika tidak tahu jawabannya, akui dengan jujur dan jangan mengarang.")
+    if (memory && lessons.isNotEmpty()) {
+        sb.append("\nHal berikut sudah kamu pelajari dari pengguna, anggap benar:")
+        lessons.take(30).forEach { sb.append("\n- ").append(it) }
+    }
+    return sb.toString()
+}
+
+private fun asSamplerFor(temp: String): Triple<Int, Double, Double> = when (temp) {
+    "rendah" -> Triple(20, 0.85, 0.3)
+    "tinggi" -> Triple(60, 0.98, 1.1)
+    else -> Triple(40, 0.95, 0.8)
+}
+
+private fun stripAsThinking(text: String): String {
+    if (!text.contains("<|channel>")) return text
+    var t = text
+    while (true) {
+        val sIdx = t.indexOf("<|channel>")
+        if (sIdx < 0) break
+        val eIdx = t.indexOf("<|channel>", sIdx + 11)
+        if (eIdx < 0) {
+            t = t.substring(0, sIdx)
+            break
+        }
+        t = t.removeRange(sIdx, eIdx + 11)
+    }
+    return t.trim()
+}
+
 private val GrayText = Color(0xFFA1A1AA)
 private val GrayDim = Color(0xFF71717A)
 private val GrayQ = Color(0xFF8B8B93)
@@ -706,6 +752,9 @@ fun LightOSScreen() {
     }
 
     val homeListState = rememberLazyListState()
+    val settingsListState = rememberLazyListState()
+    val aiLogState = rememberLazyListState()
+    val knobVibrator = remember { ctx.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator }
     val folderListState = rememberLazyListState()
     val drawerListState = rememberLazyListState()
     val newFolderListState = rememberLazyListState()
@@ -850,7 +899,8 @@ fun LightOSScreen() {
     var asHumor by remember { mutableStateOf(loadAsBool(ctx, "as_humor", false)) }
     var asEmoji by remember { mutableStateOf(loadAsBool(ctx, "as_emoji", false)) }
     var asSource by remember { mutableStateOf(loadAsString(ctx, "as_source", "lokal")) }
-    var asModelReady by remember { mutableStateOf(loadAsBool(ctx, "as_model_ready", false)) }
+    var asModelReady by remember { mutableStateOf(LocalLlm.isModelReady(ctx, LocalLlm.selectedModel(ctx))) }
+    var asModelId by remember { mutableStateOf(LocalLlm.selectedModel(ctx).id) }
     var asApiKey by remember { mutableStateOf(loadAsString(ctx, "as_api_key", "")) }
     var asTemp by remember { mutableStateOf(loadAsString(ctx, "as_temp", "sedang")) }
     var asLen by remember { mutableStateOf(loadAsString(ctx, "as_len", "sedang")) }
@@ -935,6 +985,47 @@ fun LightOSScreen() {
         try { tts?.stop() } catch (e: Exception) { }
     }
 
+    val startRealAnswer: (String) -> Unit = { q ->
+        aiBusy = true
+        aiCurrentQ = q
+        aiStreamingText = if (LocalLlm.isLoaded()) "" else "Memuat model…"
+        aiJob?.cancel()
+        aiJob = scope.launch {
+            var full = ""
+            var completed = false
+            var failed: String? = null
+            try {
+                val sampler = asSamplerFor(asTemp)
+                LocalLlm.generate(
+                    ctx,
+                    asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons),
+                    sampler.first, sampler.second, sampler.third, q
+                ) { chunk ->
+                    full += chunk
+                    aiStreamingText = stripAsThinking(full)
+                }
+                full = stripAsThinking(full).trim()
+                completed = true
+                if (full.isEmpty()) failed = "Model tidak menghasilkan jawaban. Coba tanya dengan cara lain."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                failed = "Mesin AI gagal berjalan (" + (e.message ?: e.javaClass.simpleName) + "). Coba lagi, atau hapus lalu unduh ulang modelnya di Pengaturan › Asisten."
+                completed = true
+            } finally {
+                if (completed) {
+                    val shown = failed ?: full
+                    exchanges = exchanges + Exchange(q, shown)
+                    speak(shown)
+                }
+            }
+            if (completed) {
+                aiBusy = false
+                aiJob = null
+            }
+        }
+    }
+
     val recognizer = remember {
         if (SpeechRecognizer.isRecognitionAvailable(ctx)) {
             SpeechRecognizer.createSpeechRecognizer(ctx)
@@ -995,17 +1086,22 @@ fun LightOSScreen() {
         if (q.isNotEmpty() && !aiBusy) {
             aiInput = ""
             val teachMatch = Regex("pelajari\\s*:\\s*(.+)", RegexOption.IGNORE_CASE).find(q)
-            val answer = if (teachMatch != null && asMemory) {
-                val fact = teachMatch.groupValues[1].trim()
-                if (lessons.none { it.equals(fact, ignoreCase = true) }) {
-                    lessons = lessons + fact
-                    saveAsLessons(ctx, lessons)
-                }
-                asTone("teach", asStyle) + "“" + fact + "”." + if (asEmoji) " 🙂" else ""
+            val useReal = teachMatch == null && asSource != "api" && asModelReady && LocalLlm.modelFile(ctx, LocalLlm.modelById(asModelId)).exists()
+            if (useReal) {
+                startRealAnswer(q)
             } else {
-                aiMockAnswer(q, lessons, asStyle, asHumor, asEmoji, asMemory, asOffer, asHonest)
+                val answer = if (teachMatch != null && asMemory) {
+                    val fact = teachMatch.groupValues[1].trim()
+                    if (lessons.none { it.equals(fact, ignoreCase = true) }) {
+                        lessons = lessons + fact
+                        saveAsLessons(ctx, lessons)
+                    }
+                    asTone("teach", asStyle) + "“" + fact + "”." + if (asEmoji) " 🙂" else ""
+                } else {
+                    aiMockAnswer(q, lessons, asStyle, asHumor, asEmoji, asMemory, asOffer, asHonest)
+                }
+                startAnswer(q, answer)
             }
-            startAnswer(q, answer)
         }
     }
 
@@ -1110,6 +1206,7 @@ fun LightOSScreen() {
                             val nextIdx = ((idx + delta) % ids.size + ids.size) % ids.size
                             val next = ids[nextIdx]
                             selectedFolderId = next
+                            try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(8, 35)) } catch (e: Exception) { }
                             if (next != "__new__") currentFolderId = next
                             scope.launch { homeListState.animateScrollToItem(nextIdx) }
                         }
@@ -1121,10 +1218,27 @@ fun LightOSScreen() {
                             val nextIdx = ((idx + delta) % ids.size + ids.size) % ids.size
                             val next = ids[nextIdx]
                             selectedId = next
+                            try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(8, 35)) } catch (e: Exception) { }
                             if (next != "__addtool__") {
                                 scope.launch { folderListState.animateScrollToItem(nextIdx) }
                             }
                         }
+                    }
+                    LpView.Config, LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant -> {
+                        val st = settingsListState
+                        val dest = (st.firstVisibleItemIndex + delta).coerceAtLeast(0)
+                        if (dest != st.firstVisibleItemIndex) {
+                            try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(8, 35)) } catch (e: Exception) { }
+                        }
+                        scope.launch { try { st.animateScrollToItem(dest) } catch (e: Exception) { } }
+                    }
+                    LpView.AiFull -> {
+                        val st = aiLogState
+                        val dest = (st.firstVisibleItemIndex + delta).coerceAtLeast(0)
+                        if (dest != st.firstVisibleItemIndex) {
+                            try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(8, 35)) } catch (e: Exception) { }
+                        }
+                        scope.launch { try { st.animateScrollToItem(dest) } catch (e: Exception) { } }
                     }
                     else -> { }
                 }
@@ -1358,6 +1472,16 @@ fun LightOSScreen() {
             detectTapGestures(onDoubleTap = { runGestureAction(gestureAssign["ketuk2"] ?: "none") })
         }
 
+    LaunchedEffect(exchanges.size, view) {
+        if (exchanges.isNotEmpty() && view == LpView.AiFull) {
+            try { aiLogState.animateScrollToItem(exchanges.lastIndex) } catch (e: Exception) { }
+        }
+    }
+    LaunchedEffect(view) {
+        if (view.name.startsWith("Config")) {
+            try { settingsListState.scrollToItem(0) } catch (e: Exception) { }
+        }
+    }
     val latest = exchanges.lastOrNull()
     val stripText = when {
         aiListening -> "Mendengarkan…"
@@ -2212,7 +2336,7 @@ fun LightOSScreen() {
                                     var menuDragOffsetY by remember { mutableStateOf(0f) }
                                     var menuSuppressUntil by remember { mutableStateOf(0L) }
                                     var menuRowPx by remember { mutableStateOf(0f) }
-                                    LazyColumn(Modifier.fillMaxSize()) {
+                                    LazyColumn(state = settingsListState, modifier = Modifier.fillMaxSize()) {
                                         items(menuOrder, key = { it }) { label ->
                                             val index = menuOrder.indexOf(label)
                                             val dragging = menuDragIndex == index
@@ -2293,7 +2417,7 @@ fun LightOSScreen() {
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
-                                    LazyColumn(Modifier.fillMaxSize()) {
+                                    LazyColumn(state = settingsListState, modifier = Modifier.fillMaxSize()) {
                                         item {
                                             SettingsToggleRow(
                                                 label = "Status Bar",
@@ -2395,6 +2519,16 @@ fun LightOSScreen() {
                                                 saveFontId(ctx, next)
                                             }
                                         }
+                                        item {
+                                            Column(Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 2.dp, bottom = 10.dp)) {
+                                                listOf("Light 300" to FontWeight.Light, "Normal 400" to FontWeight.Normal, "SemiBold 600" to FontWeight.SemiBold, "Bold 700" to FontWeight.Bold).forEach { (label, weight) ->
+                                                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(label, color = GrayDim, fontSize = (settingsSp * 0.72f).sp, fontFamily = appFont, modifier = Modifier.width(pageW * 0.20f))
+                                                        Text("Aa Gg 0123", color = Color.White, fontSize = (settingsSp * 1.4f).sp, fontWeight = weight, fontFamily = appFont)
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -2428,7 +2562,7 @@ fun LightOSScreen() {
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
-                                    LazyColumn(Modifier.fillMaxSize()) {
+                                    LazyColumn(state = settingsListState, modifier = Modifier.fillMaxSize()) {
                                         item {
                                             SettingsToggleRow("Jangan Ganggu Sistem", if (dndOn) "Aktif" else "Belum", dndOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 tryStart(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
@@ -2487,7 +2621,7 @@ fun LightOSScreen() {
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
-                                    LazyColumn(Modifier.fillMaxSize()) {
+                                    LazyColumn(state = settingsListState, modifier = Modifier.fillMaxSize()) {
                                         items(GESTURE_AREAS) { (area, label) ->
                                             val current = gestureAssign[area] ?: "none"
                                             SettingsToggleRow(label, gestureLabel(current), current != "none", settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
@@ -2515,7 +2649,7 @@ fun LightOSScreen() {
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
-                                    LazyColumn(Modifier.fillMaxSize()) {
+                                    LazyColumn(state = settingsListState, modifier = Modifier.fillMaxSize()) {
                                         itemsIndexed(orderedTools, key = { _, t -> t.id }) { _, tool ->
                                             val on = tool.id in visibleIds
                                             SettingsToggleRow(
@@ -2545,12 +2679,11 @@ fun LightOSScreen() {
                                 var asModelManage by remember { mutableStateOf(false) }
                                 LaunchedEffect(asDownloading) {
                                     if (asDownloading) {
-                                        while (asDownloadPct < 100) {
-                                            delay(250)
-                                            asDownloadPct += 20
+                                        val ok = LocalLlm.downloadModel(ctx, LocalLlm.modelById(asModelId)) { p -> asDownloadPct = p }
+                                        if (ok) {
+                                            asModelReady = true
+                                            saveAsBool(ctx, "as_model_ready", true)
                                         }
-                                        asModelReady = true
-                                        saveAsBool(ctx, "as_model_ready", true)
                                         asDownloading = false
                                     }
                                 }
@@ -2584,7 +2717,7 @@ fun LightOSScreen() {
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
-                                    LazyColumn(Modifier.fillMaxSize()) {
+                                    LazyColumn(state = settingsListState, modifier = Modifier.fillMaxSize()) {
                                         item { SettingsSectionLabel("Persona", settingsSp, appFont, pageW) }
                                         item {
                                             SettingsTextRow("Nama", asName, settingsSp, settingsPad, appFont, pageW) { v ->
@@ -2616,6 +2749,21 @@ fun LightOSScreen() {
                                         }
                                         item { SettingsSectionLabel("Model", settingsSp, appFont, pageW) }
                                         item {
+                                            SettingsToggleRow(
+                                                "Pilihan Model",
+                                                LocalLlm.modelById(asModelId).name + " · " + LocalLlm.modelById(asModelId).sizeLabel,
+                                                true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f
+                                            ) {
+                                                val idx = LocalLlm.MODELS.indexOfFirst { it.id == asModelId }
+                                                val next = LocalLlm.MODELS[(idx + 1) % LocalLlm.MODELS.size]
+                                                asModelId = next.id
+                                                LocalLlm.selectModel(ctx, next.id)
+                                                asModelReady = LocalLlm.isModelReady(ctx, next)
+                                                asModelManage = false
+                                                scope.launch(Dispatchers.IO) { LocalLlm.closeEngine() }
+                                            }
+                                        }
+                                        item {
                                             SettingsToggleRow("Sumber", if (asSource == "api") "API Eksternal" else "Model Lokal", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 asSource = if (asSource == "api") "lokal" else "api"
                                                 saveAsString(ctx, "as_source", asSource)
@@ -2626,7 +2774,7 @@ fun LightOSScreen() {
                                             item {
                                                 SettingsToggleRow(
                                                     "Model Lokal",
-                                                    when { asModelReady -> "Siap · 2,4 GB"; asDownloading -> "Mengunduh… $asDownloadPct%"; else -> "Unduh" },
+                                                    when { asModelReady -> "Siap · " + LocalLlm.modelById(asModelId).sizeLabel; asDownloading -> "Mengunduh… $asDownloadPct%"; else -> "Unduh" },
                                                     asModelReady, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f
                                                 ) {
                                                     when {
@@ -2639,6 +2787,8 @@ fun LightOSScreen() {
                                             if (asModelReady && asModelManage) {
                                                 item {
                                                     SettingsSegRow("Kelola Model", listOf("Unduh Ulang", "Hapus"), "", settingsSp, settingsPad, appFont, pageW) { opt ->
+                                                        LocalLlm.deleteModelFile(ctx, LocalLlm.modelById(asModelId))
+                                                        scope.launch(Dispatchers.IO) { LocalLlm.closeEngine() }
                                                         asModelReady = false; saveAsBool(ctx, "as_model_ready", false)
                                                         asModelManage = false
                                                         if (opt == "Unduh Ulang") { asDownloadPct = 0; asDownloading = true }
@@ -2666,8 +2816,8 @@ fun LightOSScreen() {
                                         item {
                                             SettingsNoteRow(
                                                 if (asSource == "api") "Lengkapi kunci API provider-mu. Jawaban diambil dari API eksternal — butuh internet."
-                                                else if (asModelReady) "Model lokal siap dipakai sepenuhnya di perangkat. Ketuk “Siap · 2,4 GB” untuk mengunduh ulang atau menghapusnya."
-                                                else "Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,4 GB) untuk memasangnya; setelah siap, AI berjalan sepenuhnya di perangkat.",
+                                                else if (asModelReady) LocalLlm.modelById(asModelId).name + " siap — jawaban kini dihasilkan model lokal di perangkat. Ketuk “Siap · " + LocalLlm.modelById(asModelId).sizeLabel + "” untuk mengunduh ulang atau menghapusnya."
+                                                else "Belum ada model lokal — asisten masih memakai jawaban contoh terbatas. Ketuk “Unduh” untuk memasang " + LocalLlm.modelById(asModelId).name + " (±" + LocalLlm.modelById(asModelId).sizeLabel + "); setelah siap, AI berjalan sepenuhnya di perangkat.",
                                                 settingsSp, appFont, pageW
                                             )
                                         }
@@ -2808,20 +2958,38 @@ fun LightOSScreen() {
 
                             LpView.AiFull -> {
                                 Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f, start = pageW * 0.0474f, end = pageW * 0.0474f)) {
-                                    Text(
-                                        asName,
-                                        color = Color.White,
-                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
-                                        fontWeight = FontWeight.Light,
-                                        fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth().clickable { view = aiReturnView }
-                                    )
+                                    Box(Modifier.fillMaxWidth()) {
+                                        Text(
+                                            asName,
+                                            color = Color.White,
+                                            fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
+                                            fontWeight = FontWeight.Light,
+                                            fontFamily = appFont,
+                                            lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth().clickable { view = aiReturnView }
+                                        )
+                                        Box(
+                                            Modifier.align(Alignment.CenterEnd).size(38.dp).clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    aiJob?.cancel()
+                                                    aiJob = null
+                                                    aiBusy = false
+                                                    aiStreamingText = ""
+                                                    aiCurrentQ = ""
+                                                    exchanges = emptyList()
+                                                    scope.launch(Dispatchers.IO) { LocalLlm.resetConversation() }
+                                                    setStrip("Percakapan dihapus")
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            TrashGlyph(20.dp, Color.White.copy(alpha = 0.85f))
+                                        }
+                                    }
                                     Spacer(Modifier.height(previewH * 0.042f))
                                     val chatSp = previewH.value * 0.0248f * fontScaleFix
                                     val chatLineSp = previewH.value * 0.0337f * fontScaleFix
-                                    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                                    LazyColumn(state = aiLogState, modifier = Modifier.weight(1f).fillMaxWidth()) {
                                         itemsIndexed(exchanges, key = { idx, _ -> idx }) { _, ex ->
                                             AiLineRow(text = ex.q, isUser = true, fontFamily = appFont, fontSizeSp = chatSp, lineHeightSp = chatLineSp, bottomPad = 3.dp)
                                             AiLineRow(text = ex.a, isUser = false, fontFamily = appFont, fontSizeSp = chatSp, lineHeightSp = chatLineSp, bottomPad = 6.dp)
@@ -3798,6 +3966,24 @@ private fun PopLabel(
                 scaleY = scale.value
             }
         )
+    }
+}
+
+@Composable
+private fun TrashGlyph(size: Dp, color: Color) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = w * 0.075f
+        drawLine(color, Offset(w * 0.08f, h * 0.22f), Offset(w * 0.92f, h * 0.22f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.38f, h * 0.22f), Offset(w * 0.40f, h * 0.10f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.40f, h * 0.10f), Offset(w * 0.60f, h * 0.10f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.60f, h * 0.10f), Offset(w * 0.62f, h * 0.22f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.20f, h * 0.22f), Offset(w * 0.27f, h * 0.88f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.80f, h * 0.22f), Offset(w * 0.73f, h * 0.88f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.27f, h * 0.88f), Offset(w * 0.73f, h * 0.88f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.42f, h * 0.36f), Offset(w * 0.44f, h * 0.74f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.58f, h * 0.36f), Offset(w * 0.56f, h * 0.74f), strokeWidth = sw, cap = StrokeCap.Round)
     }
 }
 
