@@ -824,12 +824,7 @@ fun LightOSScreen() {
                                 var dragIndex by remember { mutableStateOf<Int?>(null) }
                                 var dragOffsetY by remember { mutableStateOf(0f) }
                                 var suppressUntil by remember { mutableStateOf(0L) }
-                                val labelRects = remember { mutableMapOf<String, Rect>() }
-                                var containerRoot by remember { mutableStateOf(Offset.Zero) }
-                                fun isOnLabel(off: Offset): Boolean {
-                                    val rootOff = Offset(off.x + containerRoot.x, off.y + containerRoot.y)
-                                    return labelRects.values.any { it.contains(rootOff) }
-                                }
+                                val textWidths = remember { mutableMapOf<String, Int>() }
                                 Column(Modifier.fillMaxSize().padding(top = screenH * 0.04f)) {
                                     if (headerOn) {
                                         Text(
@@ -855,10 +850,11 @@ fun LightOSScreen() {
                                     }
                                     Box(
                                         Modifier.fillMaxSize()
-                                            .onGloballyPositioned { containerRoot = it.positionInWindow() }
                                             .pointerInput(Unit) {
                                                 detectTapGestures(onLongPress = { off ->
-                                                    if (!isOnLabel(off)) openNewFolderForm()
+                                                    val contentY = off.y + homeListState.firstVisibleItemScrollOffset +
+                                                        homeListState.firstVisibleItemIndex * rowPx
+                                                    if (contentY >= (folders.size + 1) * rowPx) openNewFolderForm()
                                                 })
                                             }
                                     ) {
@@ -879,7 +875,14 @@ fun LightOSScreen() {
                                                     Modifier.fillMaxWidth().height(rowH)
                                                         .graphicsLayer { translationY = shiftY }
                                                         .background(if (dragging) Color.White.copy(alpha = 0.10f) else Color.Transparent)
-                                                        .then(if (dragging) Modifier.border(1.dp, Color.White.copy(alpha = 0.45f)) else Modifier),
+                                                        .then(if (dragging) Modifier.border(1.dp, Color.White.copy(alpha = 0.45f)) else Modifier)
+                                                        .pointerInput(folder.id + "-empty") {
+                                                            detectTapGestures(onLongPress = { off ->
+                                                                val half = (textWidths[folder.id] ?: 0).toFloat() / 2f + 8.dp.toPx()
+                                                                val centerX = size.width / 2f
+                                                                if (off.x < centerX - half || off.x > centerX + half) openNewFolderForm()
+                                                            })
+                                                        },
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     PopLabel(
@@ -887,7 +890,7 @@ fun LightOSScreen() {
                                                         fontSize = labelSize,
                                                         fontFamily = appFont,
                                                         reduced = reduced,
-                                                        onLabelPositioned = { rect -> labelRects[folder.id] = rect },
+                                                        onTextWidth = { w -> textWidths[folder.id] = w },
                                                         onClick = {
                                                             if (System.currentTimeMillis() >= suppressUntil) openFolder(folder)
                                                         },
@@ -919,12 +922,19 @@ fun LightOSScreen() {
                                             }
                                             item(key = "__new__") {
                                                 val selected = selectedFolderId == "__new__"
-                                                Box(Modifier.fillMaxWidth().height(rowH), contentAlignment = Alignment.Center) {
+                                                Box(
+                                                    Modifier.fillMaxWidth().height(rowH)
+                                                        .pointerInput("__new__-empty") {
+                                                            detectTapGestures(onLongPress = { off ->
+                                                                val half = 17.dp.toPx() + 8.dp.toPx()
+                                                                val centerX = size.width / 2f
+                                                                if (off.x < centerX - half || off.x > centerX + half) openNewFolderForm()
+                                                            })
+                                                        },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
                                                     Box(
                                                         Modifier.size(48.dp)
-                                                            .onGloballyPositioned { coords ->
-                                                                labelRects["__new__"] = Rect(coords.positionInWindow(), Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
-                                                            }
                                                             .clickable {
                                                                 if (System.currentTimeMillis() >= suppressUntil) openNewFolderForm()
                                                             },
@@ -953,17 +963,8 @@ fun LightOSScreen() {
                                 var dragIndex by remember { mutableStateOf<Int?>(null) }
                                 var dragOffsetY by remember { mutableStateOf(0f) }
                                 var suppressUntil by remember { mutableStateOf(0L) }
-                                val rowRects = remember { mutableMapOf<String, Rect>() }
-                                var containerRoot by remember { mutableStateOf(Offset.Zero) }
-                                var addRect by remember { mutableStateOf<Rect?>(null) }
                                 val addSpin = remember { Animatable(0f) }
                                 val addScale = remember { Animatable(1f) }
-                                fun isOnRowOrAdd(off: Offset): Boolean {
-                                    val rootOff = Offset(off.x + containerRoot.x, off.y + containerRoot.y)
-                                    if (rowRects.values.any { it.contains(rootOff) }) return true
-                                    val ar = addRect
-                                    return ar != null && ar.contains(rootOff)
-                                }
                                 Column(Modifier.fillMaxSize().padding(top = screenH * 0.04f)) {
                                     Text(
                                         currentFolder.label,
@@ -978,19 +979,24 @@ fun LightOSScreen() {
                                     Spacer(Modifier.height(screenH * 0.042f))
                                     Box(
                                         Modifier.fillMaxSize()
-                                            .onGloballyPositioned { containerRoot = it.positionInWindow() }
                                             .pointerInput(Unit) {
                                                 detectTapGestures(onLongPress = { off ->
-                                                    if (!isOnRowOrAdd(off)) openEditFolderForm()
+                                                    val contentY = off.y + folderListState.firstVisibleItemScrollOffset +
+                                                        folderListState.firstVisibleItemIndex * rowPx
+                                                    val onAdd = off.x >= size.width - 48.dp.toPx() &&
+                                                        off.y >= size.height - 48.dp.toPx()
+                                                    val onRow = if (currentFolderTools.isEmpty()) {
+                                                        contentY < rowPx
+                                                    } else {
+                                                        contentY < currentFolderTools.size * rowPx
+                                                    }
+                                                    if (!onAdd && !onRow) openEditFolderForm()
                                                 })
                                             }
                                     ) {
                                         if (currentFolderTools.isEmpty()) {
                                             Box(
-                                                Modifier.fillMaxWidth().height(rowH)
-                                                    .onGloballyPositioned { coords ->
-                                                        rowRects["__empty__"] = Rect(coords.positionInWindow(), Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
-                                                    },
+                                                Modifier.fillMaxWidth().height(rowH),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
@@ -1018,9 +1024,6 @@ fun LightOSScreen() {
                                                     }
                                                     Box(
                                                         Modifier.fillMaxWidth().height(rowH)
-                                                            .onGloballyPositioned { coords ->
-                                                                rowRects[tool.id] = Rect(coords.positionInWindow(), Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
-                                                            }
                                                             .graphicsLayer { translationY = shiftY }
                                                             .background(if (dragging) Color.White.copy(alpha = 0.10f) else Color.Transparent)
                                                             .then(if (dragging) Modifier.border(1.dp, Color.White.copy(alpha = 0.45f)) else Modifier)
@@ -1070,9 +1073,6 @@ fun LightOSScreen() {
                                         }
                                         Box(
                                             Modifier.align(Alignment.BottomEnd).size(48.dp)
-                                                .onGloballyPositioned { coords ->
-                                                    addRect = Rect(coords.positionInWindow(), Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
-                                                }
                                                 .clickable {
                                                     if (reduced) {
                                                         openEditFolderForm()
@@ -1672,7 +1672,7 @@ private fun PopLabel(
     reduced: Boolean,
     onClick: () -> Unit,
     dragModifier: Modifier = Modifier,
-    onLabelPositioned: ((Rect) -> Unit)? = null
+    onTextWidth: ((Int) -> Unit)? = null
 ) {
     val scale = remember(text) { Animatable(1f) }
     val interaction = remember { MutableInteractionSource() }
@@ -1691,9 +1691,6 @@ private fun PopLabel(
     }
     Box(
         dragModifier
-            .onGloballyPositioned { coords ->
-                onLabelPositioned?.invoke(Rect(coords.positionInWindow(), Size(coords.size.width.toFloat(), coords.size.height.toFloat())))
-            }
             .clickable(interactionSource = interaction, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
@@ -1705,6 +1702,7 @@ private fun PopLabel(
             fontWeight = FontWeight.Bold,
             fontFamily = fontFamily,
             maxLines = 1,
+            onTextLayout = { result -> onTextWidth?.invoke(result.size.width) },
             modifier = Modifier.graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
