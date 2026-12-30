@@ -1960,7 +1960,7 @@ fun LightOSScreen() {
                             Box(
                                 Modifier
                                     .align(Alignment.TopStart)
-                                    .offset(x = (-15).dp, y = 12.dp)
+                                    .offset(x = (-6).dp, y = 12.dp)
                                     .width(30.dp)
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -2087,7 +2087,7 @@ fun LightOSScreen() {
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = (-15).dp, y = screenH * 0.56f - 71.dp)
+                                .offset(x = (-6).dp, y = screenH * 0.56f - 71.dp)
                                 .size(30.dp)
                                 .pointerInput(Unit) {
                                     detectTapGestures(
@@ -2103,14 +2103,14 @@ fun LightOSScreen() {
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = (-9).dp, y = screenH * 0.56f - 31.dp)
+                                .offset(x = 0.dp, y = screenH * 0.56f - 31.dp)
                         ) {
                             WheelKnob(onStep = { d -> knobStep(d) })
                         }
                         Column(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = (-15).dp, y = screenH * 0.56f + 41.dp),
+                                .offset(x = (-6).dp, y = screenH * 0.56f + 41.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -2127,21 +2127,21 @@ fun LightOSScreen() {
                         Box(
                             Modifier
                                 .align(Alignment.BottomStart)
-                                .offset(x = (-9).dp, y = 0.dp)
+                                .offset(x = 0.dp, y = 0.dp)
                                 .size(width = 18.dp, height = 1.dp)
                                 .background(Color.White.copy(alpha = 0.18f))
                         )
                         Box(
                             Modifier
                                 .align(Alignment.BottomStart)
-                                .offset(x = (-9).dp, y = echoH - 1.dp)
+                                .offset(x = 0.dp, y = echoH - 1.dp)
                                 .size(width = 18.dp, height = 1.dp)
                                 .background(Color.White.copy(alpha = 0.18f))
                         )
                         Box(
                             Modifier
                                 .align(Alignment.BottomStart)
-                                .offset(x = (-15).dp, y = echoH / 2 - 15.dp)
+                                .offset(x = (-6).dp, y = echoH / 2 - 15.dp)
                                 .size(30.dp)
                                 .clickable {
                                     gearAnimKey++
