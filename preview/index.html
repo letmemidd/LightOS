@@ -448,6 +448,47 @@
   code{background:#ffffff; border:1px solid var(--line); border-radius:6px; padding:1px 6px; color:#171717; font-size:12.5px}
 
   /* --- referensi tampilan Android v1.2.1 (rekreasi statis screenshot GT 30 Pro) --- */
+
+  /* ---------- Mode kalibrasi Android: acuan porting (grid dp + anchor asli) ---------- */
+  /* Tampilan default TIDAK berubah. Mode ini hanya menyelaraskan acuan koordinat
+     preview dengan runtime Android: body memenuhi kaca, sumbu kiri x=-6dp,
+     mini y=12dp dari atas Box utama. Ukuran acuan GT 30 Pro: 466 x 1036 dp
+     (1224 x 2720 px @ density 2.625). */
+  .gt-phone.android-cal .lp-body{left:0; width:100%; transform:none}
+  .gt-phone.android-cal .lp-wheel{left:0}
+  .gt-phone.android-cal .knob-modes,.gt-phone.android-cal .knob-dnd-btn,
+  .gt-phone.android-cal .mini-status,.gt-phone.android-cal .knob-settings-btn.aligned{left:-6px}
+  .gt-phone.android-cal .gear-top-line,.gt-phone.android-cal .gear-bottom-line,
+  .gt-phone.android-cal .knob-bottom-line{left:0}
+  .gt-phone.android-cal .mini-status{top:-33.34%}
+  .android-cal-layer{position:absolute; inset:0; z-index:45; pointer-events:none; display:none}
+  .gt-phone.android-cal .android-cal-layer{display:block}
+  .android-cal-grid{position:absolute; inset:0;
+    background-image:
+      linear-gradient(to right, rgba(103,232,249,.10) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(103,232,249,.10) 1px, transparent 1px),
+      linear-gradient(to right, rgba(103,232,249,.24) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(103,232,249,.24) 1px, transparent 1px);
+    background-size:
+      calc(100cqw / 46.6) calc(100cqh / 103.6),
+      calc(100cqw / 46.6) calc(100cqh / 103.6),
+      calc(100cqw / 9.32) calc(100cqh / 20.72),
+      calc(100cqw / 9.32) calc(100cqh / 20.72);}
+  .cal-safe-top{position:absolute; top:0; left:0; right:0; height:calc(100cqh / 1036 * 24);
+    border-bottom:1px dashed rgba(251,191,36,.75); background:rgba(251,191,36,.07)}
+  .cal-safe-bottom{position:absolute; bottom:0; left:0; right:0; height:calc(100cqh / 1036 * 20);
+    border-top:1px dashed rgba(251,191,36,.75); background:rgba(251,191,36,.07)}
+  .cal-axis{position:absolute; top:0; bottom:0; left:calc(100cqw / 466 * 9);
+    border-left:1px dashed rgba(248,113,113,.8)}
+  .cal-echo{position:absolute; left:7.3%; right:7.3%; bottom:calc(5.2% + 35px);
+    height:max(calc(15.4944cqh - 46px), 40.5px); border:1px dashed rgba(248,113,113,.8)}
+  .cal-chip{position:absolute; font-size:9px; line-height:1.35; color:#a5f3fc;
+    background:rgba(8,47,73,.88); border:1px solid rgba(103,232,249,.5); border-radius:6px; padding:3px 6px; max-width:46%}
+  .cal-chip.warn{color:#fde68a; background:rgba(69,26,3,.88); border-color:rgba(251,191,36,.5)}
+  .android-ghost{position:absolute !important; inset:0 !important; width:100% !important; height:100% !important;
+    aspect-ratio:auto !important; opacity:.38; z-index:44; pointer-events:none; display:none}
+  .gt-phone.show-ghost .android-ghost{display:block}
+  .spec-note{font-size:11.5px; line-height:1.5; color:var(--muted); margin:2px 0 0}
   .android-ref{padding:28px 16px 44px; display:flex; flex-direction:column; align-items:center; gap:14px}
   .android-ref h2{font-size:18px; margin:0; color:#e4e4e7}
   .android-ref p{margin:0; max-width:660px; text-align:center; color:#a1a1aa; font-size:13px; line-height:1.5}
@@ -671,6 +712,18 @@
           <button type="button" id="aiVoiceBtn" class="ai-icon-btn" aria-pressed="true" aria-label="Suara jawaban"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g class="voice-body"><path d="M11 5 6.5 9H3.5v6h3L11 19z"/></g><g class="voice-waves"><path class="voice-wave-1" d="M15 9.5a4 4 0 0 1 0 5"/><path class="voice-wave-2" d="M17.8 7a8 8 0 0 1 0 10"/></g><g class="voice-x"><path d="M15.9 10.4 19.1 13.6"/><path d="M19.1 10.4 15.9 13.6"/></g></svg></button>
         </div>
       </div>
+      <div class="android-cal-layer" aria-hidden="true">
+        <div class="android-cal-grid"></div>
+        <div class="cal-safe-top"></div>
+        <div class="cal-safe-bottom"></div>
+        <div class="cal-axis"></div>
+        <div class="cal-echo"></div>
+        <span class="cal-chip" style="left:calc(100cqw / 466 * 9 + 6px); top:9%">Sumbu kiri Android x=-6dp (pusat +9dp)</span>
+        <span class="cal-chip" style="left:12%; top:2.2%">Mini: y=12dp dari atas Box utama</span>
+        <span class="cal-chip warn" style="right:3%; top:calc(100cqh / 1036 * 24 + 6px)">Inset status ±24dp</span>
+        <span class="cal-chip" style="left:12%; bottom:calc(5.2% + 35px + max(calc(15.4944cqh - 46px), 40.5px) + 6px)">Gear: pusat echo (BottomStart, echoH/2)</span>
+        <span class="cal-chip" style="right:3%; bottom:calc(100cqh / 1036 * 20 + 6px)">Inset gesture ±20dp</span>
+      </div>
       <div class="screen-off-layer" id="screenOffLayer" title="Ketuk untuk menyalakan layar"></div>
     </div>
       <div class="gt-bottom" title="Speaker, USB-C, dan SIM tray GT 30 Pro">
@@ -695,6 +748,9 @@
       <label class="checkrow"><input type="checkbox" id="chkStatus"> Status bar Android (XOS)</label>
       <label class="checkrow"><input type="checkbox" id="chkGesture" checked> Gesture bar bawah</label>
       <label class="checkrow"><input type="checkbox" id="chkActualSize"> Ukuran perkiraan 1:1 di layar (75,8 × 163,7 mm)</label>
+      <label class="checkrow"><input type="checkbox" id="chkAndroidCal"> Mode kalibrasi Android (grid dp 466×1036 + acuan Android)</label>
+      <label class="checkrow"><input type="checkbox" id="chkAndroidGhost"> Overlay screenshot Android 50%</label>
+      <p class="spec-note">Tampilan default tetap seperti yang disepakati. Mode kalibrasi hanya menyelaraskan <b>acuan koordinat</b> preview dengan runtime Android (body memenuhi kaca, sumbu kiri x=-6dp, mini y=12dp) — inilah yang dipakai saat porting berikutnya, bukan persentase body virtual.</p>
       <div class="seg" style="margin-top:12px">
         <button type="button" id="panelNotifBtn">Kirim notifikasi contoh</button>
         <button type="button" id="panelNotifClear">Hapus notifikasi</button>
@@ -706,7 +762,7 @@
 
 <section class="android-ref">
   <h2>Tampilan Android v1.2.1 — referensi kalibrasi</h2>
-  <p>Rekreasi statis dari screenshot GT 30 Pro (30 Des 2026, 13:34) untuk dibandingkan dengan preview interaktif di atasnya. Frame ini tidak bisa diklik; yang interaktif adalah preview di atasnya.</p>
+  <p>Rekreasi statis dari screenshot GT 30 Pro (30 Des 2026, 13:34) untuk dibandingkan dengan preview interaktif di atasnya. Frame ini tidak bisa diklik; yang interaktif adalah preview di atasnya. Untuk kalibrasi, aktifkan “Mode kalibrasi Android” dan “Overlay screenshot Android” di panel kontrol.</p>
   <div class="android-ref-phone">
     <div class="ar-strip">Baterai 1%</div>
     <div class="ar-answer">Siap — pengingat belajar pukul 19:00 dibuat.</div>
@@ -1612,6 +1668,15 @@
   $('#chkStatus').addEventListener('change', e=>{ $('#gtStatus').classList.toggle('hidden', !e.target.checked); syncStatusFromPanel(e.target.checked); syncMiniStatus(e.target.checked); });
   $('#chkGesture').addEventListener('change', e=>$('#gestureBar').classList.toggle('hidden', !e.target.checked));
   $('#chkActualSize').addEventListener('change', e=>document.querySelector('.layout').classList.toggle('actual-size', e.target.checked));
+  $('#chkAndroidCal').addEventListener('change', e=>$('#gtPhone').classList.toggle('android-cal', e.target.checked));
+  const ghostSrc = document.querySelector('.android-ref-phone');
+  if (ghostSrc) {
+    const ghost = ghostSrc.cloneNode(true);
+    ghost.classList.add('android-ghost');
+    ghost.removeAttribute('style');
+    document.getElementById('gtPhone').appendChild(ghost);
+  }
+  $('#chkAndroidGhost').addEventListener('change', e=>$('#gtPhone').classList.toggle('show-ghost', e.target.checked));
 
   // --- Pengaturan launcher (preview) + simulasi notifikasi gaya LPIII ---
   // Saran: notifikasi TIDAK sebagai banner melayang/ikon warna. Ia muncul sebagai
