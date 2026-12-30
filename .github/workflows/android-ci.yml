@@ -44,10 +44,10 @@ jobs:
       - name: TEMP dump AndroidFont classes and merged manifest
         if: always()
         run: |
-          AAR=$(find ~/.gradle/caches -name "ui-text-android-*.aar" | head -1); echo "::error::AAR=$AAR"
-          if [ -n "$AAR" ]; then unzip -p "$AAR" classes.jar > /tmp/ui.jar; unzip -l /tmp/ui.jar | grep -i "font/AndroidFont" | while read line; do echo "::error::CLS $line"; done; fi
-          MF=$(find app/build -name "AndroidManifest.xml" -path "*merged_manifests*" | head -1); echo "::error::MF=$MF"
-          if [ -n "$MF" ]; then grep -A9 "LightOSNotificationListenerService" "$MF" | while read line; do echo "::error::MANIFEST $line"; done; fi
+          for aar in $(find ~/.gradle/caches/modules-2 -name "*.aar" | grep ui-text | head -3); do echo "::error::AARFILE $aar"; unzip -p "$aar" classes.jar > /tmp/ui.jar 2>/dev/null; unzip -l /tmp/ui.jar 2>/dev/null | grep -i AndroidFont | while read line; do echo "::error::CLS $line"; done; done
+          for j in $(find ~/.gradle/caches -name "*.jar" -path "*ui-text*" | head -20); do if unzip -l "$j" 2>/dev/null | grep -q "font/AndroidFont"; then echo "::error::JAR $j"; unzip -l "$j" | grep -i AndroidFont | while read line; do echo "::error::CLS $line"; done; fi; done
+          MF=$(find app/build -name "AndroidManifest.xml" -path "*merged_manifests*" | head -1)
+          if [ -n "$MF" ]; then grep -B2 -A14 "LightOSNotificationListenerService" "$MF" | while read line; do echo "::error::MANIFEST $line"; done; fi
           true
 
       - name: Upload debug APK artifact

@@ -400,7 +400,9 @@
   .label-size-btn .a-small{font-size:12px}
   .label-size-btn .a-standard{font-size:17px}
   .label-size-btn .a-large{font-size:23px}
-  .settings-menu-row{cursor:pointer}
+  .settings-menu-row{cursor:pointer; user-select:none; -webkit-user-select:none}
+  #view-settings.reordering .settings-menu-row{touch-action:none}
+  #view-settings .settings-menu-row.dragging{background:rgba(255,255,255,.10); position:relative; z-index:5}
   #view-tools.label-small .tool-row,#view-folder.label-small .tool-row{font-size:6.2cqh; padding-top:3.7cqh; padding-bottom:3.7cqh}
   #view-tools.label-large .tool-row,#view-folder.label-large .tool-row{font-size:8.2cqh; padding-top:5.1cqh; padding-bottom:5.1cqh}
   #view-folder .tool-row{padding-top:3.4cqh; padding-bottom:3.4cqh}
@@ -1282,6 +1284,89 @@
     const h = document.querySelector('#view-' + v + ' .tools-head');
     if(h) h.addEventListener('click', ()=>showView('settings'));
   });
+  // Urutkan ulang item menu Pengaturan: tekan-tahan lalu seret (seperti folder).
+  (function(){
+    const box = document.querySelector('#view-settings .tool-scroll');
+    if(!box) return;
+    const rows0 = ()=>[...box.querySelectorAll('.settings-menu-row')];
+    let savedOrder = null;
+    try{ savedOrder = JSON.parse(localStorage.getItem('lightos.settingsOrder') || 'null'); }catch(e){}
+    if(Array.isArray(savedOrder) && savedOrder.length){
+      const byKey = {};
+      rows0().forEach(r=>{ byKey[r.dataset.goto] = r; });
+      savedOrder.forEach(k=>{ if(byKey[k]) box.appendChild(byKey[k]); });
+    }
+    let drag = null, suppressUntil = 0;
+    box.addEventListener('click', e=>{ if(Date.now() < suppressUntil){ e.stopPropagation(); e.preventDefault(); } }, true);
+    box.addEventListener('pointerdown', e=>{
+      const row = e.target.closest ? e.target.closest('.settings-menu-row') : null;
+      if(!row) return;
+      drag = {row:row, startY:e.clientY, active:false, holdTimer:null, from:-1, to:-1};
+      try{ row.setPointerCapture(e.pointerId); }catch(err){}
+      drag.holdTimer = setTimeout(()=>{
+        if(!drag) return;
+        drag.active = true;
+        drag.from = rows0().indexOf(row);
+        drag.to = drag.from;
+        row.classList.add('dragging');
+        box.closest('.view').classList.add('reordering');
+        if(navigator.vibrate){ try{ navigator.vibrate(10); }catch(err){} }
+      }, 400);
+    });
+    function settingsTargetIdx(clientY){
+      const rows = rows0();
+      const rect = box.getBoundingClientRect();
+      const relY = clientY - rect.top + box.scrollTop;
+      let idx = rows.length - 1;
+      for(let i = 0; i < rows.length; i++){
+        const centre = (rows[i].offsetTop - box.offsetTop) + rows[i].offsetHeight / 2;
+        if(relY < centre){ idx = i; break; }
+      }
+      return idx;
+    }
+    function settingsApplyGap(){
+      const rows = rows0();
+      const rowH = drag.row.offsetHeight;
+      rows.forEach((r, i)=>{
+        if(r === drag.row) return;
+        let shift = 0;
+        if(drag.from < drag.to){ if(i > drag.from && i <= drag.to) shift = -rowH; }
+        else if(drag.from > drag.to){ if(i < drag.from && i >= drag.to) shift = rowH; }
+        r.style.transform = shift ? 'translateY(' + shift + 'px)' : '';
+      });
+    }
+    box.addEventListener('pointermove', e=>{
+      if(!drag) return;
+      const dy = e.clientY - drag.startY;
+      if(!drag.active){
+        if(Math.abs(dy) > 8 && drag.holdTimer){ clearTimeout(drag.holdTimer); drag.holdTimer = null; drag = null; }
+        return;
+      }
+      e.preventDefault();
+      drag.row.style.transform = 'translateY(' + dy + 'px)';
+      drag.to = settingsTargetIdx(e.clientY);
+      settingsApplyGap();
+    });
+    ['pointerup','pointercancel'].forEach(ev=>box.addEventListener(ev, ()=>{
+      if(!drag) return;
+      const wasActive = drag.active;
+      const row = drag.row, from = drag.from;
+      const to = Math.max(0, Math.min(rows0().length - 1, drag.to < 0 ? from : drag.to));
+      if(drag.holdTimer){ clearTimeout(drag.holdTimer); drag.holdTimer = null; }
+      if(wasActive){
+        suppressUntil = Date.now() + 450;
+        if(to !== from && from >= 0){
+          const ref = rows0()[to];
+          if(to > from) box.insertBefore(row, ref.nextSibling);
+          else box.insertBefore(row, ref);
+        }
+        rows0().forEach(r=>{ r.style.transform = ''; r.classList.remove('dragging'); });
+        const vw = box.closest('.view'); if(vw) vw.classList.remove('reordering');
+        try{ localStorage.setItem('lightos.settingsOrder', JSON.stringify(rows0().map(r=>r.dataset.goto))); }catch(e){}
+      }
+      drag = null;
+    }));
+  })();
   // Ketuk judul Asisten = kembali ke halaman sebelumnya
   const aiHeadEl = document.querySelector('#view-ai .tools-head');
   if(aiHeadEl) aiHeadEl.addEventListener('click', ()=>goBack());
