@@ -143,6 +143,7 @@ import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.letmemidd.lightos.LocalLlm
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -650,6 +651,51 @@ private fun aiMockAnswer(
     }
 }
 
+private fun asSystemPrompt(
+    name: String, role: String, style: String, humor: Boolean, emoji: Boolean,
+    memory: Boolean, honest: Boolean, lessons: List<String>
+): String {
+    val sb = StringBuilder()
+    sb.append("Kamu adalah ").append(name).append(", asisten pribadi di aplikasi LightOS.")
+    if (role.isNotBlank()) sb.append(" Peranmu: ").append(role).append(".")
+    sb.append(" Balas dalam Bahasa Indonesia yang natural, kecuali pengguna memakai bahasa lain.")
+    when (style) {
+        "formal" -> sb.append(" Gunakan gaya formal dan sopan.")
+        "santai" -> sb.append(" Gunakan gaya santai seperti teman, tapi tetap jelas.")
+        else -> sb.append(" Gunakan gaya hangat dan jelas.")
+    }
+    if (humor) sb.append(" Sesekali boleh bercanda ringan bila cocok.")
+    if (emoji) sb.append(" Kamu boleh memakai emoji secukupnya.") else sb.append(" Jangan memakai emoji.")
+    if (honest) sb.append(" Jika tidak tahu jawabannya, akui dengan jujur dan jangan mengarang.")
+    if (memory && lessons.isNotEmpty()) {
+        sb.append("\nHal berikut sudah kamu pelajari dari pengguna, anggap benar:")
+        lessons.take(30).forEach { sb.append("\n- ").append(it) }
+    }
+    return sb.toString()
+}
+
+private fun asSamplerFor(temp: String): Triple<Int, Double, Double> = when (temp) {
+    "rendah" -> Triple(20, 0.85, 0.3)
+    "tinggi" -> Triple(60, 0.98, 1.1)
+    else -> Triple(40, 0.95, 0.8)
+}
+
+private fun stripAsThinking(text: String): String {
+    if (!text.contains("<|channel>")) return text
+    var t = text
+    while (true) {
+        val sIdx = t.indexOf("<|channel>")
+        if (sIdx < 0) break
+        val eIdx = t.indexOf("<|channel>", sIdx + 11)
+        if (eIdx < 0) {
+            t = t.substring(0, sIdx)
+            break
+        }
+        t = t.removeRange(sIdx, eIdx + 11)
+    }
+    return t.trim()
+}
+
 private val GrayText = Color(0xFFA1A1AA)
 private val GrayDim = Color(0xFF71717A)
 private val GrayQ = Color(0xFF8B8B93)
@@ -850,7 +896,7 @@ fun LightOSScreen() {
     var asHumor by remember { mutableStateOf(loadAsBool(ctx, "as_humor", false)) }
     var asEmoji by remember { mutableStateOf(loadAsBool(ctx, "as_emoji", false)) }
     var asSource by remember { mutableStateOf(loadAsString(ctx, "as_source", "lokal")) }
-    var asModelReady by remember { mutableStateOf(loadAsBool(ctx, "as_model_ready", false)) }
+    var asModelReady by remember { mutableStateOf(LocalLlm.isModelReady(ctx)) }
     var asApiKey by remember { mutableStateOf(loadAsString(ctx, "as_api_key", "")) }
     var asTemp by remember { mutableStateOf(loadAsString(ctx, "as_temp", "sedang")) }
     var asLen by remember { mutableStateOf(loadAsString(ctx, "as_len", "sedang")) }
@@ -935,6 +981,47 @@ fun LightOSScreen() {
         try { tts?.stop() } catch (e: Exception) { }
     }
 
+    val startRealAnswer: (String) -> Unit = { q ->
+        aiBusy = true
+        aiCurrentQ = q
+        aiStreamingText = if (LocalLlm.isLoaded()) "" else "Memuat model…"
+        aiJob?.cancel()
+        aiJob = scope.launch {
+            var full = ""
+            var completed = false
+            var failed: String? = null
+            try {
+                val sampler = asSamplerFor(asTemp)
+                LocalLlm.generate(
+                    ctx,
+                    asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons),
+                    sampler.first, sampler.second, sampler.third, q
+                ) { chunk ->
+                    full += chunk
+                    aiStreamingText = stripAsThinking(full)
+                }
+                full = stripAsThinking(full).trim()
+                completed = true
+                if (full.isEmpty()) failed = "Model tidak menghasilkan jawaban. Coba tanya dengan cara lain."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                failed = "Mesin AI gagal berjalan (" + (e.message ?: e.javaClass.simpleName) + "). Coba lagi, atau hapus lalu unduh ulang modelnya di Pengaturan › Asisten."
+                completed = true
+            } finally {
+                if (completed) {
+                    val shown = failed ?: full
+                    exchanges = exchanges + Exchange(q, shown)
+                    speak(shown)
+                }
+            }
+            if (completed) {
+                aiBusy = false
+                aiJob = null
+            }
+        }
+    }
+
     val recognizer = remember {
         if (SpeechRecognizer.isRecognitionAvailable(ctx)) {
             SpeechRecognizer.createSpeechRecognizer(ctx)
@@ -995,17 +1082,22 @@ fun LightOSScreen() {
         if (q.isNotEmpty() && !aiBusy) {
             aiInput = ""
             val teachMatch = Regex("pelajari\\s*:\\s*(.+)", RegexOption.IGNORE_CASE).find(q)
-            val answer = if (teachMatch != null && asMemory) {
-                val fact = teachMatch.groupValues[1].trim()
-                if (lessons.none { it.equals(fact, ignoreCase = true) }) {
-                    lessons = lessons + fact
-                    saveAsLessons(ctx, lessons)
-                }
-                asTone("teach", asStyle) + "“" + fact + "”." + if (asEmoji) " 🙂" else ""
+            val useReal = teachMatch == null && asSource != "api" && asModelReady && LocalLlm.modelFile(ctx).exists()
+            if (useReal) {
+                startRealAnswer(q)
             } else {
-                aiMockAnswer(q, lessons, asStyle, asHumor, asEmoji, asMemory, asOffer, asHonest)
+                val answer = if (teachMatch != null && asMemory) {
+                    val fact = teachMatch.groupValues[1].trim()
+                    if (lessons.none { it.equals(fact, ignoreCase = true) }) {
+                        lessons = lessons + fact
+                        saveAsLessons(ctx, lessons)
+                    }
+                    asTone("teach", asStyle) + "“" + fact + "”." + if (asEmoji) " 🙂" else ""
+                } else {
+                    aiMockAnswer(q, lessons, asStyle, asHumor, asEmoji, asMemory, asOffer, asHonest)
+                }
+                startAnswer(q, answer)
             }
-            startAnswer(q, answer)
         }
     }
 
@@ -2545,12 +2637,11 @@ fun LightOSScreen() {
                                 var asModelManage by remember { mutableStateOf(false) }
                                 LaunchedEffect(asDownloading) {
                                     if (asDownloading) {
-                                        while (asDownloadPct < 100) {
-                                            delay(250)
-                                            asDownloadPct += 20
+                                        val ok = LocalLlm.downloadModel(ctx) { p -> asDownloadPct = p }
+                                        if (ok) {
+                                            asModelReady = true
+                                            saveAsBool(ctx, "as_model_ready", true)
                                         }
-                                        asModelReady = true
-                                        saveAsBool(ctx, "as_model_ready", true)
                                         asDownloading = false
                                     }
                                 }
@@ -2626,7 +2717,7 @@ fun LightOSScreen() {
                                             item {
                                                 SettingsToggleRow(
                                                     "Model Lokal",
-                                                    when { asModelReady -> "Siap · 2,4 GB"; asDownloading -> "Mengunduh… $asDownloadPct%"; else -> "Unduh" },
+                                                    when { asModelReady -> "Siap · 2,6 GB"; asDownloading -> "Mengunduh… $asDownloadPct%"; else -> "Unduh" },
                                                     asModelReady, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f
                                                 ) {
                                                     when {
@@ -2639,6 +2730,8 @@ fun LightOSScreen() {
                                             if (asModelReady && asModelManage) {
                                                 item {
                                                     SettingsSegRow("Kelola Model", listOf("Unduh Ulang", "Hapus"), "", settingsSp, settingsPad, appFont, pageW) { opt ->
+                                                        LocalLlm.deleteModelFile(ctx)
+                                                        scope.launch(Dispatchers.IO) { LocalLlm.closeEngine() }
                                                         asModelReady = false; saveAsBool(ctx, "as_model_ready", false)
                                                         asModelManage = false
                                                         if (opt == "Unduh Ulang") { asDownloadPct = 0; asDownloading = true }
@@ -2666,8 +2759,8 @@ fun LightOSScreen() {
                                         item {
                                             SettingsNoteRow(
                                                 if (asSource == "api") "Lengkapi kunci API provider-mu. Jawaban diambil dari API eksternal — butuh internet."
-                                                else if (asModelReady) "Model lokal siap dipakai sepenuhnya di perangkat. Ketuk “Siap · 2,4 GB” untuk mengunduh ulang atau menghapusnya."
-                                                else "Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,4 GB) untuk memasangnya; setelah siap, AI berjalan sepenuhnya di perangkat.",
+                                                else if (asModelReady) "Gemma 4 E2B siap — jawaban kini dihasilkan model lokal di perangkat. Ketuk “Siap · 2,6 GB” untuk mengunduh ulang atau menghapusnya."
+                                                else "Belum ada model lokal — asisten masih memakai jawaban contoh terbatas. Ketuk “Unduh” untuk memasang Gemma 4 E2B (±2,6 GB); setelah siap, AI berjalan sepenuhnya di perangkat.",
                                                 settingsSp, appFont, pageW
                                             )
                                         }

@@ -689,12 +689,12 @@
 
               <div class="settings-label">Model</div>
               <div class="config-row"><span>Sumber</span><button type="button" class="toggle" id="asSourceBtn" title="Ketuk untuk berganti sumber">Model Lokal</button></div>
-              <div class="config-row" id="asLocalRow"><span>Model Lokal</span><button type="button" class="toggle" id="asDownloadBtn" title="Ketuk untuk mengunduh (±2,4 GB). Setelah siap, ketuk lagi untuk mengunduh ulang / menghapus.">Unduh</button></div>
+              <div class="config-row" id="asLocalRow"><span>Model Lokal</span><button type="button" class="toggle" id="asDownloadBtn" title="Ketuk untuk mengunduh (±2,6 GB). Setelah siap, ketuk lagi untuk mengunduh ulang / menghapus.">Unduh</button></div>
               <div class="config-row" id="asModelManageRow" hidden><span>Kelola Model</span><span class="seg-dark"><button type="button" class="toggle" id="asRedownloadBtn">Unduh Ulang</button><button type="button" class="toggle" id="asModelDeleteBtn">Hapus</button></span></div>
               <div class="config-row" id="asApiRow" hidden><span>Kunci API</span><input type="password" class="as-input" id="asApiKeyInput" placeholder="sk-…" aria-label="Kunci API"></div>
               <div class="config-row"><span>Kreativitas</span><span class="seg-dark" id="asTempSeg"><button type="button" class="toggle" data-temp="rendah" aria-pressed="false">Rendah</button><button type="button" class="toggle" data-temp="sedang" aria-pressed="true">Sedang</button><button type="button" class="toggle" data-temp="tinggi" aria-pressed="false">Tinggi</button></span></div>
               <div class="config-row"><span>Panjang Jawaban</span><span class="seg-dark" id="asLenSeg"><button type="button" class="toggle" data-len="singkat" aria-pressed="false">Singkat</button><button type="button" class="toggle" data-len="sedang" aria-pressed="true">Sedang</button><button type="button" class="toggle" data-len="panjang" aria-pressed="false">Panjang</button></span></div>
-              <p class="as-note" id="asModelNote">Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,4 GB) untuk memasangnya; setelah siap, AI berjalan sepenuhnya di perangkat.</p>
+              <p class="as-note" id="asModelNote">Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,6 GB) untuk memasang Gemma 4 E2B; setelah siap, AI berjalan sepenuhnya di perangkat.</p>
 
               <div class="settings-label">Suara</div>
               <div class="config-row"><span>Output Suara</span><button type="button" class="toggle" id="asVoiceToggle" aria-pressed="true">Aktif</button></div>
@@ -2235,13 +2235,13 @@
     if(apiRow) apiRow.hidden = asState.source !== 'api';
     const apiInput = $('#asApiKeyInput'); if(apiInput) apiInput.value = asState.apiKey || '';
     const dlBtn = $('#asDownloadBtn');
-    if(dlBtn && !asDownloading) dlBtn.textContent = asState.modelReady ? 'Siap · 2,4 GB' : 'Unduh';
+    if(dlBtn && !asDownloading) dlBtn.textContent = asState.modelReady ? 'Siap · 2,6 GB' : 'Unduh';
     const manageRow = $('#asModelManageRow');
     if(manageRow) manageRow.hidden = true;
     const modelNote = $('#asModelNote');
     if(modelNote && asState.source === 'lokal') modelNote.textContent = asState.modelReady
-      ? 'Model lokal siap dipakai sepenuhnya di perangkat. Ketuk “Siap · 2,4 GB” untuk mengunduh ulang atau menghapusnya.'
-      : 'Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,4 GB) untuk memasangnya; setelah siap, AI berjalan sepenuhnya di perangkat.';
+      ? 'Gemma 4 E2B siap — jawaban kini dihasilkan model lokal di perangkat. Ketuk “Siap · 2,6 GB” untuk mengunduh ulang atau menghapusnya.'
+      : 'Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,6 GB) untuk memasang Gemma 4 E2B; setelah siap, AI berjalan sepenuhnya di perangkat.';
     const voiceBtn = $('#asVoiceBtn'); if(voiceBtn) voiceBtn.textContent = asState.voiceName || 'Sistem';
     asRenderLessons();
   }
@@ -2278,8 +2278,8 @@
     if(note) note.textContent = asState.source === 'api'
       ? 'Lengkapi kunci API provider-mu. Jawaban diambil dari API eksternal — butuh internet.'
       : asState.modelReady
-        ? 'Model lokal siap dipakai sepenuhnya di perangkat. Ketuk “Siap · 2,4 GB” untuk mengunduh ulang atau menghapusnya.'
-        : 'Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,4 GB) untuk memasangnya; setelah siap, AI berjalan sepenuhnya di perangkat.';
+        ? 'Gemma 4 E2B siap — jawaban kini dihasilkan model lokal di perangkat. Ketuk “Siap · 2,6 GB” untuk mengunduh ulang atau menghapusnya.'
+        : 'Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,6 GB) untuk memasang Gemma 4 E2B; setelah siap, AI berjalan sepenuhnya di perangkat.';
   });
   const asApiKeyInput = $('#asApiKeyInput');
   if(asApiKeyInput) asApiKeyInput.addEventListener('input', ()=>{ asState.apiKey = asApiKeyInput.value; asSave(); });
@@ -2293,13 +2293,13 @@
     let p = 0;
     const iv = setInterval(()=>{
       p += 20;
-      asDownloadBtn.textContent = p >= 100 ? 'Siap · 2,4 GB' : 'Mengunduh… ' + p + '%';
+      asDownloadBtn.textContent = p >= 100 ? 'Siap · 2,6 GB' : 'Mengunduh… ' + p + '%';
       if(p >= 100){
         clearInterval(iv);
         asDownloading = false;
         asState.modelReady = true; asSave();
         const note = $('#asModelNote');
-        if(note) note.textContent = 'Model lokal siap dipakai sepenuhnya di perangkat. Ketuk “Siap · 2,4 GB” untuk mengunduh ulang atau menghapusnya.';
+        if(note) note.textContent = 'Gemma 4 E2B siap — jawaban kini dihasilkan model lokal di perangkat. Ketuk “Siap · 2,6 GB” untuk mengunduh ulang atau menghapusnya.';
       }
     }, 250);
   }
@@ -2320,7 +2320,7 @@
     if(asDownloadBtn) asDownloadBtn.textContent = 'Unduh';
     if(asModelManageRow) asModelManageRow.hidden = true;
     const note = $('#asModelNote');
-    if(note) note.textContent = 'Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,4 GB) untuk memasangnya; setelah siap, AI berjalan sepenuhnya di perangkat.';
+    if(note) note.textContent = 'Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,6 GB) untuk memasang Gemma 4 E2B; setelah siap, AI berjalan sepenuhnya di perangkat.';
   });
   const asVoiceBtn = $('#asVoiceBtn');
   if(asVoiceBtn) asVoiceBtn.addEventListener('click', ()=>{
