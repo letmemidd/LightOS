@@ -15,7 +15,7 @@ import android.speech.tts.TextToSpeech
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
@@ -72,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -854,7 +855,7 @@ fun LightOSScreen() {
                                     }
                                     Box(
                                         Modifier.fillMaxSize()
-                                            .onGloballyPositioned { containerRoot = it.boundsInRoot().topLeft }
+                                            .onGloballyPositioned { containerRoot = it.positionInWindow() }
                                             .pointerInput(Unit) {
                                                 detectTapGestures(onLongPress = { off ->
                                                     if (!isOnLabel(off)) openNewFolderForm()
@@ -922,7 +923,7 @@ fun LightOSScreen() {
                                                     Box(
                                                         Modifier.size(48.dp)
                                                             .onGloballyPositioned { coords ->
-                                                                labelRects["__new__"] = coords.boundsInRoot()
+                                                                labelRects["__new__"] = Rect(coords.positionInWindow(), Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
                                                             }
                                                             .clickable {
                                                                 if (System.currentTimeMillis() >= suppressUntil) openNewFolderForm()
@@ -977,7 +978,7 @@ fun LightOSScreen() {
                                     Spacer(Modifier.height(screenH * 0.042f))
                                     Box(
                                         Modifier.fillMaxSize()
-                                            .onGloballyPositioned { containerRoot = it.boundsInRoot().topLeft }
+                                            .onGloballyPositioned { containerRoot = it.positionInWindow() }
                                             .pointerInput(Unit) {
                                                 detectTapGestures(onLongPress = { off ->
                                                     if (!isOnRowOrAdd(off)) openEditFolderForm()
@@ -988,7 +989,7 @@ fun LightOSScreen() {
                                             Box(
                                                 Modifier.fillMaxWidth().height(rowH)
                                                     .onGloballyPositioned { coords ->
-                                                        rowRects["__empty__"] = coords.boundsInRoot()
+                                                        rowRects["__empty__"] = Rect(coords.positionInWindow(), Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
                                                     },
                                                 contentAlignment = Alignment.Center
                                             ) {
@@ -1018,7 +1019,7 @@ fun LightOSScreen() {
                                                     Box(
                                                         Modifier.fillMaxWidth().height(rowH)
                                                             .onGloballyPositioned { coords ->
-                                                                rowRects[tool.id] = coords.boundsInRoot()
+                                                                rowRects[tool.id] = Rect(coords.positionInWindow(), Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
                                                             }
                                                             .graphicsLayer { translationY = shiftY }
                                                             .background(if (dragging) Color.White.copy(alpha = 0.10f) else Color.Transparent)
@@ -1070,7 +1071,7 @@ fun LightOSScreen() {
                                         Box(
                                             Modifier.align(Alignment.BottomEnd).size(48.dp)
                                                 .onGloballyPositioned { coords ->
-                                                    addRect = coords.boundsInRoot()
+                                                    addRect = Rect(coords.positionInWindow(), Size(coords.size.width.toFloat(), coords.size.height.toFloat()))
                                                 }
                                                 .clickable {
                                                     if (reduced) {
@@ -1080,24 +1081,16 @@ fun LightOSScreen() {
                                                             addSpin.snapTo(0f)
                                                             addScale.snapTo(1f)
                                                             launch {
-                                                                addSpin.animateTo(90f, animationSpec = keyframes {
-                                                                    durationMillis = 1000
-                                                                    easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-                                                                    0f at 0
-                                                                    38f at 350
-                                                                    68f at 650
-                                                                    90f at 1000
-                                                                })
+                                                                val easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                                                                addSpin.animateTo(38f, animationSpec = tween(durationMillis = 350, easing = easing))
+                                                                addSpin.animateTo(68f, animationSpec = tween(durationMillis = 300, easing = easing))
+                                                                addSpin.animateTo(90f, animationSpec = tween(durationMillis = 350, easing = easing))
                                                             }
                                                             launch {
-                                                                addScale.animateTo(1f, animationSpec = keyframes {
-                                                                    durationMillis = 1000
-                                                                    easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-                                                                    1f at 0
-                                                                    0.84f at 350
-                                                                    0.93f at 650
-                                                                    1f at 1000
-                                                                })
+                                                                val easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                                                                addScale.animateTo(0.84f, animationSpec = tween(durationMillis = 350, easing = easing))
+                                                                addScale.animateTo(0.93f, animationSpec = tween(durationMillis = 300, easing = easing))
+                                                                addScale.animateTo(1f, animationSpec = tween(durationMillis = 350, easing = easing))
                                                             }
                                                             delay(1000)
                                                             openEditFolderForm()
@@ -1688,14 +1681,10 @@ private fun PopLabel(
         interaction.interactions.collect { inter ->
             if (inter is PressInteraction.Press && !reduced) {
                 popScope.launch {
-                    scale.animateTo(1f, animationSpec = keyframes {
-                        durationMillis = 1000
-                        easing = CubicBezierEasing(0.34f, 1.3f, 0.64f, 1f)
-                        1f at 0
-                        0.88f at 300
-                        1.06f at 650
-                        1f at 1000
-                    })
+                    val easing = CubicBezierEasing(0.34f, 1.3f, 0.64f, 1f)
+                    scale.animateTo(0.88f, animationSpec = tween(durationMillis = 300, easing = easing))
+                    scale.animateTo(1.06f, animationSpec = tween(durationMillis = 350, easing = easing))
+                    scale.animateTo(1f, animationSpec = tween(durationMillis = 350, easing = easing))
                 }
             }
         }
@@ -1703,7 +1692,7 @@ private fun PopLabel(
     Box(
         dragModifier
             .onGloballyPositioned { coords ->
-                onLabelPositioned?.invoke(coords.boundsInRoot())
+                onLabelPositioned?.invoke(Rect(coords.positionInWindow(), Size(coords.size.width.toFloat(), coords.size.height.toFloat())))
             }
             .clickable(interactionSource = interaction, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
