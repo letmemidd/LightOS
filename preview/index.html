@@ -1363,56 +1363,11 @@
   const phoneEl = $('#gtPhone');
   let swipeStartX = null, swipeStartY = 0, swipeFired = false, swipeSuppressClickUntil = 0;
   phoneEl.addEventListener('pointerdown', e=>{
-    if(e.target.closest && e.target.closest('#wheel, .knob-modes, .knob-settings-btn, .knob-dnd-btn, .mini-control-btn, #shutter, .lp-sidebtn, #aiTextInput, input, textarea')){ swipeStartX = null; return; }
-    const sr0 = document.querySelector('.lp-screen').getBoundingClientRect();
-    const outside0 = e.clientX < sr0.left || e.clientX > sr0.right || e.clientY < sr0.top || e.clientY > sr0.bottom;
-    if(!outside0){ swipeStartX = null; return; }
-    swipeStartX = e.clientX; swipeStartY = e.clientY; swipeFired = false;
-  });
-  phoneEl.addEventListener('pointermove', e=>{
-    if(swipeStartX === null || swipeFired) return;
-    const dx = e.clientX - swipeStartX, dy = e.clientY - swipeStartY;
-    if(dx >= 64 && Math.abs(dx) > Math.abs(dy) * 1.5){
-      swipeFired = true;
-      swipeSuppressClickUntil = Date.now() + 400;
-      goBack();
-    }
-  });
-  ['pointerup','pointercancel'].forEach(ev=>phoneEl.addEventListener(ev, ()=>{ swipeStartX = null; }));
-  phoneEl.addEventListener('click', e=>{
-    if(Date.now() < swipeSuppressClickUntil){ e.preventDefault(); e.stopPropagation(); }
-  }, true);
-  // Gestur homescreen: hanya mulai dari area di luar layar; fungsi bisa diatur di Pengaturan > Gestur
-  const GESTURE_OPTIONS = [
-    ['none','Tidak ada'],['back','Kembali'],['drawer','Semua Aplikasi'],
-    ['settings','Pengaturan'],['ai','Asisten'],['notif','Notifikasi'],['tools','Tools'],['off','Matikan Layar']
-  ];
-  const gestureAssign = {atas:'notif', bawah:'drawer', kiri:'back', kanan:'none', atas2:'none', bawah2:'settings', kiri2:'none', kanan2:'none', ketuk2:'off'};
-  function gestureLabel(v){ const o = GESTURE_OPTIONS.find(o=>o[0]===v); return o ? o[1] : 'Tidak ada'; }
-  function turnOffScreen(){ phoneEl.classList.add('screen-off'); }
-  function wakeScreen(){ phoneEl.classList.remove('screen-off'); }
-  function runGestureFunction(fn){
-    if(fn === 'back') goBack();
-    else if(fn === 'drawer') showView('drawer');
-    else if(fn === 'settings') showView('settings');
-    else if(fn === 'ai') showView('ai');
-    else if(fn === 'notif'){ showView('tools'); simNotif(); }
-    else if(fn === 'tools') showView('tools');
-    else if(fn === 'off') turnOffScreen();
-  }
-  document.querySelectorAll('.gesture-btn').forEach(btn=>btn.addEventListener('click', ()=>{
-    const area = btn.dataset.area;
-    const idx = GESTURE_OPTIONS.findIndex(o=>o[0]===gestureAssign[area]);
-    const next = GESTURE_OPTIONS[(idx + 1) % GESTURE_OPTIONS.length][0];
-    gestureAssign[area] = next;
-    btn.textContent = gestureLabel(next);
-    btn.setAttribute('aria-pressed', String(next !== 'none'));
-  }));
-  let gestStart = null;
-  let gestPendingArea = null, gestPendingTimer = null, gestLastArea = null, gestLastAt = 0;
-  phoneEl.addEventListener('pointerdown', e=>{
-    if(currentView !== 'tools' || !$('#detail').hidden) return;
     if(e.target.closest && e.target.closest('#wheel, .knob-modes, .knob-settings-btn, .knob-dnd-btn, .mini-control-btn, #shutter, .lp-sidebtn, #aiTextInput, input, textarea')) return;
+    const onZonaHeader = e.target.closest && e.target.closest('#toolsHead');
+    const onZonaEcho = e.target.closest && e.target.closest('.ai-echo');
+    if(onZonaHeader || onZonaEcho){ gestStart = {zone:true, x:e.clientX, y:e.clientY, fired:false}; return; }
+    if(currentView !== 'tools' || !$('#detail').hidden) return;
     const r = document.querySelector('.lp-screen').getBoundingClientRect();
     const x = e.clientX, y = e.clientY;
     let area = null;
@@ -1422,46 +1377,54 @@
     else if(x > r.right) area = 'kanan';
     gestStart = area ? {area:area, x:x, y:y, fired:false} : null;
   });
+  function fireGestureArea(area){
+    const now = Date.now();
+    if(gestLastArea === area && now - gestLastAt <= 1100){
+      if(gestPendingTimer){ clearTimeout(gestPendingTimer); gestPendingTimer = null; }
+      gestPendingArea = null;
+      const dbl = gestureAssign[area + '2'];
+      runGestureFunction(dbl && dbl !== 'none' ? dbl : gestureAssign[area]);
+    } else {
+      if(gestPendingArea && gestPendingArea !== area){
+        if(gestPendingTimer){ clearTimeout(gestPendingTimer); gestPendingTimer = null; }
+        runGestureFunction(gestureAssign[gestPendingArea]);
+        gestPendingArea = null;
+      }
+      gestPendingArea = area;
+      gestPendingTimer = setTimeout(()=>{
+        if(gestPendingArea === area) runGestureFunction(gestureAssign[area]);
+        if(gestPendingArea === area) gestPendingArea = null;
+      }, 550);
+    }
+    gestLastArea = area; gestLastAt = now;
+  }
   phoneEl.addEventListener('pointermove', e=>{
     if(!gestStart || gestStart.fired) return;
     const dx = e.clientX - gestStart.x, dy = e.clientY - gestStart.y, T = 48;
-    let ok = false;
-    if(gestStart.area === 'atas') ok = dy > T;
-    else if(gestStart.area === 'bawah') ok = dy < -T;
-    else if(gestStart.area === 'kiri') ok = dx > T;
-    else if(gestStart.area === 'kanan') ok = dx < -T;
-    if(ok){
+    let area = null;
+    if(gestStart.zone){
+      if(Math.abs(dy) >= Math.abs(dx) && Math.abs(dy) > T) area = dy > 0 ? 'atas' : 'bawah';
+      else if(Math.abs(dx) > T) area = dx > 0 ? 'kiri' : 'kanan';
+    } else if(gestStart.area === 'atas') area = dy > T ? 'atas' : null;
+    else if(gestStart.area === 'bawah') area = dy < -T ? 'bawah' : null;
+    else if(gestStart.area === 'kiri') area = dx > T ? 'kiri' : null;
+    else if(gestStart.area === 'kanan') area = dx < -T ? 'kanan' : null;
+    if(area){
       gestStart.fired = true;
       swipeSuppressClickUntil = Date.now() + 400;
-      const area = gestStart.area, now = Date.now();
-      if(gestLastArea === area && now - gestLastAt <= 1100){
-        if(gestPendingTimer){ clearTimeout(gestPendingTimer); gestPendingTimer = null; }
-        gestPendingArea = null;
-        const dbl = gestureAssign[area + '2'];
-        runGestureFunction(dbl && dbl !== 'none' ? dbl : gestureAssign[area]);
-      } else {
-        if(gestPendingArea && gestPendingArea !== area){
-          if(gestPendingTimer){ clearTimeout(gestPendingTimer); gestPendingTimer = null; }
-          if(currentView === 'tools' && $('#detail').hidden) runGestureFunction(gestureAssign[gestPendingArea]);
-          gestPendingArea = null;
-        }
-        gestPendingArea = area;
-        gestPendingTimer = setTimeout(()=>{
-          if(gestPendingArea === area && currentView === 'tools' && $('#detail').hidden) runGestureFunction(gestureAssign[area]);
-          if(gestPendingArea === area) gestPendingArea = null;
-        }, 550);
-      }
-      gestLastArea = area; gestLastAt = now;
+      fireGestureArea(area);
     }
   });
   ['pointerup','pointercancel'].forEach(ev=>phoneEl.addEventListener(ev, ()=>{ gestStart = null; }));
   phoneEl.addEventListener('dblclick', e=>{
-    if(currentView !== 'tools' || !$('#detail').hidden) return;
     if(e.target.closest && e.target.closest('#wheel, .knob-modes, .knob-settings-btn, .knob-dnd-btn, .mini-control-btn, #shutter, .lp-sidebtn, #aiTextInput, input, textarea, #aiTop, .ai-controls')) return;
+    const onZonaHeader = e.target.closest && e.target.closest('#toolsHead');
+    const onZonaEcho = e.target.closest && e.target.closest('.ai-echo');
+    if(onZonaHeader || onZonaEcho){ runGestureFunction(gestureAssign.ketuk2); return; }
+    if(currentView !== 'tools' || !$('#detail').hidden) return;
     const r = document.querySelector('.lp-screen').getBoundingClientRect();
-    const onHeader = e.target.closest && e.target.closest('#toolsHead');
     const outside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-    if(onHeader || outside) runGestureFunction(gestureAssign.ketuk2);
+    if(outside) runGestureFunction(gestureAssign.ketuk2);
   });
   $('#screenOffLayer').addEventListener('click', wakeScreen);
   const powerBtnEl = document.querySelector('.gt-btn-power');

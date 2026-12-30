@@ -156,7 +156,7 @@ import kotlin.math.roundToInt
 
 private data class ToolDef(val id: String, val label: String, val desc: String)
 
-private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, AiFull, Detail }
+private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, ConfigGesture, AiFull, Detail }
 
 private enum class KnobMode { Nav, Volume, Bright }
 
@@ -290,6 +290,36 @@ private fun loadFontId(ctx: Context): String {
 
 private fun saveFontId(ctx: Context, id: String) {
     lightosPrefs(ctx).edit().putString("font_id", id).apply()
+}
+
+private val GESTURE_OPTIONS = listOf(
+    "none" to "Tidak ada", "back" to "Kembali", "drawer" to "Semua Aplikasi",
+    "settings" to "Pengaturan", "ai" to "Asisten", "notif" to "Notifikasi",
+    "tools" to "Tools", "off" to "Matikan Layar"
+)
+private val GESTURE_AREAS = listOf(
+    "atas" to "Dari Atas", "bawah" to "Dari Bawah", "kiri" to "Dari Kiri", "kanan" to "Dari Kanan",
+    "atas2" to "Swipe 2× Atas", "bawah2" to "Swipe 2× Bawah",
+    "kiri2" to "Swipe 2× Kiri", "kanan2" to "Swipe 2× Kanan", "ketuk2" to "Ketuk 2×"
+)
+private val GESTURE_DEFAULTS = mapOf(
+    "atas" to "notif", "bawah" to "drawer", "kiri" to "back", "kanan" to "none",
+    "atas2" to "none", "bawah2" to "settings", "kiri2" to "none", "kanan2" to "none", "ketuk2" to "off"
+)
+
+private fun gestureLabel(value: String): String =
+    GESTURE_OPTIONS.firstOrNull { it.first == value }?.second ?: "Tidak ada"
+
+private fun loadGestureAssign(ctx: Context): Map<String, String> {
+    val prefs = lightosPrefs(ctx)
+    val valid = GESTURE_OPTIONS.map { it.first }.toSet()
+    return GESTURE_DEFAULTS.mapValues { (area, def) ->
+        prefs.getString("gesture_" + area, def)?.takeIf { it in valid } ?: def
+    }
+}
+
+private fun saveGesture(ctx: Context, area: String, value: String) {
+    lightosPrefs(ctx).edit().putString("gesture_" + area, value).apply()
 }
 
 private fun loadHeaderOn(ctx: Context): Boolean =
@@ -568,6 +598,12 @@ fun LightOSScreen() {
     }
     val notifText by NotificationStore.latest.collectAsState()
     var notifOn by remember { mutableStateOf(true) }
+    var screenOff by remember { mutableStateOf(false) }
+    var gestureAssign by remember { mutableStateOf(loadGestureAssign(ctx)) }
+    val gestPendingArea = remember { mutableStateOf<String?>(null) }
+    val gestLastArea = remember { mutableStateOf<String?>(null) }
+    val gestLastAt = remember { mutableStateOf(0L) }
+    val gestPendingJob = remember { mutableStateOf<Job?>(null) }
     var battPctOn by remember { mutableStateOf(true) }
     var miniDataOn by remember { mutableStateOf(true) }
     var miniWifiOn by remember { mutableStateOf(true) }
@@ -960,12 +996,107 @@ fun LightOSScreen() {
     BackHandler(enabled = view != LpView.Tools) {
         view = when (view) {
             LpView.FolderEdit -> LpView.Folder
-            LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission -> LpView.Config
+            LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture -> LpView.Config
             LpView.AiFull -> aiReturnView
             LpView.Detail -> detailReturnView
             else -> LpView.Tools
         }
     }
+    BackHandler(enabled = screenOff) { screenOff = false }
+
+    fun runGestureAction(action: String) {
+        when (action) {
+            "back" -> view = when (view) {
+                LpView.FolderEdit -> LpView.Folder
+                LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture -> LpView.Config
+                LpView.AiFull -> aiReturnView
+                LpView.Detail -> detailReturnView
+                else -> LpView.Tools
+            }
+            "drawer" -> view = LpView.Drawer
+            "settings" -> view = LpView.Config
+            "ai" -> { aiReturnView = view; view = LpView.AiFull }
+            "notif" -> {
+                view = LpView.Tools
+                if (NotificationStore.latest.value == null) {
+                    val samples = listOf(
+                        "WhatsApp: Ibu: jangan lupa bawa charger ya",
+                        "Telepon: Panggilan tidak terjawab",
+                        "Pesan: Kode verifikasi masuk"
+                    )
+                    val sample = samples[notifSampleIdx % samples.size]
+                    notifSampleIdx++
+                    NotificationStore.key = "gesture-" + notifSampleIdx
+                    NotificationStore.contentIntent = null
+                    NotificationStore.replyIntent = null
+                    NotificationStore.replyInput = null
+                    NotificationStore.latest.value = sample
+                }
+            }
+            "tools" -> view = LpView.Tools
+            "off" -> screenOff = true
+        }
+    }
+
+    fun fireGestureArea(area: String) {
+        val now = System.currentTimeMillis()
+        if (gestLastArea.value == area && now - gestLastAt.value <= 1100L) {
+            gestPendingJob.value?.cancel()
+            gestPendingArea.value = null
+            val dbl = gestureAssign[area + "2"] ?: "none"
+            runGestureAction(if (dbl != "none") dbl else gestureAssign[area] ?: "none")
+        } else {
+            val pending = gestPendingArea.value
+            if (pending != null && pending != area) {
+                gestPendingJob.value?.cancel()
+                runGestureAction(gestureAssign[pending] ?: "none")
+                gestPendingArea.value = null
+            }
+            gestPendingArea.value = area
+            gestPendingJob.value?.cancel()
+            gestPendingJob.value = scope.launch {
+                delay(550)
+                if (gestPendingArea.value == area) {
+                    gestPendingArea.value = null
+                    runGestureAction(gestureAssign[area] ?: "none")
+                }
+            }
+        }
+        gestLastArea.value = area
+        gestLastAt.value = now
+    }
+
+    val gestureZoneModifier = Modifier
+        .pointerInput(Unit) {
+            var accX = 0f
+            var accY = 0f
+            var fired = false
+            detectDragGestures(
+                onDragStart = { accX = 0f; accY = 0f; fired = false },
+                onDrag = { change, dragAmount ->
+                    change.consume()
+                    accX += dragAmount.x
+                    accY += dragAmount.y
+                    if (!fired) {
+                        val t = 48.dp.toPx()
+                        val area = when {
+                            kotlin.math.abs(accY) >= kotlin.math.abs(accX) && kotlin.math.abs(accY) > t -> if (accY > 0) "atas" else "bawah"
+                            kotlin.math.abs(accX) > t -> if (accX > 0) "kiri" else "kanan"
+                            else -> null
+                        }
+                        if (area != null) {
+                            fired = true
+                            fireGestureArea(area)
+                        }
+                    }
+                },
+                onDragEnd = { fired = false },
+                onDragCancel = { fired = false }
+            )
+        }
+        .pointerInput(Unit) {
+            detectTapGestures(onDoubleTap = { runGestureAction(gestureAssign["ketuk2"] ?: "none") })
+        }
 
     val latest = exchanges.lastOrNull()
     val stripText = when {
@@ -1228,6 +1359,7 @@ fun LightOSScreen() {
                                 val textWidths = remember { mutableMapOf<String, Int>() }
                                 Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
                                     if (headerOn) {
+                                      Column(Modifier.then(gestureZoneModifier).fillMaxWidth()) {
                                         Text(
                                             timeText,
                                             color = Color.White,
@@ -1249,6 +1381,7 @@ fun LightOSScreen() {
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                         Spacer(Modifier.height(previewH * 0.042f))
+                                      }
                                     }
                                     Box(
                                         Modifier.fillMaxSize()
@@ -1681,6 +1814,11 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
+                                            SettingsMenuRow("Gestur", settingsSp, settingsPad, appFont) {
+                                                view = LpView.ConfigGesture
+                                            }
+                                        }
+                                        item {
                                             SettingsMenuRow("Tools", settingsSp, settingsPad, appFont) {
                                                 view = LpView.ConfigTools
                                             }
@@ -1837,6 +1975,36 @@ fun LightOSScreen() {
                                         }
                                         item {
                                             SettingsToggleRow("Getar", "Aktif", true, settingsSp, settingsPad, appFont, pillMinWidth = 64.dp) { }
+                                        }
+                                    }
+                                }
+                            }
+
+                            LpView.ConfigGesture -> {
+                                Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
+                                    Text(
+                                        "Gestur",
+                                        color = Color.White,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
+                                        fontWeight = FontWeight.Light,
+                                        fontFamily = appFont,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
+                                    )
+                                    Spacer(Modifier.height(previewH * 0.042f))
+                                    LazyColumn(Modifier.fillMaxSize()) {
+                                        items(GESTURE_AREAS) { (area, label) ->
+                                            item {
+                                                val current = gestureAssign[area] ?: "none"
+                                                SettingsToggleRow(label, gestureLabel(current), current != "none", settingsSp, settingsPad, appFont, pillMinWidth = 112.dp) {
+                                                    val options = GESTURE_OPTIONS.map { it.first }
+                                                    val idx = options.indexOf(current)
+                                                    val next = options[(idx + 1) % options.size]
+                                                    gestureAssign = gestureAssign + (area to next)
+                                                    saveGesture(ctx, area, next)
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -2131,6 +2299,7 @@ fun LightOSScreen() {
                             Box(
                                 Modifier
                                     .fillMaxSize()
+                                    .then(gestureZoneModifier)
                                     .border(1.dp, Color.White.copy(alpha = 0.18f))
                                     .padding(start = 8.dp, end = 8.dp),
                                 contentAlignment = Alignment.CenterStart
@@ -2226,6 +2395,14 @@ fun LightOSScreen() {
                         .size(width = pageW - zonePad * 2, height = pageH * 0.615f)
                         .border(1.dp, Color.White.copy(alpha = 0.22f))
                 )
+                if (screenOff) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                            .clickable { screenOff = false }
+                    )
+                }
             }
         }
     }
