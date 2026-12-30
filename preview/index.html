@@ -263,7 +263,7 @@
   .view[hidden]{display:none !important}
 
   .tools-head{display:block; text-align:center; padding-bottom:16px; padding-bottom:4.2cqh}
-  #view-folder .tools-head,#view-folder-edit .tools-head,#view-settings .tools-head,#view-settings-display .tools-head,#view-settings-perizinan .tools-head,#view-settings-notif .tools-head,#view-settings-gesture .tools-head,#view-settings-tools .tools-head{cursor:pointer}
+  #view-folder .tools-head,#view-folder-edit .tools-head,#view-settings .tools-head,#view-settings-display .tools-head,#view-settings-perizinan .tools-head,#view-settings-notif .tools-head,#view-settings-gesture .tools-head,#view-settings-tools .tools-head,#view-ai .tools-head{cursor:pointer}
   #toolsHead{user-select:none; -webkit-user-select:none}
   .tools-time{font-size:clamp(30px,8vw,38px); font-size:10cqh; font-weight:300; line-height:1.1}
   .tools-date{font-size:13px; font-size:3.4cqh; line-height:1.25; color:#a1a1aa; margin-top:5px; margin-top:1.3cqh; text-align:center}
@@ -1223,6 +1223,9 @@
     const h = document.querySelector('#view-' + v + ' .tools-head');
     if(h) h.addEventListener('click', ()=>showView('settings'));
   });
+  // Ketuk judul Asisten = kembali ke halaman sebelumnya
+  const aiHeadEl = document.querySelector('#view-ai .tools-head');
+  if(aiHeadEl) aiHeadEl.addEventListener('click', ()=>goBack());
   // Perizinan (simulasi preview; di Android status izin asli + membuka Pengaturan Android terkait)
   document.querySelectorAll('.perm-btn').forEach(btn=>{
     btn.addEventListener('click', ()=>{

@@ -2308,7 +2308,7 @@ fun LightOSScreen() {
                                         fontFamily = appFont,
                                         lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth().clickable { view = aiReturnView }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
                                     val chatSp = previewH.value * 0.0248f * fontScaleFix
