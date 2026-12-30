@@ -1,6 +1,8 @@
 package com.letmemidd.lightos.ui
 
+import android.app.Activity
 import android.app.AlarmManager
+import android.content.SharedPreferences
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -11,9 +13,17 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,6 +40,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -59,6 +70,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -69,10 +89,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.letmemidd.lightos.launcher.LauncherApp
 import com.letmemidd.lightos.launcher.launchLauncherApp
 import com.letmemidd.lightos.launcher.loadLauncherApps
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -83,6 +106,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------------------
 // LightOS MVP home screen, rebuilt from the HTML preview (preview/index.html).
@@ -92,14 +120,15 @@ import kotlinx.coroutines.withContext
 
 private data class ToolDef(val id: String, val label: String, val desc: String)
 
-private enum class LpView { Tools, Drawer, Config, AiFull, Detail }
+private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, AiFull, Detail }
 
 private data class Exchange(val q: String, val a: String)
 
 private val TOOL_ORDER = listOf(
     "telepon", "alarm", "album", "kalender", "kamera", "catatan",
     "pesan", "musik", "rute", "kalkulator", "timer", "cuaca",
-    "hotspot", "authenticator", "game", "pengaturan"
+    "hotspot", "authenticator", "game", "absensi", "nilai",
+    "jurnal-ajar", "materi", "soal", "pengaturan"
 )
 
 private val TOOLS: Map<String, ToolDef> = listOf(
@@ -118,8 +147,68 @@ private val TOOLS: Map<String, ToolDef> = listOf(
     ToolDef("hotspot", "Hotspot", "Membuka pengaturan hotspot Android."),
     ToolDef("authenticator", "Authenticator", "Membuka aplikasi kode verifikasi 2FA."),
     ToolDef("game", "Game Space", "Jalan keluar ke mode gaming GT 30 Pro — permainan favoritmu tetap satu ketukan pergi, tanpa memenuhi home."),
+    ToolDef("absensi", "Absensi", "Membuka daftar absensi siswa."),
+    ToolDef("nilai", "Nilai", "Membuka daftar nilai siswa."),
+    ToolDef("jurnal-ajar", "Jurnal Ajar", "Membuka jurnal mengajar harian."),
+    ToolDef("materi", "Materi", "Membuka bahan dan dokumen materi ajar."),
+    ToolDef("soal", "Soal", "Membuka kumpulan soal dan latihan."),
     ToolDef("pengaturan", "Pengaturan LightOS", "Mengatur tools yang tampil, urutan daftar, dan tampilan. Membuka layar Pengaturan Tools.")
 ).associateBy { it.id }
+
+// --- folders (homescreen groups, persisted as JSON in prefs) ---
+
+private data class FolderDef(val id: String, val label: String, val tools: List<String>)
+
+private fun defaultFolders(): List<FolderDef> = listOf(
+    FolderDef("komunikasi", "Komunikasi", listOf("telepon", "pesan")),
+    FolderDef("kerja", "Kerja", listOf("absensi", "nilai", "jurnal-ajar", "materi", "soal")),
+    FolderDef("media", "Media", listOf("kamera", "album", "musik", "game")),
+    FolderDef("waktu", "Waktu", listOf("alarm", "timer", "kalender", "cuaca")),
+    FolderDef("alat", "Alat", listOf("catatan", "kalkulator", "rute", "hotspot", "authenticator", "pengaturan"))
+)
+
+private fun loadFolders(ctx: Context): List<FolderDef> {
+    val prefs = ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+    val raw = prefs.getString("folders_v1", null) ?: return defaultFolders()
+    return try {
+        val arr = JSONArray(raw)
+        val out = mutableListOf<FolderDef>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+            val id = obj.optString("id", "")
+            val label = obj.optString("label", "")
+            if (id.isBlank() || label.isBlank()) continue
+            val toolsArr = obj.optJSONArray("tools") ?: JSONArray()
+            val tools = mutableListOf<String>()
+            for (j in 0 until toolsArr.length()) {
+                val tid = toolsArr.optString(j, "")
+                if (TOOLS.containsKey(tid) && tid !in tools) tools.add(tid)
+            }
+            out.add(FolderDef(id, label, tools))
+        }
+        if (out.isEmpty()) defaultFolders() else out
+    } catch (e: Exception) {
+        defaultFolders()
+    }
+}
+
+private fun saveFolders(ctx: Context, folders: List<FolderDef>) {
+    val arr = JSONArray()
+    for (f in folders) {
+        val obj = JSONObject()
+        obj.put("id", f.id)
+        obj.put("label", f.label)
+        val tools = JSONArray()
+        for (t in f.tools) tools.put(t)
+        obj.put("tools", tools)
+        arr.put(obj)
+    }
+    ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+        .edit().putString("folders_v1", arr.toString()).apply()
+}
+
+private fun folderVisibleTools(folder: FolderDef, visibleIds: Set<String>): List<ToolDef> =
+    folder.tools.mapNotNull { TOOLS[it] }.filter { it.id in visibleIds }
 
 // --- local persistence (tools visibility + voice toggle) ---
 
@@ -141,6 +230,84 @@ private fun loadVoiceOn(ctx: Context): Boolean =
 private fun saveVoiceOn(ctx: Context, on: Boolean) {
     ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
         .edit().putBoolean("ai_voice_on", on).apply()
+}
+
+private fun lightosPrefs(ctx: Context): SharedPreferences =
+    ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+
+private fun loadTextSizeId(ctx: Context): String =
+    when (lightosPrefs(ctx).getString("text_size_id", "standard")) {
+        "small", "large" -> lightosPrefs(ctx).getString("text_size_id", "standard")!!
+        else -> "standard"
+    }
+
+private fun saveTextSizeId(ctx: Context, id: String) {
+    lightosPrefs(ctx).edit().putString("text_size_id", id).apply()
+}
+
+private fun loadFontId(ctx: Context): String {
+    val id = lightosPrefs(ctx).getString("font_id", "roboto") ?: "roboto"
+    return if (id in FONT_CYCLE) id else "roboto"
+}
+
+private fun saveFontId(ctx: Context, id: String) {
+    lightosPrefs(ctx).edit().putString("font_id", id).apply()
+}
+
+private fun loadHeaderOn(ctx: Context): Boolean =
+    lightosPrefs(ctx).getBoolean("header_on", true)
+
+private fun saveHeaderOn(ctx: Context, on: Boolean) {
+    lightosPrefs(ctx).edit().putBoolean("header_on", on).apply()
+}
+
+private fun loadStatusOn(ctx: Context): Boolean =
+    lightosPrefs(ctx).getBoolean("statusbar_on", false)
+
+private fun saveStatusOn(ctx: Context, on: Boolean) {
+    lightosPrefs(ctx).edit().putBoolean("statusbar_on", on).apply()
+}
+
+private fun reducedMotion(ctx: Context): Boolean = try {
+    Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+} catch (e: Exception) {
+    false
+}
+
+// Preview geometry: label sizes and paddings as fractions of screen height.
+private fun labelFontFraction(textSizeId: String): Float = when (textSizeId) {
+    "small" -> 0.062f
+    "large" -> 0.082f
+    else -> 0.072f
+}
+
+private fun homeRowPaddingFraction(textSizeId: String): Float = when (textSizeId) {
+    "small" -> 0.037f
+    "large" -> 0.051f
+    else -> 0.0435f
+}
+
+private fun folderRowPaddingFraction(textSizeId: String): Float = when (textSizeId) {
+    "small" -> 0.029f
+    "large" -> 0.040f
+    else -> 0.034f
+}
+
+private fun rowHeightFraction(textSizeId: String, folderInner: Boolean): Float {
+    val pad = if (folderInner) folderRowPaddingFraction(textSizeId) else homeRowPaddingFraction(textSizeId)
+    return labelFontFraction(textSizeId) * 1.22f + pad * 2f
+}
+
+private fun settingsTextSp(textSizeId: String): Int = when (textSizeId) {
+    "small" -> 10
+    "large" -> 14
+    else -> 12
+}
+
+private fun settingsPaddingDp(textSizeId: String): Dp = when (textSizeId) {
+    "small" -> 9.dp
+    "large" -> 12.dp
+    else -> 10.5.dp
 }
 
 // --- status strip data ---
@@ -242,20 +409,61 @@ fun LightOSScreen() {
     var view by remember { mutableStateOf(LpView.Tools) }
     var detailTool by remember { mutableStateOf<ToolDef?>(null) }
     var visibleIds by remember { mutableStateOf(loadVisibleTools(ctx)) }
+    var folders by remember { mutableStateOf(loadFolders(ctx)) }
+    var currentFolderId by remember { mutableStateOf(folders.first().id) }
+    var selectedFolderId by remember { mutableStateOf(folders.first().id) }
 
     val orderedTools = remember { TOOL_ORDER.mapNotNull { TOOLS[it] } }
     val visibleTools = orderedTools.filter { it.id in visibleIds }
 
-    var selectedId by remember(visibleIds) {
-        mutableStateOf(visibleTools.firstOrNull()?.id ?: "telepon")
+    var textSizeId by remember { mutableStateOf(loadTextSizeId(ctx)) }
+    var fontId by remember { mutableStateOf(loadFontId(ctx)) }
+    var headerOn by remember { mutableStateOf(loadHeaderOn(ctx)) }
+    var statusOn by remember { mutableStateOf(loadStatusOn(ctx)) }
+    val appFont = fontFamilyFor(fontId)
+    val reduced = remember(ctx) { reducedMotion(ctx) }
+    val settingsSp = settingsTextSp(textSizeId)
+    val settingsPad = settingsPaddingDp(textSizeId)
+
+    LaunchedEffect(statusOn) {
+        val activity = ctx as? Activity ?: return@LaunchedEffect
+        val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        if (statusOn) controller.show(WindowInsetsCompat.Type.statusBars())
+        else controller.hide(WindowInsetsCompat.Type.statusBars())
     }
-    LaunchedEffect(visibleTools) {
-        if (visibleTools.isNotEmpty() && visibleTools.none { it.id == selectedId }) {
-            selectedId = visibleTools.first().id
+
+    val currentFolder = folders.firstOrNull { it.id == currentFolderId } ?: folders.first()
+    val currentFolderTools = folderVisibleTools(currentFolder, visibleIds)
+
+    var selectedId by remember { mutableStateOf("telepon") }
+    LaunchedEffect(folders, visibleIds, currentFolderId) {
+        if (selectedFolderId != "__new__" && folders.none { it.id == selectedFolderId }) {
+            selectedFolderId = folders.first().id
+        }
+        val cur = folders.firstOrNull { it.id == currentFolderId } ?: folders.first()
+        val list = folderVisibleTools(cur, visibleIds)
+        if (list.isEmpty()) {
+            selectedId = "__addtool__"
+        } else if (selectedId != "__addtool__" && list.none { it.id == selectedId }) {
+            selectedId = list.first().id
         }
     }
 
-    val listState = rememberLazyListState()
+    val homeListState = rememberLazyListState()
+    val folderListState = rememberLazyListState()
+    val newFolderListState = rememberLazyListState()
+    val editFolderListState = rememberLazyListState()
+
+    fun persistFolders(newFolders: List<FolderDef>) {
+        folders = newFolders
+        saveFolders(ctx, newFolders)
+    }
+
+    var newFolderName by remember { mutableStateOf("") }
+    var newFolderToolSet by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var editToolSet by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var aiReturnView by remember { mutableStateOf(LpView.Tools) }
+    var detailReturnView by remember { mutableStateOf(LpView.Tools) }
 
     // live clock + strip data
     var now by remember { mutableStateOf(Date()) }
@@ -398,21 +606,113 @@ fun LightOSScreen() {
             "pengaturan" -> view = LpView.Config
             "cuaca", "authenticator" -> {
                 detailTool = tool
+                detailReturnView = view
                 view = LpView.Detail
             }
             else -> if (!launchToolIntent(ctx, tool.id)) {
                 detailTool = tool
+                detailReturnView = view
                 view = LpView.Detail
             }
         }
     }
 
+    fun openFolder(folder: FolderDef) {
+        selectedFolderId = folder.id
+        currentFolderId = folder.id
+        val list = folderVisibleTools(folder, visibleIds)
+        if (list.isNotEmpty()) selectedId = list.first().id
+        view = LpView.Folder
+        scope.launch { folderListState.scrollToItem(0) }
+    }
+
+    fun openNewFolderForm() {
+        newFolderToolSet = emptySet()
+        newFolderName = ""
+        view = LpView.FolderNew
+    }
+
+    fun openEditFolderForm() {
+        editToolSet = currentFolder.tools.toSet()
+        view = LpView.FolderEdit
+    }
+
+    fun saveNewFolder() {
+        var name = newFolderName.trim()
+        if (name.isEmpty()) {
+            var k = 1
+            while (folders.any { it.label == "Folder " + k }) k++
+            name = "Folder " + k
+        }
+        val id = "custom-" + System.currentTimeMillis().toString(36)
+        val tools = orderedTools.filter { it.id in newFolderToolSet }.map { it.id }
+        val newFolders = folders + FolderDef(id, name, tools)
+        persistFolders(newFolders)
+        selectedFolderId = id
+        currentFolderId = id
+        newFolderName = ""
+        newFolderToolSet = emptySet()
+        view = LpView.Tools
+        val idx = newFolders.indexOfFirst { it.id == id }
+        if (idx >= 0) scope.launch { homeListState.animateScrollToItem(idx) }
+    }
+
+    fun saveEditFolder() {
+        val tools = orderedTools.filter { it.id in editToolSet }.map { it.id }
+        persistFolders(folders.map { if (it.id == currentFolderId) it.copy(tools = tools) else it })
+        view = LpView.Folder
+    }
+
+    fun moveFolder(from: Int, to: Int) {
+        if (from == to || from !in folders.indices) return
+        val target = to.coerceIn(0, folders.lastIndex)
+        if (from == target) return
+        val m = folders.toMutableList()
+        val item = m.removeAt(from)
+        m.add(target, item)
+        persistFolders(m)
+        selectedFolderId = item.id
+        currentFolderId = item.id
+    }
+
+    fun moveToolInFolder(folderId: String, from: Int, to: Int) {
+        val folder = folders.firstOrNull { it.id == folderId } ?: return
+        val visible = folderVisibleTools(folder, visibleIds).toMutableList()
+        if (from !in visible.indices) return
+        val target = to.coerceIn(0, visible.lastIndex)
+        if (from == target) return
+        val item = visible.removeAt(from)
+        visible.add(target, item)
+        val visibleIdSet = visible.map { it.id }.toSet()
+        val hidden = folder.tools.filter { it !in visibleIds && it !in visibleIdSet }
+        val newTools = visible.map { it.id } + hidden
+        persistFolders(folders.map { if (it.id == folderId) it.copy(tools = newTools) else it })
+    }
+
     val onWheel: () -> Unit = {
-        if (visibleTools.isNotEmpty()) {
-            val idx = visibleTools.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
-            val nextIdx = (idx + 1) % visibleTools.size
-            selectedId = visibleTools[nextIdx].id
-            scope.launch { listState.animateScrollToItem(nextIdx) }
+        when (view) {
+            LpView.Tools -> {
+                val ids = folders.map { it.id } + "__new__"
+                if (ids.isNotEmpty()) {
+                    val idx = ids.indexOf(selectedFolderId).coerceAtLeast(0)
+                    val nextIdx = (idx + 1) % ids.size
+                    val next = ids[nextIdx]
+                    selectedFolderId = next
+                    if (next != "__new__") currentFolderId = next
+                    scope.launch { homeListState.animateScrollToItem(nextIdx) }
+                }
+            }
+            LpView.Folder -> {
+                val ids = currentFolderTools.map { it.id } + "__addtool__"
+                val idx = ids.indexOf(selectedId).coerceAtLeast(0)
+                val nextIdx = (idx + 1) % ids.size
+                val next = ids[nextIdx]
+                selectedId = next
+                if (next != "__addtool__") {
+                    scope.launch { folderListState.animateScrollToItem(nextIdx) }
+                }
+            }
+            else -> { }
         }
     }
 
@@ -421,7 +721,13 @@ fun LightOSScreen() {
     }
 
     BackHandler(enabled = view != LpView.Tools) {
-        view = LpView.Tools
+        view = when (view) {
+            LpView.FolderEdit -> LpView.Folder
+            LpView.ConfigDisplay, LpView.ConfigTools -> LpView.Config
+            LpView.AiFull -> aiReturnView
+            LpView.Detail -> detailReturnView
+            else -> LpView.Tools
+        }
     }
 
     val latest = exchanges.lastOrNull()
@@ -438,27 +744,6 @@ fun LightOSScreen() {
         else -> latest?.q ?: ""
     }
     val aDisplay = if (aiBusy) aiStreamingText + " ▌" else (latest?.a ?: "")
-
-    val dotsProgress by remember(listState, visibleTools.size) {
-        derivedStateOf {
-            val total = visibleTools.size
-            if (total <= 4) {
-                0.5f
-            } else {
-                val first = listState.layoutInfo.visibleItemsInfo.firstOrNull()
-                val start = listState.firstVisibleItemIndex +
-                    if (first != null && first.size > 0) {
-                        listState.firstVisibleItemScrollOffset.toFloat() / first.size.toFloat()
-                    } else 0f
-                (start / (total - 4).toFloat()).coerceIn(0f, 1f)
-            }
-        }
-    }
-    val activeDot = when {
-        dotsProgress < 0.34f -> 0
-        dotsProgress > 0.66f -> 2
-        else -> 1
-    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         Column(
@@ -481,7 +766,7 @@ fun LightOSScreen() {
                             .height(aiTopH)
                             .padding(horizontal = zonePad)
                             .clipToBounds()
-                            .clickable(enabled = exchanges.isNotEmpty() || aiBusy) { view = LpView.AiFull }
+                            .clickable(enabled = exchanges.isNotEmpty() || aiBusy) { aiReturnView = view; view = LpView.AiFull }
                     ) {
                         Column(Modifier.fillMaxSize()) {
                             Text(
@@ -533,55 +818,396 @@ fun LightOSScreen() {
                         val screenH = maxHeight
                         when (view) {
                             LpView.Tools -> {
-                                Column(Modifier.fillMaxSize()) {
+                                val labelSize = (screenH.value * labelFontFraction(textSizeId)).sp
+                                val rowH = screenH * rowHeightFraction(textSizeId, folderInner = false)
+                                val rowPx = with(LocalDensity.current) { rowH.toPx() }
+                                var dragIndex by remember { mutableStateOf<Int?>(null) }
+                                var dragOffsetY by remember { mutableStateOf(0f) }
+                                var suppressUntil by remember { mutableStateOf(0L) }
+                                val labelRects = remember { mutableMapOf<String, Rect>() }
+                                var containerRoot by remember { mutableStateOf(Offset.Zero) }
+                                fun isOnLabel(off: Offset): Boolean {
+                                    val rootOff = Offset(off.x + containerRoot.x, off.y + containerRoot.y)
+                                    return labelRects.values.any { it.contains(rootOff) }
+                                }
+                                Column(Modifier.fillMaxSize().padding(top = screenH * 0.04f)) {
+                                    if (headerOn) {
+                                        Text(
+                                            timeText,
+                                            color = Color.White,
+                                            fontSize = (screenH.value * 0.10f).sp,
+                                            fontWeight = FontWeight.Light,
+                                            fontFamily = appFont,
+                                            lineHeight = (screenH.value * 0.11f).sp,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Text(
+                                            dateText,
+                                            color = GrayText,
+                                            fontSize = (screenH.value * 0.034f).sp,
+                                            fontFamily = appFont,
+                                            lineHeight = (screenH.value * 0.0425f).sp,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(Modifier.height(screenH * 0.042f))
+                                    }
+                                    Box(
+                                        Modifier.fillMaxSize()
+                                            .onGloballyPositioned { containerRoot = it.positionInRoot() }
+                                            .pointerInput(Unit) {
+                                                detectTapGestures(onLongPress = { off ->
+                                                    if (!isOnLabel(off)) openNewFolderForm()
+                                                })
+                                            }
+                                    ) {
+                                        LazyColumn(state = homeListState, modifier = Modifier.fillMaxSize()) {
+                                            itemsIndexed(folders, key = { _, f -> f.id }) { index, folder ->
+                                                val dragging = dragIndex == index
+                                                val target = dragIndex?.let { di ->
+                                                    (di + (dragOffsetY / rowPx).roundToInt()).coerceIn(0, folders.lastIndex)
+                                                }
+                                                val shiftY = when {
+                                                    dragIndex == null || target == null -> 0f
+                                                    index == dragIndex -> dragOffsetY
+                                                    dragIndex!! < index && index <= target -> -rowPx
+                                                    dragIndex!! > index && index >= target -> rowPx
+                                                    else -> 0f
+                                                }
+                                                Box(
+                                                    Modifier.fillMaxWidth().height(rowH)
+                                                        .graphicsLayer { translationY = shiftY }
+                                                        .background(if (dragging) Color.White.copy(alpha = 0.10f) else Color.Transparent)
+                                                        .then(if (dragging) Modifier.border(1.dp, Color.White.copy(alpha = 0.45f)) else Modifier),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    PopLabel(
+                                                        text = folder.label,
+                                                        fontSize = labelSize,
+                                                        fontFamily = appFont,
+                                                        reduced = reduced,
+                                                        onLabelPositioned = { rect -> labelRects[folder.id] = rect },
+                                                        onClick = {
+                                                            if (System.currentTimeMillis() >= suppressUntil) openFolder(folder)
+                                                        },
+                                                        dragModifier = Modifier.pointerInput(folder.id, index) {
+                                                            detectDragGesturesAfterLongPress(
+                                                                onDragStart = {
+                                                                    dragIndex = index
+                                                                    dragOffsetY = 0f
+                                                                },
+                                                                onDrag = { change, amount ->
+                                                                    change.consume()
+                                                                    dragOffsetY += amount.y
+                                                                },
+                                                                onDragEnd = {
+                                                                    val to = (index + (dragOffsetY / rowPx).roundToInt()).coerceIn(0, folders.lastIndex)
+                                                                    moveFolder(index, to)
+                                                                    suppressUntil = System.currentTimeMillis() + 300
+                                                                    dragIndex = null
+                                                                    dragOffsetY = 0f
+                                                                },
+                                                                onDragCancel = {
+                                                                    dragIndex = null
+                                                                    dragOffsetY = 0f
+                                                                }
+                                                            )
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                            item(key = "__new__") {
+                                                val selected = selectedFolderId == "__new__"
+                                                Box(Modifier.fillMaxWidth().height(rowH), contentAlignment = Alignment.Center) {
+                                                    Box(
+                                                        Modifier.size(48.dp)
+                                                            .onGloballyPositioned { coords ->
+                                                                labelRects["__new__"] = Rect(coords.positionInRoot(), coords.size.toSize())
+                                                            }
+                                                            .clickable {
+                                                                if (System.currentTimeMillis() >= suppressUntil) openNewFolderForm()
+                                                            },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Box(
+                                                            Modifier.size(34.dp).clip(CircleShape)
+                                                                .background(if (selected) Color.White else Color.Transparent)
+                                                                .border(3.dp, Color.White, CircleShape),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            PlusGlyph(16.dp, if (selected) Color.Black else Color.White, 4.5f / 24f)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            LpView.Folder -> {
+                                val labelSize = (screenH.value * labelFontFraction(textSizeId)).sp
+                                val rowH = screenH * rowHeightFraction(textSizeId, folderInner = true)
+                                val rowPx = with(LocalDensity.current) { rowH.toPx() }
+                                var dragIndex by remember { mutableStateOf<Int?>(null) }
+                                var dragOffsetY by remember { mutableStateOf(0f) }
+                                var suppressUntil by remember { mutableStateOf(0L) }
+                                val rowRects = remember { mutableMapOf<String, Rect>() }
+                                var containerRoot by remember { mutableStateOf(Offset.Zero) }
+                                var addRect by remember { mutableStateOf<Rect?>(null) }
+                                val addSpin = remember { Animatable(0f) }
+                                val addScale = remember { Animatable(1f) }
+                                fun isOnRowOrAdd(off: Offset): Boolean {
+                                    val rootOff = Offset(off.x + containerRoot.x, off.y + containerRoot.y)
+                                    if (rowRects.values.any { it.contains(rootOff) }) return true
+                                    val ar = addRect
+                                    return ar != null && ar.contains(rootOff)
+                                }
+                                Column(Modifier.fillMaxSize().padding(top = screenH * 0.04f)) {
                                     Text(
-                                        timeText,
+                                        currentFolder.label,
                                         color = Color.White,
-                                        fontSize = 34.sp,
+                                        fontSize = (screenH.value * 0.10f).sp,
                                         fontWeight = FontWeight.Light,
-                                        lineHeight = 38.sp,
+                                        fontFamily = appFont,
+                                        lineHeight = (screenH.value * 0.11f).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth()
                                     )
-                                    Text(
-                                        dateText,
-                                        color = GrayText,
-                                        fontSize = 13.sp,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    Spacer(Modifier.height(14.dp))
-                                    BoxWithConstraints(Modifier.fillMaxSize()) {
-                                        val rowH = maxHeight / 4.04f
-                                        if (visibleTools.isEmpty()) {
-                                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Spacer(Modifier.height(screenH * 0.042f))
+                                    Box(
+                                        Modifier.fillMaxSize()
+                                            .onGloballyPositioned { containerRoot = it.positionInRoot() }
+                                            .pointerInput(Unit) {
+                                                detectTapGestures(onLongPress = { off ->
+                                                    if (!isOnRowOrAdd(off)) openEditFolderForm()
+                                                })
+                                            }
+                                    ) {
+                                        if (currentFolderTools.isEmpty()) {
+                                            Box(
+                                                Modifier.fillMaxWidth().height(rowH)
+                                                    .onGloballyPositioned { coords ->
+                                                        rowRects["__empty__"] = Rect(coords.positionInRoot(), coords.size.toSize())
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
                                                 Text(
-                                                    "Tidak ada tools.\nAktifkan di Pengaturan Tools.",
-                                                    color = GrayText,
-                                                    fontSize = 14.sp,
-                                                    textAlign = TextAlign.Center
+                                                    "Kosong",
+                                                    color = Color.White,
+                                                    fontSize = labelSize,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFamily = appFont,
+                                                    maxLines = 1
                                                 )
                                             }
                                         } else {
-                                            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-                                                itemsIndexed(visibleTools, key = { _, t -> t.id }) { _, tool ->
+                                            LazyColumn(state = folderListState, modifier = Modifier.fillMaxSize()) {
+                                                itemsIndexed(currentFolderTools, key = { _, t -> t.id }) { index, tool ->
+                                                    val dragging = dragIndex == index
+                                                    val target = dragIndex?.let { di ->
+                                                        (di + (dragOffsetY / rowPx).roundToInt()).coerceIn(0, currentFolderTools.lastIndex)
+                                                    }
+                                                    val shiftY = when {
+                                                        dragIndex == null || target == null -> 0f
+                                                        index == dragIndex -> dragOffsetY
+                                                        dragIndex!! < index && index <= target -> -rowPx
+                                                        dragIndex!! > index && index >= target -> rowPx
+                                                        else -> 0f
+                                                    }
                                                     Box(
-                                                        Modifier
-                                                            .fillMaxWidth()
-                                                            .height(rowH)
-                                                            .clickable { openTool(tool) },
+                                                        Modifier.fillMaxWidth().height(rowH)
+                                                            .onGloballyPositioned { coords ->
+                                                                rowRects[tool.id] = Rect(coords.positionInRoot(), coords.size.toSize())
+                                                            }
+                                                            .graphicsLayer { translationY = shiftY }
+                                                            .background(if (dragging) Color.White.copy(alpha = 0.10f) else Color.Transparent)
+                                                            .then(if (dragging) Modifier.border(1.dp, Color.White.copy(alpha = 0.45f)) else Modifier)
+                                                            .clickable {
+                                                                if (System.currentTimeMillis() >= suppressUntil) openTool(tool)
+                                                            },
                                                         contentAlignment = Alignment.Center
                                                     ) {
-                                                        Text(
-                                                            tool.label,
-                                                            color = Color.White,
-                                                            fontSize = 23.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            textAlign = TextAlign.Center,
-                                                            maxLines = 1
-                                                        )
+                                                        Box(
+                                                            Modifier.pointerInput(tool.id, index) {
+                                                                detectDragGesturesAfterLongPress(
+                                                                    onDragStart = {
+                                                                        dragIndex = index
+                                                                        dragOffsetY = 0f
+                                                                    },
+                                                                    onDrag = { change, amount ->
+                                                                        change.consume()
+                                                                        dragOffsetY += amount.y
+                                                                    },
+                                                                    onDragEnd = {
+                                                                        val to = (index + (dragOffsetY / rowPx).roundToInt()).coerceIn(0, currentFolderTools.lastIndex)
+                                                                        moveToolInFolder(currentFolder.id, index, to)
+                                                                        suppressUntil = System.currentTimeMillis() + 300
+                                                                        dragIndex = null
+                                                                        dragOffsetY = 0f
+                                                                    },
+                                                                    onDragCancel = {
+                                                                        dragIndex = null
+                                                                        dragOffsetY = 0f
+                                                                    }
+                                                                )
+                                                            }.padding(horizontal = 8.dp),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text(
+                                                                tool.label,
+                                                                color = Color.White,
+                                                                fontSize = labelSize,
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontFamily = appFont,
+                                                                maxLines = 1
+                                                            )
+                                                        }
                                                     }
                                                 }
+                                            }
+                                        }
+                                        Box(
+                                            Modifier.align(Alignment.BottomEnd).size(48.dp)
+                                                .onGloballyPositioned { coords ->
+                                                    addRect = Rect(coords.positionInRoot(), coords.size.toSize())
+                                                }
+                                                .clickable {
+                                                    if (reduced) {
+                                                        openEditFolderForm()
+                                                    } else {
+                                                        scope.launch {
+                                                            addSpin.snapTo(0f)
+                                                            addScale.snapTo(1f)
+                                                            launch {
+                                                                addSpin.animateTo(90f, animationSpec = keyframes {
+                                                                    durationMillis = 1000
+                                                                    easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                                                                    0f at 0
+                                                                    38f at 350
+                                                                    68f at 650
+                                                                    90f at 1000
+                                                                })
+                                                            }
+                                                            launch {
+                                                                addScale.animateTo(1f, animationSpec = keyframes {
+                                                                    durationMillis = 1000
+                                                                    easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                                                                    1f at 0
+                                                                    0.84f at 350
+                                                                    0.93f at 650
+                                                                    1f at 1000
+                                                                })
+                                                            }
+                                                            delay(1000)
+                                                            openEditFolderForm()
+                                                        }
+                                                    }
+                                                },
+                                            contentAlignment = Alignment.BottomEnd
+                                        ) {
+                                            Box(
+                                                Modifier.padding(end = 8.dp, bottom = 8.dp).size(24.dp).clip(CircleShape)
+                                                    .background(if (selectedId == "__addtool__") Color.White else Color(0xFF0A0A0A).copy(alpha = 0.85f))
+                                                    .border(3.dp, Color.White, CircleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Box(
+                                                    Modifier.graphicsLayer {
+                                                        rotationZ = addSpin.value
+                                                        scaleX = addScale.value
+                                                        scaleY = addScale.value
+                                                    }
+                                                ) {
+                                                    PlusGlyph(12.dp, if (selectedId == "__addtool__") Color.Black else Color.White, 4f / 24f)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            LpView.FolderNew -> {
+                                val formFont = (screenH.value * 0.072f).sp
+                                val formRowH = screenH * 0.17484f
+                                Column(Modifier.fillMaxSize().padding(top = screenH * 0.04f)) {
+                                    Text(
+                                        "Folder Baru",
+                                        color = Color.White,
+                                        fontSize = (screenH.value * 0.10f).sp,
+                                        fontWeight = FontWeight.Light,
+                                        fontFamily = appFont,
+                                        lineHeight = (screenH.value * 0.11f).sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(Modifier.height(screenH * 0.042f))
+                                    BasicTextField(
+                                        value = newFolderName,
+                                        onValueChange = { newFolderName = it.take(24) },
+                                        singleLine = true,
+                                        textStyle = TextStyle(color = Color(0xFFFAFAFA), fontSize = 14.sp, textAlign = TextAlign.Center, fontFamily = appFont),
+                                        modifier = Modifier.fillMaxWidth()
+                                            .padding(start = 6.dp, end = 6.dp, bottom = 10.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        decorationBox = { inner ->
+                                            Box(contentAlignment = Alignment.Center) {
+                                                if (newFolderName.isEmpty()) {
+                                                    Text("Nama folder (opsional)", color = GrayDim, fontSize = 14.sp, fontFamily = appFont)
+                                                }
+                                                inner()
+                                            }
+                                        }
+                                    )
+                                    LazyColumn(state = newFolderListState, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                        item {
+                                            FormRow("Simpan Folder", formRowH, formFont, appFont, selected = false) { saveNewFolder() }
+                                        }
+                                        item {
+                                            FormRow("Batal", formRowH, formFont, appFont, selected = false) {
+                                                newFolderName = ""
+                                                view = LpView.Tools
+                                            }
+                                        }
+                                        itemsIndexed(orderedTools, key = { _, t -> t.id }) { _, tool ->
+                                            val sel = tool.id in newFolderToolSet
+                                            FormRow(tool.label, formRowH, formFont, appFont, selected = sel) {
+                                                newFolderToolSet = if (sel) newFolderToolSet - tool.id else newFolderToolSet + tool.id
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            LpView.FolderEdit -> {
+                                val formFont = (screenH.value * 0.072f).sp
+                                val formRowH = screenH * 0.17484f
+                                Column(Modifier.fillMaxSize().padding(top = screenH * 0.04f)) {
+                                    Text(
+                                        currentFolder.label,
+                                        color = Color.White,
+                                        fontSize = (screenH.value * 0.10f).sp,
+                                        fontWeight = FontWeight.Light,
+                                        fontFamily = appFont,
+                                        lineHeight = (screenH.value * 0.11f).sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(Modifier.height(screenH * 0.042f))
+                                    LazyColumn(state = editFolderListState, modifier = Modifier.fillMaxSize()) {
+                                        item {
+                                            FormRow("Simpan Perubahan", formRowH, formFont, appFont, selected = false) { saveEditFolder() }
+                                        }
+                                        item {
+                                            FormRow("Batal", formRowH, formFont, appFont, selected = false) { view = LpView.Folder }
+                                        }
+                                        itemsIndexed(orderedTools, key = { _, t -> t.id }) { _, tool ->
+                                            val sel = tool.id in editToolSet
+                                            FormRow(tool.label, formRowH, formFont, appFont, selected = sel) {
+                                                editToolSet = if (sel) editToolSet - tool.id else editToolSet + tool.id
                                             }
                                         }
                                     }
@@ -637,53 +1263,156 @@ fun LightOSScreen() {
                             }
 
                             LpView.Config -> {
-                                Column(Modifier.fillMaxSize()) {
+                                Column(Modifier.fillMaxSize().padding(top = screenH * 0.04f)) {
                                     Text(
-                                        "Atur Tools",
+                                        "Pengaturan",
                                         color = Color.White,
-                                        fontSize = 32.sp,
+                                        fontSize = (screenH.value * 0.10f).sp,
                                         fontWeight = FontWeight.Light,
+                                        fontFamily = appFont,
+                                        lineHeight = (screenH.value * 0.11f).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth()
                                     )
-                                    Spacer(Modifier.height(10.dp))
+                                    Spacer(Modifier.height(screenH * 0.042f))
                                     LazyColumn(Modifier.fillMaxSize()) {
-                                        itemsIndexed(orderedTools, key = { _, t -> t.id }) { _, tool ->
-                                            val on = tool.id in visibleIds
+                                        item {
+                                            SettingsMenuRow("Tampilan", settingsSp, settingsPad, appFont) {
+                                                view = LpView.ConfigDisplay
+                                            }
+                                        }
+                                        item {
+                                            SettingsMenuRow("Tools", settingsSp, settingsPad, appFont) {
+                                                view = LpView.ConfigTools
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            LpView.ConfigDisplay -> {
+                                Column(Modifier.fillMaxSize().padding(top = screenH * 0.04f)) {
+                                    Text(
+                                        "Tampilan",
+                                        color = Color.White,
+                                        fontSize = (screenH.value * 0.10f).sp,
+                                        fontWeight = FontWeight.Light,
+                                        fontFamily = appFont,
+                                        lineHeight = (screenH.value * 0.11f).sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(Modifier.height(screenH * 0.042f))
+                                    LazyColumn(Modifier.fillMaxSize()) {
+                                        item {
+                                            SettingsToggleRow(
+                                                label = "Status Bar",
+                                                pillText = if (statusOn) "Tampil" else "Sembunyi",
+                                                on = statusOn,
+                                                textSp = settingsSp,
+                                                pad = settingsPad,
+                                                fontFamily = appFont
+                                            ) {
+                                                statusOn = !statusOn
+                                                saveStatusOn(ctx, statusOn)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow(
+                                                label = "Jam & Tanggal",
+                                                pillText = if (headerOn) "Tampil" else "Sembunyi",
+                                                on = headerOn,
+                                                textSp = settingsSp,
+                                                pad = settingsPad,
+                                                fontFamily = appFont
+                                            ) {
+                                                headerOn = !headerOn
+                                                saveHeaderOn(ctx, headerOn)
+                                            }
+                                        }
+                                        item {
                                             Row(
-                                                Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(vertical = 10.5.dp, horizontal = 4.dp),
+                                                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = settingsPad),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(tool.label, color = Color.White, fontSize = 16.sp, maxLines = 1)
-                                                Box(
-                                                    Modifier
-                                                        .clip(RoundedCornerShape(50))
-                                                        .background(if (on) Color.White else Color.Transparent)
-                                                        .border(
-                                                            1.dp,
-                                                            if (on) Color.White else Color.White.copy(alpha = 0.4f),
-                                                            RoundedCornerShape(50)
-                                                        )
-                                                        .clickable {
-                                                            val newSet = visibleIds.toMutableSet()
-                                                            if (tool.id in visibleIds) newSet.remove(tool.id) else newSet.add(tool.id)
-                                                            visibleIds = newSet
-                                                            saveVisibleTools(ctx, newSet)
+                                                Text(
+                                                    "Ukuran Teks",
+                                                    color = Color.White,
+                                                    fontSize = settingsSp.sp,
+                                                    fontFamily = appFont,
+                                                    maxLines = 1
+                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    listOf("small" to 12, "standard" to 17, "large" to 23).forEach { (id, glyph) ->
+                                                        val sel = textSizeId == id
+                                                        Box(
+                                                            Modifier.size(30.dp).clip(CircleShape)
+                                                                .background(if (sel) Color.White else Color.Transparent)
+                                                                .border(1.dp, if (sel) Color.White else Color.White.copy(alpha = 0.35f), CircleShape)
+                                                                .clickable {
+                                                                    textSizeId = id
+                                                                    saveTextSizeId(ctx, id)
+                                                                },
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text(
+                                                                "A",
+                                                                color = if (sel) Color.Black else Color.White,
+                                                                fontSize = glyph.sp,
+                                                                fontFamily = appFont
+                                                            )
                                                         }
-                                                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                                                ) {
-                                                    Text(
-                                                        if (on) "Tampil" else "Sembunyi",
-                                                        color = if (on) Color.Black else Color.White,
-                                                        fontSize = 12.sp,
-                                                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                                                        textAlign = TextAlign.Center,
-                                                        modifier = Modifier.width(64.dp)
-                                                    )
+                                                    }
                                                 }
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow(
+                                                label = "Font",
+                                                pillText = fontDisplayName(fontId),
+                                                on = true,
+                                                textSp = settingsSp,
+                                                pad = settingsPad,
+                                                fontFamily = appFont
+                                            ) {
+                                                val next = FONT_CYCLE[(FONT_CYCLE.indexOf(fontId) + 1) % FONT_CYCLE.size]
+                                                fontId = next
+                                                saveFontId(ctx, next)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            LpView.ConfigTools -> {
+                                Column(Modifier.fillMaxSize().padding(top = screenH * 0.04f)) {
+                                    Text(
+                                        "Tools",
+                                        color = Color.White,
+                                        fontSize = (screenH.value * 0.10f).sp,
+                                        fontWeight = FontWeight.Light,
+                                        fontFamily = appFont,
+                                        lineHeight = (screenH.value * 0.11f).sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(Modifier.height(screenH * 0.042f))
+                                    LazyColumn(Modifier.fillMaxSize()) {
+                                        itemsIndexed(orderedTools, key = { _, t -> t.id }) { _, tool ->
+                                            val on = tool.id in visibleIds
+                                            SettingsToggleRow(
+                                                label = tool.label,
+                                                pillText = if (on) "Tampil" else "Sembunyi",
+                                                on = on,
+                                                textSp = settingsSp,
+                                                pad = settingsPad,
+                                                fontFamily = appFont
+                                            ) {
+                                                val newSet = visibleIds.toMutableSet()
+                                                if (tool.id in visibleIds) newSet.remove(tool.id) else newSet.add(tool.id)
+                                                visibleIds = newSet
+                                                saveVisibleTools(ctx, newSet)
                                             }
                                             HorizontalDivider(color = Color.White.copy(alpha = 0.09f))
                                         }
@@ -709,7 +1438,7 @@ fun LightOSScreen() {
                                         }
                                     }
                                     Spacer(Modifier.height(10.dp))
-                                    BackPill { view = LpView.Tools }
+                                    BackPill { view = aiReturnView }
                                     Spacer(Modifier.height(10.dp))
                                 }
                             }
@@ -723,21 +1452,29 @@ fun LightOSScreen() {
                                         Text(tool.desc, color = GrayText, fontSize = 14.sp, lineHeight = 22.sp)
                                     }
                                     Spacer(Modifier.weight(1f))
-                                    BackPill { view = LpView.Tools }
+                                    BackPill { view = detailReturnView }
                                     Spacer(Modifier.height(12.dp))
                                 }
                             }
                         }
 
-                        // overlays only on the tools home (preview parity)
-                        if (view == LpView.Tools) {
-                            // scroll dots: centre at 56% of the screen area
-                            Box(
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = (-9).dp, y = screenH * 0.56f - 17.dp)
-                            ) {
-                                ScrollDots(activeDot)
+                        // overlays on homescreen + folder (preview parity)
+                        if (view == LpView.Tools || view == LpView.Folder) {
+                            val (pageCount, activePage) = if (view == LpView.Tools) {
+                                pageInfoFor(homeListState, folders.size + 1)
+                            } else {
+                                pageInfoFor(folderListState, currentFolderTools.size)
+                            }
+                            if (pageCount > 1) {
+                                // scroll dots: centre at 56% of the screen area
+                                val dotsHalfH = ((pageCount * 7 + (pageCount - 1) * 7) / 2).dp
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = (-9).dp, y = screenH * 0.56f - dotsHalfH)
+                                ) {
+                                    ScrollDots(pageCount, activePage)
+                                }
                             }
                             // wheel (knob): its centre aligns with the middle dot
                             Box(
@@ -915,9 +1652,163 @@ private fun CircleIconButton(
 }
 
 @Composable
-private fun ScrollDots(active: Int) {
+private fun pageInfoFor(state: LazyListState, total: Int): Pair<Int, Int> {
+    val info by remember(state, total) {
+        derivedStateOf {
+            val layout = state.layoutInfo
+            val rowPx = layout.visibleItemsInfo.firstOrNull()?.size ?: 0
+            val vp = layout.viewportSize.height
+            if (total <= 0 || rowPx <= 0 || vp <= 0) {
+                1 to 0
+            } else {
+                val capacity = vp.toFloat() / rowPx.toFloat()
+                val pages = ceil(total.toFloat() / capacity).toInt().coerceAtLeast(1)
+                val offsetPx = state.firstVisibleItemIndex * rowPx + state.firstVisibleItemScrollOffset
+                val active = floor(offsetPx.toFloat() / vp.toFloat()).toInt().coerceIn(0, pages - 1)
+                pages to active
+            }
+        }
+    }
+    return info
+}
+
+@Composable
+private fun PopLabel(
+    text: String,
+    fontSize: TextUnit,
+    fontFamily: FontFamily,
+    reduced: Boolean,
+    onClick: () -> Unit,
+    dragModifier: Modifier = Modifier,
+    onLabelPositioned: ((Rect) -> Unit)? = null
+) {
+    val scale = remember(text) { Animatable(1f) }
+    val interaction = remember { MutableInteractionSource() }
+    val popScope = rememberCoroutineScope()
+    LaunchedEffect(interaction) {
+        interaction.interactions.collect { inter ->
+            if (inter is PressInteraction.Press && !reduced) {
+                popScope.launch {
+                    scale.animateTo(1f, animationSpec = keyframes {
+                        durationMillis = 1000
+                        easing = CubicBezierEasing(0.34f, 1.3f, 0.64f, 1f)
+                        1f at 0
+                        0.88f at 300
+                        1.06f at 650
+                        1f at 1000
+                    })
+                }
+            }
+        }
+    }
+    Box(
+        dragModifier
+            .onGloballyPositioned { coords ->
+                onLabelPositioned?.invoke(Rect(coords.positionInRoot(), coords.size.toSize()))
+            }
+            .clickable(interactionSource = interaction, indication = null) { onClick() }
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            color = Color.White,
+            fontSize = fontSize,
+            fontWeight = FontWeight.Bold,
+            fontFamily = fontFamily,
+            maxLines = 1,
+            modifier = Modifier.graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }
+        )
+    }
+}
+
+@Composable
+private fun PlusGlyph(size: Dp, color: Color, strokeFraction: Float) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = w * strokeFraction
+        val cx = w / 2f
+        val cy = h / 2f
+        val ext = w * 7f / 24f
+        drawLine(color, Offset(cx, cy - ext), Offset(cx, cy + ext), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(cx - ext, cy), Offset(cx + ext, cy), strokeWidth = sw, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun FormRow(text: String, rowH: Dp, fontSize: TextUnit, fontFamily: FontFamily, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().height(rowH)
+            .background(if (selected) Color.White else Color.Transparent)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            color = if (selected) Color.Black else Color.White,
+            fontSize = fontSize,
+            fontWeight = FontWeight.Bold,
+            fontFamily = fontFamily,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun SettingsMenuRow(label: String, textSp: Int, pad: Dp, fontFamily: FontFamily, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 4.dp, vertical = pad)
+    ) {
+        Text(label, color = Color.White, fontSize = textSp.sp, fontFamily = fontFamily, maxLines = 1)
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    label: String,
+    pillText: String,
+    on: Boolean,
+    textSp: Int,
+    pad: Dp,
+    fontFamily: FontFamily,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = pad),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = Color.White, fontSize = textSp.sp, fontFamily = fontFamily, maxLines = 1)
+        Box(
+            Modifier.clip(RoundedCornerShape(50))
+                .background(if (on) Color.White else Color.Transparent)
+                .border(1.dp, if (on) Color.White else Color.White.copy(alpha = 0.4f), RoundedCornerShape(50))
+                .clickable { onClick() }
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            Text(
+                pillText,
+                color = if (on) Color.Black else Color.White,
+                fontSize = textSp.sp,
+                fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                fontFamily = fontFamily,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScrollDots(pages: Int, active: Int) {
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        repeat(3) { i ->
+        repeat(pages) { i ->
             Box(
                 Modifier
                     .size(7.dp)

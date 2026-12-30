@@ -11,12 +11,12 @@ Package name di atas bersifat permanen. Update tanpa uninstall hanya bekerja bil
 
 ## Fitur saat ini
 
-LightOS dibangun ulang dari preview desain (folder `preview/`) sebagai launcher yang meniru tampilan Light Phone III di dalam layar Infinix GT 30 Pro. MVP saat ini (terbaru 1.1.1) berisi:
+LightOS dibangun ulang dari preview desain (folder `preview/`) sebagai launcher yang meniru tampilan Light Phone III di dalam layar Infinix GT 30 Pro. MVP saat ini (terbaru 1.2.0) berisi:
 
-- Homescreen hitam-putih: strip konteks atas (alarm berikutnya & baterai), panel jawaban AI terbaru, dan daftar tools rata tengah (pas 4 label terlihat) dengan header jam/tanggal Indonesia serta titik indikator scroll di kanan
+- Homescreen folder: strip konteks atas (alarm berikutnya & baterai), panel jawaban AI terbaru, lima folder bawaan (Komunikasi, Kerja, Media, Waktu, Alat) + baris lingkaran “+” Folder Baru, halaman per folder dengan tombol “+” kecil di pojok kanan bawah, titik indikator per halaman, header jam/tanggal Indonesia; urutan & isi folder bisa diubah (hold-drag untuk menggeser, hold area kosong / tombol + untuk membuat & mengedit folder) dan tersimpan lokal di perangkat
 - Knob virtual di tepi kiri (ketuk untuk berpindah pilihan) & tombol shutter di kanan (membuka Kamera)
-- Tools membuka aplikasi sistem asli (Telepon, Pesan, Kamera, Album, Kalender, Alarm, Musik, Rute, Kalkulator, Timer, Hotspot); Cuaca/Authenticator masih halaman keterangan
-- Pengaturan Tools: tampilkan/sembunyikan tiap tool, tersimpan lokal di perangkat
+- Tools membuka aplikasi sistem asli (Telepon, Pesan, Kamera, Album, Kalender, Alarm, Musik, Rute, Kalkulator, Timer, Hotspot, Game Space); Cuaca/Authenticator dan label Kerja (Absensi, Nilai, Jurnal Ajar, Materi, Soal) masih halaman keterangan
+- Pengaturan: menu Tampilan (Status Bar, Jam & Tanggal, Ukuran Teks, Font Roboto/Inter/Open Sans/Sistem dengan font tertanam) dan Tools (tampilkan/sembunyikan tiap tool), tersimpan lokal di perangkat
 - Semua Aplikasi: drawer teks berisi aplikasi terpasang dengan pencarian
 - Zona AI (stub): Bicara/Kirim/Suara, transkrip dan jawaban simulasi streaming yang bisa dihentikan, panel jawaban dapat dibuka menjadi percakapan penuh. AI lokal sungguhan menyusul setelah uji di perangkat
 - Dapat dipilih sebagai launcher default lewat Pengaturan Android (kategori `HOME` pada manifest)
