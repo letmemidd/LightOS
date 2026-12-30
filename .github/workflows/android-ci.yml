@@ -35,14 +35,6 @@ jobs:
         with:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
 
-      - name: TEMP compile diagnostic
-        continue-on-error: true
-        run: |
-          chmod +x gradlew
-          ./gradlew :app:compileDebugKotlin --console=plain > /tmp/kotlin.log 2>&1 || true
-          grep -E "^e: |error:" /tmp/kotlin.log | head -30 | while IFS= read -r l; do echo "::error::TEMP $l"; done
-          tail -25 /tmp/kotlin.log | while IFS= read -r l; do echo "::warning::TEMP $l"; done
-
       - name: Build debug APK and run unit tests
         run: |
           chmod +x gradlew
