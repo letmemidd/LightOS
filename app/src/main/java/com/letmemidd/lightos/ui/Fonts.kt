@@ -1,42 +1,49 @@
 package com.letmemidd.lightos.ui
 
-import androidx.compose.ui.text.font.Font
+import android.content.Context
+import android.graphics.Typeface
+import androidx.compose.ui.text.font.AndroidFont
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import com.letmemidd.lightos.R
 
 // Embedded font families, converted from the same Fontsource latin subsets
 // used by the HTML preview (preview/fonts). Weights mirror the preview:
 // 300 Light, 400 Normal, 600 SemiBold, 700 Bold.
+//
+// Fonts are loaded from assets via Typeface.createFromAsset instead of
+// res/font resource fonts: on the target device (Infinix XOS) resource-font
+// loading fell back to the heavy system font, so every weight rendered with
+// the same chunky system face. Asset loading pins the exact typefaces.
 
-private val RobotoFamily = FontFamily(
-    Font(R.font.roboto_300, FontWeight.Light),
-    Font(R.font.roboto_400, FontWeight.Normal),
-    Font(R.font.roboto_600, FontWeight.SemiBold),
-    Font(R.font.roboto_700, FontWeight.Bold)
-)
+private val familyCache = mutableMapOf<String, FontFamily>()
 
-private val InterFamily = FontFamily(
-    Font(R.font.inter_300, FontWeight.Light),
-    Font(R.font.inter_400, FontWeight.Normal),
-    Font(R.font.inter_600, FontWeight.SemiBold),
-    Font(R.font.inter_700, FontWeight.Bold)
-)
-
-private val OpenSansFamily = FontFamily(
-    Font(R.font.open_sans_300, FontWeight.Light),
-    Font(R.font.open_sans_400, FontWeight.Normal),
-    Font(R.font.open_sans_600, FontWeight.SemiBold),
-    Font(R.font.open_sans_700, FontWeight.Bold)
-)
+private fun assetFamily(ctx: Context, base: String): FontFamily {
+    fun f(file: String, weight: FontWeight) = AndroidFont(
+        typeface = Typeface.createFromAsset(ctx.assets, "fonts/$file"),
+        name = file,
+        weight = weight,
+        style = FontStyle.Normal
+    )
+    return FontFamily(
+        listOf(
+            f("${base}_300.ttf", FontWeight.Light),
+            f("${base}_400.ttf", FontWeight.Normal),
+            f("${base}_600.ttf", FontWeight.SemiBold),
+            f("${base}_700.ttf", FontWeight.Bold)
+        )
+    )
+}
 
 val FONT_CYCLE = listOf("sistem", "roboto", "inter", "opensans")
 
-fun fontFamilyFor(id: String): FontFamily = when (id) {
-    "inter" -> InterFamily
-    "opensans" -> OpenSansFamily
-    "roboto" -> RobotoFamily
-    else -> RobotoFamily // "sistem": font sistem Android adalah Roboto; pakai Roboto tertanam agar bobot Light tersedia persis seperti preview
+fun fontFamilyFor(ctx: Context, id: String): FontFamily {
+    val base = when (id) {
+        "inter" -> "inter"
+        "opensans" -> "open_sans"
+        else -> "roboto" // "sistem" and "roboto": embedded Roboto (system font lacks Light)
+    }
+    return familyCache.getOrPut(base) { assetFamily(ctx.applicationContext, base) }
 }
 
 fun fontDisplayName(id: String): String = when (id) {

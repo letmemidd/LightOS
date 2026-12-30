@@ -537,7 +537,7 @@ fun LightOSScreen() {
     var fontId by remember { mutableStateOf(loadFontId(ctx)) }
     var headerOn by remember { mutableStateOf(loadHeaderOn(ctx)) }
     var statusOn by remember { mutableStateOf(loadStatusOn(ctx)) }
-    val appFont = fontFamilyFor(fontId)
+    val appFont = fontFamilyFor(ctx, fontId)
     val fontScaleFix = 1f / LocalDensity.current.fontScale
     val reduced = remember(ctx) { reducedMotion(ctx) }
     val settingsSp = settingsTextSp(textSizeId)
