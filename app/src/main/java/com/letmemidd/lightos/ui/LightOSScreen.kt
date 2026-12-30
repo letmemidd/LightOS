@@ -2156,7 +2156,7 @@ private fun rememberAnimProgress(animKey: Int, easing: CubicBezierEasing): Anima
     LaunchedEffect(animKey) {
         if (animKey > 0 && !reducedMotion(ctx)) {
             progress.snapTo(0f)
-            progress.animateTo(1f, tween(1000, easing))
+            progress.animateTo(1f, tween(1000, easing = easing))
         }
     }
     return progress
