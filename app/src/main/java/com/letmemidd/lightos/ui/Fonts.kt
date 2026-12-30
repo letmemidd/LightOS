@@ -1,7 +1,8 @@
 package com.letmemidd.lightos.ui
 
 import android.content.Context
-import androidx.compose.ui.text.font.Font
+import android.graphics.Typeface
+import androidx.compose.ui.text.font.AndroidFont
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -10,21 +11,29 @@ import androidx.compose.ui.text.font.FontWeight
 // used by the HTML preview (preview/fonts). Weights mirror the preview:
 // 300 Light, 400 Normal, 600 SemiBold, 700 Bold.
 //
-// Fonts are loaded from assets via Compose's Font(path, assetManager, ...)
-// instead of res/font resource fonts: on the target device (Infinix XOS)
-// resource-font loading fell back to the heavy system font, so every weight
-// rendered with the same chunky system face. Asset loading pins the exact
-// typeface files.
+// Fonts are loaded from assets directly as Android Typefaces (wrapped in
+// Compose AndroidFont.Typeface) so each weight file is pinned exactly:
+// on the target device (Infinix XOS) Compose's asset/resource font loading
+// fell back to the heavy system font for every weight.
 
 private val familyCache = mutableMapOf<String, FontFamily>()
 
+private class FileTypeface(
+    private val typeface: Typeface,
+    weight: FontWeight
+) : AndroidFont.Typeface(weight, FontStyle.Normal) {
+    override fun getDelegate(request: AndroidFont.Request): android.graphics.Typeface = typeface
+}
+
 private fun assetFamily(ctx: Context, base: String): FontFamily {
-    fun f(file: String, weight: FontWeight) = Font(
-        path = "fonts/$file",
-        assetManager = ctx.assets,
-        weight = weight,
-        style = FontStyle.Normal
-    )
+    fun f(file: String, weight: FontWeight): AndroidFont.Typeface {
+        val tf = try {
+            Typeface.createFromAsset(ctx.applicationContext.assets, "fonts/$file")
+        } catch (e: Exception) {
+            null
+        } ?: Typeface.DEFAULT
+        return FileTypeface(tf, weight)
+    }
     return FontFamily(
         listOf(
             f("${base}_300.ttf", FontWeight.Light),

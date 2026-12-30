@@ -1301,10 +1301,10 @@ fun LightOSScreen() {
                 val pageH = frozenPageH
                 val zonePad = pageW * 0.073f
                 val aiTopH = (pageH * 0.145f).coerceAtLeast(92.dp)
-                val echoH = maxOf(pageH * 0.075f, 50.dp)
+                val echoH = maxOf(pageH * 0.1049f, 50.dp)
                 val bottomPad = pageH * 0.052f
                 val controlsH = pageH * 0.036f
-                val echoGap = pageH * 0.0438f
+                val echoGap = pageH * 0.0086f
                 val echoTopY = pageH - (echoH + echoGap + controlsH + bottomPad)
                 val borderTopY = maxOf(aiTopH + 51.dp, pageH * 0.2043f)
                 val screenTopY = aiTopH + 22.dp
@@ -1519,6 +1519,7 @@ fun LightOSScreen() {
                                             textAlign = TextAlign.Center,
                                             modifier = Modifier.fillMaxWidth()
                                         )
+                                        Spacer(Modifier.height(previewH * 0.013f))
                                         Text(
                                             dateText,
                                             color = GrayText,
@@ -1529,7 +1530,7 @@ fun LightOSScreen() {
                                             textAlign = TextAlign.Center,
                                             modifier = Modifier.fillMaxWidth()
                                         )
-                                        Spacer(Modifier.height(previewH * 0.042f))
+                                        Spacer(Modifier.height(previewH * 0.058f))
                                       }
                                     }
                                     Box(
@@ -1660,7 +1661,7 @@ fun LightOSScreen() {
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Tools }
                                     )
-                                    Spacer(Modifier.height(previewH * 0.042f))
+                                    Spacer(Modifier.height(previewH * 0.058f))
                                     Box(
                                         Modifier.fillMaxSize()
                                             .pointerInput(Unit) {
@@ -2457,7 +2458,7 @@ fun LightOSScreen() {
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Box(Modifier.size(width = pageW * 0.0474f, height = 1.dp).background(Color.White.copy(alpha = 0.18f)))
-                                    Spacer(Modifier.height(pageW * 0.0043f))
+                                    Spacer(Modifier.height(pageW * 0.0201f))
                                     Box(
                                         Modifier
                                             .width(pageW * 0.0789f)
@@ -2483,7 +2484,7 @@ fun LightOSScreen() {
                                     ) {
                                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                                             if (battPctOn) {
-                                                Text("$battLevelNow", color = Color.White.copy(alpha = 0.65f), fontSize = (pageW.value * 0.0225f * fontScaleFix).sp, lineHeight = (pageW.value * 0.0225f * fontScaleFix).sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                                                Text("$battLevelNow", color = Color.White.copy(alpha = 0.65f), fontFamily = appFont, fontSize = (pageW.value * 0.0212f * fontScaleFix).sp, lineHeight = (pageW.value * 0.0212f * fontScaleFix).sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                                                 Spacer(Modifier.height(pageW * 0.0397f))
                                             }
                                             BatteryMiniIcon(battLevelNow, battChargingNow, Color.White.copy(alpha = 0.88f), pageW)
@@ -2742,7 +2743,7 @@ fun LightOSScreen() {
                     Modifier
                         .align(Alignment.TopStart)
                         .offset(x = zonePad, y = borderTopY)
-                        .size(width = pageW - zonePad * 2, height = echoTopY - borderTopY)
+                        .size(width = pageW - zonePad * 2, height = echoTopY - borderTopY - pageH * 0.0054f)
                         .border(1.dp, Color.White.copy(alpha = 0.22f))
                 )
                 if (screenOff) {
