@@ -597,7 +597,7 @@
 
           <!-- DRAWER -->
           <section class="view" id="view-drawer" hidden>
-            <div class="tools-head"><div><div class="tools-time">Semua Aplikasi</div></div></div>
+            <div class="tools-head"><div><div class="tools-time">Aplikasi</div></div></div>
             <div class="searchbox">Cari aplikasi…</div>
             <div class="tool-scroll" id="appList"></div>
           </section>
@@ -1337,7 +1337,7 @@
     appList.innerHTML='';
     APPS.forEach(a=>{
       const row=document.createElement('div'); row.className='app-row';
-      row.innerHTML='<span>'+a+'</span><span>Android</span>'; appList.appendChild(row);
+      row.innerHTML='<span>'+a+'</span>'; appList.appendChild(row);
     });
   }
 
@@ -1426,6 +1426,8 @@
     const outside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
     if(outside) runGestureFunction(gestureAssign.ketuk2);
   });
+  function wakeScreen(){ phoneEl.classList.remove('screen-off'); }
+  function turnOffScreen(){ phoneEl.classList.add('screen-off'); }
   $('#screenOffLayer').addEventListener('click', wakeScreen);
   const powerBtnEl = document.querySelector('.gt-btn-power');
   if(powerBtnEl) powerBtnEl.addEventListener('click', ()=>{
