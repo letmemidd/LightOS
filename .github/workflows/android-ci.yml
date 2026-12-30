@@ -44,9 +44,9 @@ jobs:
       - name: TEMP dump AndroidFont classes and merged manifest
         if: always()
         run: |
-          AAR=$(find ~/.gradle/caches/modules-2 -name "*.aar" | grep ui-text | head -1); echo "::error::AAR=$AAR"
+          AAR=$(find ~/.gradle/caches/modules-2 -name "*.aar" | grep ui-text | head -1)
           unzip -p "$AAR" classes.jar > /tmp/ui.jar 2>/dev/null
-          for C in androidx.compose.ui.text.font.AndroidFont androidx.compose.ui.text.font.AndroidFontKt 'androidx.compose.ui.text.font.AndroidFont$TypefaceLoader' androidx.compose.ui.text.font.FontFamily; do echo "::error::CLASS $C"; javap -classpath /tmp/ui.jar "$C" 2>&1 | while read line; do echo "::error::JAVAP $line"; done; done
+          for C in 'androidx.compose.ui.text.font.AndroidFont$TypefaceLoader' androidx.compose.ui.text.font.AndroidFontKt; do OUT=$(javap -classpath /tmp/ui.jar "$C" 2>&1 | tr '\n' '|'); echo "::error::CLS $C :: $OUT"; done
           true
 
       - name: Upload debug APK artifact
