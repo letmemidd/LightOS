@@ -2,6 +2,7 @@ package com.letmemidd.lightos
 
 import android.app.Notification
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,22 +21,54 @@ object NotificationStore {
     @Volatile
     var contentIntent: PendingIntent? = null
 
+    @Volatile
+    var replyIntent: PendingIntent? = null
+
+    @Volatile
+    var replyInput: RemoteInput? = null
+
+    @Volatile
+    var service: LightOSNotificationListenerService? = null
+
     fun clear(k: String?) {
         if (k == null || k == key) {
             key = null
             contentIntent = null
+            replyIntent = null
+            replyInput = null
             latest.value = null
         }
+    }
+
+    fun cancelCurrent() {
+        val k = key
+        if (k != null) {
+            try { service?.cancelNotification(k) } catch (e: Exception) { }
+        }
+        clear(k)
     }
 }
 
 class LightOSNotificationListenerService : NotificationListenerService() {
+    override fun onCreate() {
+        super.onCreate()
+        NotificationStore.service = this
+    }
+
+    override fun onDestroy() {
+        if (NotificationStore.service == this) NotificationStore.service = null
+        super.onDestroy()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val posted = sbn ?: return
         val extras = posted.notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         if (title.isEmpty() && text.isEmpty()) return
+        val replyAction = posted.notification.actions?.firstOrNull { !it.remoteInputs.isNullOrEmpty() }
+        NotificationStore.replyIntent = replyAction?.actionIntent
+        NotificationStore.replyInput = replyAction?.remoteInputs?.firstOrNull()
         NotificationStore.key = posted.key
         NotificationStore.contentIntent = posted.notification.contentIntent
         NotificationStore.latest.value =
