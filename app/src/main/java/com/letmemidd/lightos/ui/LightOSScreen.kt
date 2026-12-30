@@ -2010,6 +2010,8 @@ fun LightOSScreen() {
                         ) {
                             SideButton(width = 9.dp, height = 34.dp, onClick = {})
                         }
+                    }
+
                     // ---- bottom AI controls: question echo + icon-only row (wide text field) ----
                     Column(Modifier.fillMaxWidth().padding(horizontal = zonePad)) {
                         Box(
