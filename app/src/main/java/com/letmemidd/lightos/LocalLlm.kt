@@ -1,5 +1,6 @@
 package com.letmemidd.lightos
 
+import android.app.ActivityManager
 import android.content.Context
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Contents
@@ -77,6 +78,20 @@ object LocalLlm {
     private const val KEY_SIZE_PREFIX = "size_"
     const val DEFAULT_MODEL_ID = "gemma4_e2b"
 
+    // Exact on-disk byte sizes of the catalog files (verified against the
+    // Hugging Face repos). Used to reject truncated/wrong downloads before
+    // the native engine ever opens them (a corrupt mmap crashes the process).
+    private val EXPECTED_BYTES: Map<String, Long> = mapOf(
+        "qwen3_dyn" to 343_490_560L,
+        "qwen3_06" to 613_722_264L,
+        "gemma4_e2b" to 2_481_831_936L,
+        "gemma4_e2b_unc" to 2_550_041_824L,
+        "gemma4_e2b_abl" to 2_556_215_296L,
+        "gemma4_e4b" to 3_486_040_006L
+    )
+
+    fun expectedBytes(model: LlmModel): Long = EXPECTED_BYTES[model.id] ?: 0L
+
     private var engine: Engine? = null
     private var loadedModelId: String = ""
     private var conversation: Conversation? = null
@@ -103,9 +118,12 @@ object LocalLlm {
     fun isModelReady(ctx: Context, model: LlmModel): Boolean {
         val f = modelFile(ctx, model)
         if (!f.exists()) return false
-        val expected = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val len = f.length()
+        val exp = expectedBytes(model)
+        if (exp > 0 && len != exp) return false
+        val stored = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getLong(KEY_SIZE_PREFIX + model.id, -1L)
-        return expected > 0 && f.length() == expected
+        return stored > 0 && len == stored
     }
 
     fun isLoaded(): Boolean = engine != null
@@ -138,6 +156,11 @@ object LocalLlm {
                     }
                 }
                 conn.disconnect()
+                val exp = expectedBytes(model)
+                if (exp > 0 && part.length() != exp) {
+                    part.delete()
+                    return@withContext false
+                }
                 if (total > 0 && part.length() != total) {
                     part.delete()
                     return@withContext false
@@ -152,7 +175,7 @@ object LocalLlm {
                     part.delete()
                     false
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 false
             }
         }
@@ -179,20 +202,26 @@ object LocalLlm {
             if (conversation == null || conversationKey != key) {
                 try {
                     conversation?.close()
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                 }
                 conversation = null
                 conversationKey = ""
-                conversation = eng.createConversation(
-                    ConversationConfig(
-                        systemInstruction = Contents.of(systemInstruction),
-                        samplerConfig = SamplerConfig(
-                            topK = topK,
-                            topP = topP,
-                            temperature = temperature
+                try {
+                    conversation = eng.createConversation(
+                        ConversationConfig(
+                            systemInstruction = Contents.of(systemInstruction),
+                            samplerConfig = SamplerConfig(
+                                topK = topK,
+                                topP = topP,
+                                temperature = temperature
+                            )
                         )
                     )
-                )
+                } catch (t: Throwable) {
+                    conversation = null
+                    conversationKey = ""
+                    throw IllegalStateException("Percakapan model gagal dibuat: " + (t.message ?: t.javaClass.simpleName), t)
+                }
                 conversationKey = key
             }
             val conv = conversation ?: throw IllegalStateException("Conversation tidak tersedia")
@@ -203,23 +232,51 @@ object LocalLlm {
     private fun ensureEngine(ctx: Context, model: LlmModel): Engine {
         if (engine != null && loadedModelId == model.id) return engine!!
         closeEngine()
+        val file = modelFile(ctx, model)
+        val exp = expectedBytes(model)
+        if (!file.exists() || file.length() == 0L || (exp > 0 && file.length() != exp)) {
+            throw IllegalStateException("File model tidak lengkap atau rusak. Hapus lalu unduh ulang di Pengaturan > Asisten.")
+        }
+        checkRam(ctx, model)
         val config = EngineConfig(
-            modelPath = modelFile(ctx, model).absolutePath,
+            modelPath = file.absolutePath,
             backend = Backend.CPU(),
             cacheDir = ctx.cacheDir.absolutePath
         )
-        val eng = Engine(config)
-        eng.initialize()
-        engine = eng
+        var eng: Engine? = null
+        try {
+            eng = Engine(config)
+            eng.initialize()
+        } catch (t: Throwable) {
+            try { eng?.close() } catch (_: Throwable) { }
+            throw IllegalStateException("Model gagal dimuat (" + (t.message ?: t.javaClass.simpleName) + "). Coba model yang lebih kecil, atau hapus lalu unduh ulang.", t)
+        }
+        val ready = eng ?: throw IllegalStateException("Model gagal dimuat.")
+        engine = ready
         loadedModelId = model.id
-        return eng
+        return ready
+    }
+
+    private fun checkRam(ctx: Context, model: LlmModel) {
+        val required = when (model.id) {
+            "gemma4_e4b" -> 6_500_000_000L
+            "gemma4_e2b", "gemma4_e2b_unc", "gemma4_e2b_abl" -> 4_500_000_000L
+            "qwen3_06" -> 2_500_000_000L
+            else -> 1_800_000_000L
+        }
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
+        val mi = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
+        if (mi.totalMem > 0 && mi.totalMem < required) {
+            throw IllegalStateException("RAM perangkat tidak cukup untuk " + model.name + ". Pakai model yang lebih kecil (disarankan Qwen3 0,6B Dinamis).")
+        }
     }
 
     /** Clears the model-side conversation context (engine stays loaded). */
     fun resetConversation() {
         try {
             conversation?.close()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
         }
         conversation = null
         conversationKey = ""
@@ -228,13 +285,13 @@ object LocalLlm {
     fun closeEngine() {
         try {
             conversation?.close()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
         }
         conversation = null
         conversationKey = ""
         try {
             engine?.close()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
         }
         engine = null
         loadedModelId = ""
@@ -244,11 +301,11 @@ object LocalLlm {
     fun deleteModelFile(ctx: Context, model: LlmModel) {
         try {
             modelFile(ctx, model).delete()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
         }
         try {
             File(modelsDir(ctx), model.fileName + ".part").delete()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
         }
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().remove(KEY_SIZE_PREFIX + model.id).apply()

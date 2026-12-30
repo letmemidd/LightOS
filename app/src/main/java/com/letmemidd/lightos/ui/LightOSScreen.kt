@@ -1078,7 +1078,7 @@ fun LightOSScreen() {
         if (q.isNotEmpty() && !aiBusy) {
             aiInput = ""
             val teachMatch = Regex("pelajari\\s*:\\s*(.+)", RegexOption.IGNORE_CASE).find(q)
-            val useReal = teachMatch == null && asSource != "api" && asModelReady && LocalLlm.modelFile(ctx, LocalLlm.modelById(asModelId)).exists()
+            val useReal = teachMatch == null && asSource != "api" && LocalLlm.isModelReady(ctx, LocalLlm.modelById(asModelId))
             if (useReal) {
                 startRealAnswer(q)
             } else {
@@ -2780,6 +2780,11 @@ fun LightOSScreen() {
                                                 LocalLlm.selectModel(ctx, next.id)
                                                 asModelReady = LocalLlm.isModelReady(ctx, next)
                                                 asModelManage = false
+                                                aiJob?.cancel()
+                                                aiJob = null
+                                                aiBusy = false
+                                                aiStreamingText = ""
+                                                aiCurrentQ = ""
                                                 scope.launch(Dispatchers.IO) { LocalLlm.closeEngine() }
                                             }
                                         }
