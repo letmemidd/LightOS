@@ -1,8 +1,7 @@
 package com.letmemidd.lightos.ui
 
 import android.content.Context
-import android.graphics.Typeface
-import androidx.compose.ui.text.font.AndroidFont
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -11,17 +10,18 @@ import androidx.compose.ui.text.font.FontWeight
 // used by the HTML preview (preview/fonts). Weights mirror the preview:
 // 300 Light, 400 Normal, 600 SemiBold, 700 Bold.
 //
-// Fonts are loaded from assets via Typeface.createFromAsset instead of
-// res/font resource fonts: on the target device (Infinix XOS) resource-font
-// loading fell back to the heavy system font, so every weight rendered with
-// the same chunky system face. Asset loading pins the exact typefaces.
+// Fonts are loaded from assets via Compose's Font(path, assetManager, ...)
+// instead of res/font resource fonts: on the target device (Infinix XOS)
+// resource-font loading fell back to the heavy system font, so every weight
+// rendered with the same chunky system face. Asset loading pins the exact
+// typeface files.
 
 private val familyCache = mutableMapOf<String, FontFamily>()
 
 private fun assetFamily(ctx: Context, base: String): FontFamily {
-    fun f(file: String, weight: FontWeight) = AndroidFont(
-        typeface = Typeface.createFromAsset(ctx.assets, "fonts/$file"),
-        name = file,
+    fun f(file: String, weight: FontWeight) = Font(
+        path = "fonts/$file",
+        assetManager = ctx.assets,
         weight = weight,
         style = FontStyle.Normal
     )
