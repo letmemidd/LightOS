@@ -1995,15 +1995,13 @@ fun LightOSScreen() {
                                     Spacer(Modifier.height(previewH * 0.042f))
                                     LazyColumn(Modifier.fillMaxSize()) {
                                         items(GESTURE_AREAS) { (area, label) ->
-                                            item {
-                                                val current = gestureAssign[area] ?: "none"
-                                                SettingsToggleRow(label, gestureLabel(current), current != "none", settingsSp, settingsPad, appFont, pillMinWidth = 112.dp) {
-                                                    val options = GESTURE_OPTIONS.map { it.first }
-                                                    val idx = options.indexOf(current)
-                                                    val next = options[(idx + 1) % options.size]
-                                                    gestureAssign = gestureAssign + (area to next)
-                                                    saveGesture(ctx, area, next)
-                                                }
+                                            val current = gestureAssign[area] ?: "none"
+                                            SettingsToggleRow(label, gestureLabel(current), current != "none", settingsSp, settingsPad, appFont, pillMinWidth = 112.dp) {
+                                                val options = GESTURE_OPTIONS.map { it.first }
+                                                val idx = options.indexOf(current)
+                                                val next = options[(idx + 1) % options.size]
+                                                gestureAssign = gestureAssign + (area to next)
+                                                saveGesture(ctx, area, next)
                                             }
                                         }
                                     }
