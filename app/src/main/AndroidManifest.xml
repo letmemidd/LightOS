@@ -4,6 +4,14 @@
     <!-- Only used by the manual "Check for updates" feature (GitHub Releases API). -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Optional permissions managed from Pengaturan > Perizinan.
+         LightOS works fully without any of them. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
     <!--
       Android 11+ package visibility: allows LightOS to query installed
       launcher apps without requesting broad QUERY_ALL_PACKAGES permission.
@@ -41,6 +49,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Reads incoming notifications for the homescreen echo area.
+             Granted optionally from Pengaturan > Perizinan. -->
+        <service
+            android:name=".LightOSNotificationListenerService"
+            android:exported="true"
+            android:label="LightOS Notification Listener"
+            android:permission="android.service.notification.BindNotificationListenerService">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
     </application>
 
