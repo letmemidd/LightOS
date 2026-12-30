@@ -1866,7 +1866,8 @@ fun LightOSScreen() {
                                         }
                                     )
                                     Spacer(Modifier.height(6.dp))
-                                    LazyColumn(state = drawerListState, modifier = Modifier.fillMaxSize()) {
+                                    Box(Modifier.fillMaxSize()) {
+                                        LazyColumn(state = drawerListState, modifier = Modifier.fillMaxSize()) {
                                         itemsIndexed(filteredApps, key = { _, app -> app.packageName }) { _, app ->
                                             val displayLabel = labelOverrides[app.packageName] ?: app.label
                                             Row(
@@ -1885,6 +1886,18 @@ fun LightOSScreen() {
                                                     .padding(vertical = 11.dp, horizontal = 8.dp)
                                             ) {
                                                 Text(displayLabel, color = Color.White, fontSize = 16.sp, fontFamily = appFont, maxLines = 1)
+                                            }
+                                        }
+                                        }
+                                        // dots centred in the list area: between search box bottom and border bottom
+                                        val (drawerPages, drawerActive) = pageInfoFor(drawerListState, filteredApps.size)
+                                        if (drawerPages > 1) {
+                                            Box(
+                                                Modifier
+                                                    .align(Alignment.CenterEnd)
+                                                    .offset(x = -(pageW * 0.0217f))
+                                            ) {
+                                                ScrollDots(drawerPages, drawerActive, pageW)
                                             }
                                         }
                                     }
@@ -2286,7 +2299,7 @@ fun LightOSScreen() {
                             }
 
                             LpView.AiFull -> {
-                                Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
+                                Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f, start = pageW * 0.0474f, end = pageW * 0.0474f)) {
                                     Text(
                                         "Asisten",
                                         color = Color.White,
@@ -2306,8 +2319,6 @@ fun LightOSScreen() {
                                             AiLineRow(text = ex.a, isUser = false, fontFamily = appFont, fontSizeSp = chatSp, lineHeightSp = chatLineSp, bottomPad = 6.dp)
                                         }
                                     }
-                                    Spacer(Modifier.height(10.dp))
-                                    BackPill { view = aiReturnView }
                                     Spacer(Modifier.height(10.dp))
                                 }
                             }
@@ -2349,12 +2360,12 @@ fun LightOSScreen() {
                             }
                         }
 
-                        // overlays on homescreen + folder + drawer (preview parity)
-                        if (view == LpView.Tools || view == LpView.Folder || view == LpView.Drawer) {
-                            val (pageCount, activePage) = when (view) {
-                                LpView.Tools -> pageInfoFor(homeListState, folders.size + 1)
-                                LpView.Folder -> pageInfoFor(folderListState, currentFolderTools.size)
-                                else -> pageInfoFor(drawerListState, filteredApps.size)
+                        // overlays on homescreen + folder (preview parity)
+                        if (view == LpView.Tools || view == LpView.Folder) {
+                            val (pageCount, activePage) = if (view == LpView.Tools) {
+                                pageInfoFor(homeListState, folders.size + 1)
+                            } else {
+                                pageInfoFor(folderListState, currentFolderTools.size)
                             }
                             if (pageCount > 1) {
                                 // scroll dots: centre at 56% of the screen area
