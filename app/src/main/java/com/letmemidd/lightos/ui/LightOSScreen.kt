@@ -2286,20 +2286,24 @@ fun LightOSScreen() {
                             }
 
                             LpView.AiFull -> {
-                                Column(Modifier.fillMaxSize()) {
+                                Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
                                     Text(
                                         "Asisten",
                                         color = Color.White,
-                                        fontSize = 32.sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
+                                        fontFamily = appFont,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth()
                                     )
-                                    Spacer(Modifier.height(12.dp))
+                                    Spacer(Modifier.height(previewH * 0.042f))
+                                    val chatSp = previewH.value * 0.0248f * fontScaleFix
+                                    val chatLineSp = previewH.value * 0.0337f * fontScaleFix
                                     LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                                         itemsIndexed(exchanges, key = { idx, _ -> idx }) { _, ex ->
-                                            AiLineRow(who = "Kamu", text = ex.q, isUser = true)
-                                            AiLineRow(who = "Asisten", text = ex.a, isUser = false)
+                                            AiLineRow(text = ex.q, isUser = true, fontFamily = appFont, fontSizeSp = chatSp, lineHeightSp = chatLineSp, bottomPad = 3.dp)
+                                            AiLineRow(text = ex.a, isUser = false, fontFamily = appFont, fontSizeSp = chatSp, lineHeightSp = chatLineSp, bottomPad = 6.dp)
                                         }
                                     }
                                     Spacer(Modifier.height(10.dp))
@@ -2672,24 +2676,18 @@ fun LightOSScreen() {
 }
 
 @Composable
-private fun AiLineRow(who: String, text: String, isUser: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-        Text(
-            who.uppercase(Locale.forLanguageTag("id-ID")),
-            color = GrayDim,
-            fontSize = 10.sp,
-            letterSpacing = 1.2.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(end = 7.dp)
-        )
-        Text(
-            text,
-            color = if (isUser) Color(0xFFFAFAFA) else Color(0xFFE4E4E7),
-            fontSize = 12.5.sp,
-            lineHeight = 17.sp,
-            modifier = Modifier.weight(1f)
-        )
-    }
+private fun AiLineRow(text: String, isUser: Boolean, fontFamily: FontFamily, fontSizeSp: Float, lineHeightSp: Float, bottomPad: Dp) {
+    // No speaker labels: user messages right-aligned, assistant left-aligned.
+    // Spacing: 3dp inside a Q/A pair, 6dp between turns (chosen layout C).
+    Text(
+        text,
+        color = if (isUser) Color(0xFFFAFAFA) else Color(0xFFE4E4E7),
+        fontSize = fontSizeSp.sp,
+        lineHeight = lineHeightSp.sp,
+        fontFamily = fontFamily,
+        textAlign = if (isUser) TextAlign.End else TextAlign.Start,
+        modifier = Modifier.fillMaxWidth().padding(bottom = bottomPad)
+    )
 }
 
 @Composable
