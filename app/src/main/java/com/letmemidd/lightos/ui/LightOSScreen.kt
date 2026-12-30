@@ -1244,6 +1244,7 @@ fun LightOSScreen() {
                                             dateText,
                                             color = GrayText,
                                             fontSize = (previewH.value * 0.034f * fontScaleFix).sp,
+                                            fontWeight = FontWeight.Light,
                                             fontFamily = appFont,
                                             lineHeight = (previewH.value * 0.0425f * fontScaleFix).sp,
                                             textAlign = TextAlign.Center,
