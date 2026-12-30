@@ -38,7 +38,9 @@ jobs:
       - name: Build debug APK and run unit tests
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace 2>&1 | tee /tmp/build.log; STATUS=${PIPESTATUS[0]}
+          grep -E "^e: |error:|Could not|incompatible|FAILED|What went wrong" /tmp/build.log | head -40 | while IFS= read -r line; do echo "::error::$line"; done || true
+          exit $STATUS
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
