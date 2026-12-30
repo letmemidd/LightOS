@@ -76,6 +76,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -197,7 +198,7 @@ private val TOOLS: Map<String, ToolDef> = listOf(
 
 // --- folders (homescreen groups, persisted as JSON in prefs) ---
 
-private data class FolderDef(val id: String, val label: String, val tools: List<String>)
+private data class FolderDef(val id: String, val label: String, val tools: List<String>, val pkgTools: Map<String, String> = emptyMap())
 
 private fun defaultFolders(): List<FolderDef> = listOf(
     FolderDef("komunikasi", "Komunikasi", listOf("telepon", "pesan")),
@@ -222,9 +223,17 @@ private fun loadFolders(ctx: Context): List<FolderDef> {
             val tools = mutableListOf<String>()
             for (j in 0 until toolsArr.length()) {
                 val tid = toolsArr.optString(j, "")
-                if (TOOLS.containsKey(tid) && tid !in tools) tools.add(tid)
+                if ((TOOLS.containsKey(tid) || tid.startsWith("pkg:")) && tid !in tools) tools.add(tid)
             }
-            out.add(FolderDef(id, label, tools))
+            val pkgObj = obj.optJSONObject("pkgTools")
+            val pkgTools = mutableMapOf<String, String>()
+            if (pkgObj != null) {
+                pkgObj.keys().forEach { k ->
+                    val lbl = pkgObj.optString(k)
+                    if (lbl.isNotBlank()) pkgTools[k] = lbl
+                }
+            }
+            out.add(FolderDef(id, label, tools, pkgTools))
         }
         if (out.isEmpty()) defaultFolders() else out
     } catch (e: Exception) {
@@ -241,14 +250,49 @@ private fun saveFolders(ctx: Context, folders: List<FolderDef>) {
         val tools = JSONArray()
         for (t in f.tools) tools.put(t)
         obj.put("tools", tools)
+        if (f.pkgTools.isNotEmpty()) {
+            val pkgObj = JSONObject()
+            f.pkgTools.forEach { (k, v) -> pkgObj.put(k, v) }
+            obj.put("pkgTools", pkgObj)
+        }
         arr.put(obj)
     }
     ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
         .edit().putString("folders_v1", arr.toString()).apply()
 }
 
+private fun loadLabelOverrides(ctx: Context): Map<String, String> {
+    val raw = lightosPrefs(ctx).getString("app_label_overrides_v1", null) ?: return emptyMap()
+    return try {
+        val obj = JSONObject(raw)
+        val out = mutableMapOf<String, String>()
+        obj.keys().forEach { k ->
+            obj.optString(k).takeIf { it.isNotBlank() }?.let { out[k] = it }
+        }
+        out
+    } catch (e: Exception) { emptyMap() }
+}
+
+private fun saveLabelOverrides(ctx: Context, map: Map<String, String>) {
+    val obj = JSONObject()
+    map.forEach { (k, v) -> obj.put(k, v) }
+    lightosPrefs(ctx).edit().putString("app_label_overrides_v1", obj.toString()).apply()
+}
+
+private fun loadHiddenApps(ctx: Context): Set<String> =
+    lightosPrefs(ctx).getStringSet("hidden_apps_v1", emptySet())?.toSet() ?: emptySet()
+
+private fun saveHiddenApps(ctx: Context, set: Set<String>) {
+    lightosPrefs(ctx).edit().putStringSet("hidden_apps_v1", set).apply()
+}
+
 private fun folderVisibleTools(folder: FolderDef, visibleIds: Set<String>): List<ToolDef> =
-    folder.tools.mapNotNull { TOOLS[it] }.filter { it.id in visibleIds }
+    folder.tools.mapNotNull { tid ->
+        TOOLS[tid] ?: if (tid.startsWith("pkg:")) {
+            val pkg = tid.removePrefix("pkg:")
+            folder.pkgTools[pkg]?.let { ToolDef(tid, it, pkg) }
+        } else null
+    }.filter { it.id in visibleIds || it.id.startsWith("pkg:") }
 
 // --- local persistence (tools visibility + voice toggle) ---
 
@@ -465,7 +509,9 @@ private fun launchPackage(ctx: Context, vararg pkgs: String): Boolean {
     return false
 }
 
-private fun launchToolIntent(ctx: Context, id: String): Boolean = when (id) {
+private fun launchToolIntent(ctx: Context, id: String): Boolean {
+    if (id.startsWith("pkg:")) return launchPackage(ctx, id.removePrefix("pkg:"))
+    return when (id) {
     "telepon" -> tryStart(ctx, Intent(Intent.ACTION_DIAL, Uri.parse("tel:")))
     "pesan" -> tryStart(ctx, Intent(Intent.ACTION_SENDTO, Uri.parse("sms:"))) ||
         tryStart(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("sms:")))
@@ -501,6 +547,7 @@ private fun launchToolIntent(ctx: Context, id: String): Boolean = when (id) {
         tryStart(ctx, Intent(Settings.ACTION_SETTINGS))
     "game" -> launchPackage(ctx, "com.infinix.gamespace", "com.infinix.gamezone", "com.transsion.gamezone")
     else -> false
+    }
 }
 
 // --- AI stub (preview simulation; real local model later) ---
@@ -578,6 +625,7 @@ fun LightOSScreen() {
 
     val homeListState = rememberLazyListState()
     val folderListState = rememberLazyListState()
+    val drawerListState = rememberLazyListState()
     val newFolderListState = rememberLazyListState()
     val editFolderListState = rememberLazyListState()
 
@@ -676,10 +724,23 @@ fun LightOSScreen() {
     LaunchedEffect(Unit) {
         drawerApps = withContext(Dispatchers.IO) { loadLauncherApps(ctx) }
     }
+    LaunchedEffect(view) {
+        if (view == LpView.Drawer) drawerApps = withContext(Dispatchers.IO) { loadLauncherApps(ctx) }
+    }
     var drawerQuery by remember { mutableStateOf("") }
-    val filteredApps = remember(drawerApps, drawerQuery) {
-        if (drawerQuery.isBlank()) drawerApps
-        else drawerApps.filter { it.label.contains(drawerQuery, ignoreCase = true) }
+    var labelOverrides by remember { mutableStateOf(loadLabelOverrides(ctx)) }
+    var hiddenApps by remember { mutableStateOf(loadHiddenApps(ctx)) }
+    var showHiddenApps by remember { mutableStateOf(false) }
+    var menuApp by remember { mutableStateOf<LauncherApp?>(null) }
+    var menuMode by remember { mutableStateOf(0) }
+    var renameText by remember { mutableStateOf("") }
+    val filteredApps = remember(drawerApps, drawerQuery, labelOverrides, hiddenApps, showHiddenApps) {
+        drawerApps.filter { app ->
+            (showHiddenApps || app.packageName !in hiddenApps) &&
+                (drawerQuery.isBlank() ||
+                    (labelOverrides[app.packageName] ?: app.label).contains(drawerQuery, ignoreCase = true) ||
+                    app.label.contains(drawerQuery, ignoreCase = true))
+        }
     }
 
     // --- AI stub state ---
@@ -883,7 +944,8 @@ fun LightOSScreen() {
     }
 
     fun saveEditFolder() {
-        val tools = orderedTools.filter { it.id in editToolSet }.map { it.id }
+        val tools = orderedTools.filter { it.id in editToolSet }.map { it.id } +
+            folders.firstOrNull { it.id == currentFolderId }?.tools?.filter { it.startsWith("pkg:") }.orEmpty()
         persistFolders(folders.map { if (it.id == currentFolderId) it.copy(tools = tools) else it })
         view = LpView.Folder
     }
@@ -1171,9 +1233,11 @@ fun LightOSScreen() {
                 val pageH = frozenPageH
                 val zonePad = pageW * 0.073f
                 val aiTopH = (pageH * 0.145f).coerceAtLeast(92.dp)
-                val echoH = maxOf(pageH * 0.0993f, 50.dp)
+                val echoH = maxOf(pageH * 0.075f, 50.dp)
                 val bottomPad = pageH * 0.052f
-                val echoTopY = pageH - (echoH + pageH * 0.0207f + pageH * 0.0316f + bottomPad)
+                val controlsH = pageH * 0.036f
+                val echoGap = pageH * 0.0406f
+                val echoTopY = pageH - (echoH + echoGap + controlsH + bottomPad)
                 val borderTopY = maxOf(aiTopH + 51.dp, pageH * 0.2043f)
                 val screenTopY = aiTopH + 22.dp
                 val showNotifTop = notifOn && notifText != null && !dndActive && !aiBusy
@@ -1246,7 +1310,7 @@ fun LightOSScreen() {
                                             keyboardActions = KeyboardActions(onSend = { sendReply() }),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(pageH * 0.0316f)
+                                                .height(controlsH)
                                                 .clip(RoundedCornerShape(50))
                                                 .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
                                                 .background(Color.White.copy(alpha = 0.06f))
@@ -1772,7 +1836,15 @@ fun LightOSScreen() {
                                         fontFamily = appFont,
                                         lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth().clickable { view = LpView.Tools }
+                                        modifier = Modifier.fillMaxWidth().pointerInput(Unit) {
+                                            detectTapGestures(
+                                                onTap = { view = LpView.Tools },
+                                                onLongPress = {
+                                                    showHiddenApps = !showHiddenApps
+                                                    setStrip(if (showHiddenApps) "Aplikasi tersembunyi ditampilkan" else "Aplikasi tersembunyi disembunyikan")
+                                                }
+                                            )
+                                        }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
                                     Spacer(Modifier.height(10.dp))
@@ -1794,17 +1866,124 @@ fun LightOSScreen() {
                                         }
                                     )
                                     Spacer(Modifier.height(6.dp))
-                                    LazyColumn(Modifier.fillMaxSize()) {
+                                    LazyColumn(state = drawerListState, modifier = Modifier.fillMaxSize()) {
                                         itemsIndexed(filteredApps, key = { _, app -> app.packageName }) { _, app ->
+                                            val displayLabel = labelOverrides[app.packageName] ?: app.label
                                             Row(
                                                 Modifier
                                                     .fillMaxWidth()
-                                                    .clickable { launchLauncherApp(ctx, app) }
+                                                    .pointerInput(app.packageName) {
+                                                        detectTapGestures(
+                                                            onTap = { launchLauncherApp(ctx, app) },
+                                                            onLongPress = {
+                                                                menuApp = app
+                                                                menuMode = 0
+                                                                renameText = displayLabel
+                                                            }
+                                                        )
+                                                    }
                                                     .padding(vertical = 11.dp, horizontal = 8.dp)
                                             ) {
-                                                Text(app.label, color = Color.White, fontSize = 16.sp, fontFamily = appFont, maxLines = 1)
+                                                Text(displayLabel, color = Color.White, fontSize = 16.sp, fontFamily = appFont, maxLines = 1)
                                             }
-                                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                                        }
+                                    }
+                                }
+                                if (menuApp != null) {
+                                    val app = menuApp!!
+                                    val displayLabel = labelOverrides[app.packageName] ?: app.label
+                                    val isHidden = app.packageName in hiddenApps
+                                    Dialog(onDismissRequest = { menuApp = null }) {
+                                        Column(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(Color(0xFF101012))
+                                                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
+                                                .padding(18.dp)
+                                        ) {
+                                            Text(displayLabel, color = Color.White, fontSize = (settingsSp + 3).sp, fontFamily = appFont, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Spacer(Modifier.height(10.dp))
+                                            if (menuMode == 1) {
+                                                Text("Masukkan ke folder", color = GrayText, fontSize = settingsSp.sp, fontFamily = appFont)
+                                                Spacer(Modifier.height(6.dp))
+                                                folders.forEach { folder ->
+                                                    Box(
+                                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
+                                                            val pkgId = "pkg:" + app.packageName
+                                                            if (pkgId in folder.tools) {
+                                                                setStrip("Sudah ada di " + folder.label)
+                                                            } else {
+                                                                persistFolders(folders.map {
+                                                                    if (it.id == folder.id) it.copy(
+                                                                        tools = it.tools + pkgId,
+                                                                        pkgTools = it.pkgTools + (app.packageName to displayLabel)
+                                                                    ) else it
+                                                                })
+                                                                setStrip(displayLabel + " ditambahkan ke " + folder.label)
+                                                            }
+                                                            menuApp = null
+                                                        }.padding(vertical = 11.dp, horizontal = 4.dp)
+                                                    ) {
+                                                        Text(folder.label, color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, maxLines = 1)
+                                                    }
+                                                }
+                                                Box(
+                                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { menuMode = 0 }.padding(vertical = 11.dp, horizontal = 4.dp)
+                                                ) {
+                                                    Text("Kembali", color = GrayDim, fontSize = settingsSp.sp, fontFamily = appFont)
+                                                }
+                                            } else if (menuMode == 2) {
+                                                BasicTextField(
+                                                    value = renameText,
+                                                    onValueChange = { renameText = it },
+                                                    singleLine = true,
+                                                    textStyle = TextStyle(color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(50))
+                                                        .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                                        .background(Color.White.copy(alpha = 0.06f))
+                                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                                )
+                                                Spacer(Modifier.height(12.dp))
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                                    Text("Batal", color = GrayDim, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { menuMode = 0 }.padding(horizontal = 12.dp, vertical = 8.dp))
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Text("Simpan", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable {
+                                                        val nm = renameText.trim()
+                                                        labelOverrides = if (nm.isEmpty() || nm == app.label) labelOverrides - app.packageName else labelOverrides + (app.packageName to nm)
+                                                        saveLabelOverrides(ctx, labelOverrides)
+                                                        setStrip("Nama diperbarui")
+                                                        menuApp = null
+                                                    }.padding(horizontal = 12.dp, vertical = 8.dp))
+                                                }
+                                            } else {
+                                                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { menuMode = 2 }.padding(vertical = 11.dp, horizontal = 4.dp)) {
+                                                    Text("Ganti Nama", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont)
+                                                }
+                                                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { menuMode = 1 }.padding(vertical = 11.dp, horizontal = 4.dp)) {
+                                                    Text("Masukkan ke Folder\u2026", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont)
+                                                }
+                                                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
+                                                    hiddenApps = if (isHidden) hiddenApps - app.packageName else hiddenApps + app.packageName
+                                                    saveHiddenApps(ctx, hiddenApps)
+                                                    setStrip(if (isHidden) "Ditampilkan lagi di daftar" else "Disembunyikan dari daftar")
+                                                    menuApp = null
+                                                }.padding(vertical = 11.dp, horizontal = 4.dp)) {
+                                                    Text(if (isHidden) "Tampilkan lagi" else "Sembunyikan", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont)
+                                                }
+                                                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
+                                                    menuApp = null
+                                                    tryStart(ctx, Intent(Intent.ACTION_DELETE, Uri.parse("package:" + app.packageName)))
+                                                    setStrip("Copot pemasangan: " + displayLabel)
+                                                }.padding(vertical = 11.dp, horizontal = 4.dp)) {
+                                                    Text("Copot Pemasangan", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont)
+                                                }
+                                                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { menuApp = null }.padding(vertical = 11.dp, horizontal = 4.dp)) {
+                                                    Text("Batal", color = GrayDim, fontSize = settingsSp.sp, fontFamily = appFont)
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -2107,20 +2286,24 @@ fun LightOSScreen() {
                             }
 
                             LpView.AiFull -> {
-                                Column(Modifier.fillMaxSize()) {
+                                Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
                                     Text(
                                         "Asisten",
                                         color = Color.White,
-                                        fontSize = 32.sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
+                                        fontFamily = appFont,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth()
                                     )
-                                    Spacer(Modifier.height(12.dp))
+                                    Spacer(Modifier.height(previewH * 0.042f))
+                                    val chatSp = previewH.value * 0.0248f * fontScaleFix
+                                    val chatLineSp = previewH.value * 0.0337f * fontScaleFix
                                     LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                                         itemsIndexed(exchanges, key = { idx, _ -> idx }) { _, ex ->
-                                            AiLineRow(who = "Kamu", text = ex.q, isUser = true)
-                                            AiLineRow(who = "Asisten", text = ex.a, isUser = false)
+                                            AiLineRow(text = ex.q, isUser = true, fontFamily = appFont, fontSizeSp = chatSp, lineHeightSp = chatLineSp, bottomPad = 3.dp)
+                                            AiLineRow(text = ex.a, isUser = false, fontFamily = appFont, fontSizeSp = chatSp, lineHeightSp = chatLineSp, bottomPad = 6.dp)
                                         }
                                     }
                                     Spacer(Modifier.height(10.dp))
@@ -2131,11 +2314,33 @@ fun LightOSScreen() {
 
                             LpView.Detail -> {
                                 val tool = detailTool
-                                Column(Modifier.fillMaxSize().padding(top = 18.dp)) {
+                                Column(
+                                    Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f, start = pageW * 0.0474f, end = pageW * 0.0474f),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
                                     if (tool != null) {
-                                        Text(tool.label, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Normal)
-                                        Spacer(Modifier.height(10.dp))
-                                        Text(tool.desc, color = GrayText, fontSize = 14.sp, lineHeight = 22.sp)
+                                        Text(
+                                            tool.label,
+                                            color = Color.White,
+                                            fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
+                                            fontWeight = FontWeight.Light,
+                                            fontFamily = appFont,
+                                            lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 2,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(Modifier.height(previewH * 0.021f))
+                                        Text(
+                                            tool.desc,
+                                            color = GrayText,
+                                            fontSize = (previewH.value * 0.034f * fontScaleFix).sp,
+                                            fontWeight = FontWeight.Light,
+                                            fontFamily = appFont,
+                                            lineHeight = (previewH.value * 0.0425f * fontScaleFix).sp,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
                                     }
                                     Spacer(Modifier.weight(1f))
                                     BackPill { view = detailReturnView }
@@ -2144,12 +2349,12 @@ fun LightOSScreen() {
                             }
                         }
 
-                        // overlays on homescreen + folder (preview parity)
-                        if (view == LpView.Tools || view == LpView.Folder) {
-                            val (pageCount, activePage) = if (view == LpView.Tools) {
-                                pageInfoFor(homeListState, folders.size + 1)
-                            } else {
-                                pageInfoFor(folderListState, currentFolderTools.size)
+                        // overlays on homescreen + folder + drawer (preview parity)
+                        if (view == LpView.Tools || view == LpView.Folder || view == LpView.Drawer) {
+                            val (pageCount, activePage) = when (view) {
+                                LpView.Tools -> pageInfoFor(homeListState, folders.size + 1)
+                                LpView.Folder -> pageInfoFor(folderListState, currentFolderTools.size)
+                                else -> pageInfoFor(drawerListState, filteredApps.size)
                             }
                             if (pageCount > 1) {
                                 // scroll dots: centre at 56% of the screen area
@@ -2405,13 +2610,13 @@ fun LightOSScreen() {
                                 GearIconTop(gearAnimKey, pageW)
                             }
                         }
-                        Spacer(Modifier.height(pageH * 0.0207f))
+                        Spacer(Modifier.height(echoGap))
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
-                        MicAiButton(aiListening, micAnimKey, pageW * 0.0685f) { micAnimKey++; onMic() }
+                        MicAiButton(aiListening, micAnimKey, controlsH) { micAnimKey++; onMic() }
                         BasicTextField(
                             value = aiInput,
                             onValueChange = { aiInput = it },
@@ -2421,7 +2626,7 @@ fun LightOSScreen() {
                             keyboardActions = KeyboardActions(onSend = { if (aiBusy) stopAi() else { sendAnimKey++; onSendText() } }),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(pageH * 0.0316f)
+                                .height(controlsH)
                                 .clip(RoundedCornerShape(50))
                                 .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
                                 .background(Color.White.copy(alpha = 0.06f))
@@ -2435,8 +2640,8 @@ fun LightOSScreen() {
                                 }
                             }
                         )
-                        SendAiButton(sendAnimKey, pageW * 0.0685f) { if (aiBusy) stopAi() else { sendAnimKey++; onSendText() } }
-                        SpeakerAiButton(voiceOn, voiceAnimKey, pageW * 0.0685f) {
+                        SendAiButton(sendAnimKey, controlsH) { if (aiBusy) stopAi() else { sendAnimKey++; onSendText() } }
+                        SpeakerAiButton(voiceOn, voiceAnimKey, controlsH) {
                             voiceAnimKey++
                             voiceOn = !voiceOn
                             saveVoiceOn(ctx, voiceOn)
@@ -2471,24 +2676,18 @@ fun LightOSScreen() {
 }
 
 @Composable
-private fun AiLineRow(who: String, text: String, isUser: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-        Text(
-            who.uppercase(Locale.forLanguageTag("id-ID")),
-            color = GrayDim,
-            fontSize = 10.sp,
-            letterSpacing = 1.2.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(end = 7.dp)
-        )
-        Text(
-            text,
-            color = if (isUser) Color(0xFFFAFAFA) else Color(0xFFE4E4E7),
-            fontSize = 12.5.sp,
-            lineHeight = 17.sp,
-            modifier = Modifier.weight(1f)
-        )
-    }
+private fun AiLineRow(text: String, isUser: Boolean, fontFamily: FontFamily, fontSizeSp: Float, lineHeightSp: Float, bottomPad: Dp) {
+    // No speaker labels: user messages right-aligned, assistant left-aligned.
+    // Spacing: 3dp inside a Q/A pair, 6dp between turns (chosen layout C).
+    Text(
+        text,
+        color = if (isUser) Color(0xFFFAFAFA) else Color(0xFFE4E4E7),
+        fontSize = fontSizeSp.sp,
+        lineHeight = lineHeightSp.sp,
+        fontFamily = fontFamily,
+        textAlign = if (isUser) TextAlign.End else TextAlign.Start,
+        modifier = Modifier.fillMaxWidth().padding(bottom = bottomPad)
+    )
 }
 
 @Composable
@@ -2541,7 +2740,9 @@ private fun rememberAnimProgress(animKey: Int, easing: CubicBezierEasing): Anima
 private fun ThinIconCanvas(size: Dp, modifier: Modifier = Modifier, content: DrawScope.() -> Unit) {
     Canvas(modifier.size(size)) {
         val s = this.size.minDimension / 24f
-        withTransform({ scale(s, s) }) { content() }
+        // pivot must be origin: DrawTransform.scale defaults pivot=center, which
+        // shifted every glyph toward the top-left by C*(1-s)
+        withTransform({ scale(s, s, Offset.Zero) }) { content() }
     }
 }
 
@@ -2599,12 +2800,9 @@ private fun WifiMiniIcon(on: Boolean, pageW: Dp) {
     val color = if (on) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.38f)
     ThinIconCanvas(size = pageW * 0.0342f) {
         // preview parity: M5 12.7a10.5 10.5 0 0 1 14 0 / M8.4 15.9a5.5 5.5 0 0 1 7.2 0 / dot r1.1 filled
-        drawPath(path24 {
-            moveTo(5f, 12.7f)
-            arcTo(Rect(Offset(1.5f, 2.2f), Size(21f, 21f)), 180f, 180f, true)
-            moveTo(8.4f, 15.9f)
-            arcTo(Rect(Offset(6.5f, 10.4f), Size(11f, 11f)), 180f, 180f, true)
-        }, color, style = stroke24())
+        // SVG arcs: centres below the chords -> shallow caps, not semicircles
+        drawArc(color, 228.2f, 83.6f, false, Offset(1.5f, 10.03f), Size(21f, 21f), style = stroke24())
+        drawArc(color, 229.1f, 81.7f, false, Offset(6.5f, 14.56f), Size(11f, 11f), style = stroke24())
         drawCircle(color, 1.1f, Offset(12f, 19.2f))
     }
 }
