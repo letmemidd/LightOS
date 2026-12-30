@@ -2153,7 +2153,7 @@ fun LightOSScreen() {
                             }
                             if (pageCount > 1) {
                                 // scroll dots: centre at 56% of the screen area
-                                val dotsHalfH = (pageCount * pageW * 0.0193f + (pageCount - 1) * pageW * 0.0193f) / 2f
+                                val dotsHalfH = pageW * 0.0193f * (2 * pageCount - 1) / 2f
                                 Box(
                                     Modifier
                                         .align(Alignment.TopEnd)

@@ -35,11 +35,6 @@ jobs:
         with:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
 
-      - name: TEMP compile diagnostics
-        run: |
-          chmod +x gradlew
-          ./gradlew :app:compileDebugKotlin 2>&1 | grep -E "^e: " | head -40 | while IFS= read -r line; do echo "::error::$line"; done; true
-
       - name: Build debug APK and run unit tests
         run: |
           chmod +x gradlew
