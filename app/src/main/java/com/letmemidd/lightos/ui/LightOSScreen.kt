@@ -338,6 +338,13 @@ private fun saveStatusOn(ctx: Context, on: Boolean) {
     lightosPrefs(ctx).edit().putBoolean("statusbar_on", on).apply()
 }
 
+private fun loadMiniOn(ctx: Context): Boolean =
+    lightosPrefs(ctx).getBoolean("mini_on", true)
+
+private fun saveMiniOn(ctx: Context, on: Boolean) {
+    lightosPrefs(ctx).edit().putBoolean("mini_on", on).apply()
+}
+
 private fun reducedMotion(ctx: Context): Boolean = try {
     Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 } catch (e: Exception) {
@@ -538,6 +545,7 @@ fun LightOSScreen() {
     var fontId by remember { mutableStateOf(loadFontId(ctx)) }
     var headerOn by remember { mutableStateOf(loadHeaderOn(ctx)) }
     var statusOn by remember { mutableStateOf(loadStatusOn(ctx)) }
+    var miniOn by remember { mutableStateOf(loadMiniOn(ctx)) }
     val appFont = fontFamilyFor(ctx, fontId)
     val fontScaleFix = 1f / LocalDensity.current.fontScale
     val reduced = remember(ctx) { reducedMotion(ctx) }
@@ -1165,8 +1173,9 @@ fun LightOSScreen() {
                 val aiTopH = (pageH * 0.145f).coerceAtLeast(92.dp)
                 val echoH = maxOf(pageH * 0.0993f, 50.dp)
                 val bottomPad = pageH * 0.052f
-                val echoTopY = pageH - (echoH + 19.dp + 32.dp + bottomPad)
+                val echoTopY = pageH - (echoH + pageH * 0.0207f + pageH * 0.0316f + bottomPad)
                 val borderTopY = maxOf(aiTopH + 51.dp, pageH * 0.2043f)
+                val screenTopY = aiTopH + 22.dp
                 val showNotifTop = notifOn && notifText != null && !dndActive && !aiBusy
 
                 Column(Modifier.fillMaxSize()) {
@@ -1237,7 +1246,7 @@ fun LightOSScreen() {
                                             keyboardActions = KeyboardActions(onSend = { sendReply() }),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(32.dp)
+                                                .height(pageH * 0.0316f)
                                                 .clip(RoundedCornerShape(50))
                                                 .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
                                                 .background(Color.White.copy(alpha = 0.06f))
@@ -1272,7 +1281,7 @@ fun LightOSScreen() {
                                             Modifier.size(27.dp).clip(RoundedCornerShape(7.dp)).border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(7.dp)),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            BellMiniIcon(true, 18.dp)
+                                            BellMiniIcon(true, pageW * 0.067f)
                                         }
                                         Text(
                                             notifText ?: "",
@@ -1815,22 +1824,22 @@ fun LightOSScreen() {
                                     Spacer(Modifier.height(previewH * 0.042f))
                                     LazyColumn(Modifier.fillMaxSize()) {
                                         item {
-                                            SettingsMenuRow("Tampilan", settingsSp, settingsPad, appFont) {
+                                            SettingsMenuRow("Tampilan", settingsSp, settingsPad, appFont, pageW) {
                                                 view = LpView.ConfigDisplay
                                             }
                                         }
                                         item {
-                                            SettingsMenuRow("Perizinan", settingsSp, settingsPad, appFont) {
+                                            SettingsMenuRow("Perizinan", settingsSp, settingsPad, appFont, pageW) {
                                                 view = LpView.ConfigPermission
                                             }
                                         }
                                         item {
-                                            SettingsMenuRow("Gestur", settingsSp, settingsPad, appFont) {
+                                            SettingsMenuRow("Gestur", settingsSp, settingsPad, appFont, pageW) {
                                                 view = LpView.ConfigGesture
                                             }
                                         }
                                         item {
-                                            SettingsMenuRow("Tools", settingsSp, settingsPad, appFont) {
+                                            SettingsMenuRow("Tools", settingsSp, settingsPad, appFont, pageW) {
                                                 view = LpView.ConfigTools
                                             }
                                         }
@@ -1859,10 +1868,27 @@ fun LightOSScreen() {
                                                 on = statusOn,
                                                 textSp = settingsSp,
                                                 pad = settingsPad,
-                                                fontFamily = appFont
+                                                fontFamily = appFont,
+                                                pageW = pageW,
+                                                pillMinWidth = pageW * 0.2263f
                                             ) {
                                                 statusOn = !statusOn
                                                 saveStatusOn(ctx, statusOn)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow(
+                                                label = "Indikator",
+                                                pillText = if (miniOn) "Tampil" else "Sembunyi",
+                                                on = miniOn,
+                                                textSp = settingsSp,
+                                                pad = settingsPad,
+                                                fontFamily = appFont,
+                                                pageW = pageW,
+                                                pillMinWidth = pageW * 0.2263f
+                                            ) {
+                                                miniOn = !miniOn
+                                                saveMiniOn(ctx, miniOn)
                                             }
                                         }
                                         item {
@@ -1872,15 +1898,18 @@ fun LightOSScreen() {
                                                 on = headerOn,
                                                 textSp = settingsSp,
                                                 pad = settingsPad,
-                                                fontFamily = appFont
+                                                fontFamily = appFont,
+                                                pageW = pageW,
+                                                pillMinWidth = pageW * 0.2263f
                                             ) {
                                                 headerOn = !headerOn
                                                 saveHeaderOn(ctx, headerOn)
                                             }
                                         }
                                         item {
+                                            Column(Modifier.fillMaxWidth()) {
                                             Row(
-                                                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = settingsPad),
+                                                Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = settingsPad, bottom = settingsPad),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
@@ -1891,11 +1920,11 @@ fun LightOSScreen() {
                                                     fontFamily = appFont,
                                                     maxLines = 1
                                                 )
-                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(pageW * 0.0211f)) {
                                                     listOf("small" to 12, "standard" to 17, "large" to 23).forEach { (id, glyph) ->
                                                         val sel = textSizeId == id
                                                         Box(
-                                                            Modifier.size(30.dp).clip(CircleShape)
+                                                            Modifier.size(pageW * 0.0789f).clip(CircleShape)
                                                                 .background(if (sel) Color.White else Color.Transparent)
                                                                 .border(1.dp, if (sel) Color.White else Color.White.copy(alpha = 0.35f), CircleShape)
                                                                 .clickable {
@@ -1914,6 +1943,8 @@ fun LightOSScreen() {
                                                     }
                                                 }
                                             }
+                                            Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                                            }
                                         }
                                         item {
                                             SettingsToggleRow(
@@ -1922,7 +1953,9 @@ fun LightOSScreen() {
                                                 on = true,
                                                 textSp = settingsSp,
                                                 pad = settingsPad,
-                                                fontFamily = appFont
+                                                fontFamily = appFont,
+                                                pageW = pageW,
+                                                pillMinWidth = pageW * 0.2263f
                                             ) {
                                                 val next = FONT_CYCLE[(FONT_CYCLE.indexOf(fontId) + 1) % FONT_CYCLE.size]
                                                 fontId = next
@@ -1964,12 +1997,12 @@ fun LightOSScreen() {
                                     Spacer(Modifier.height(previewH * 0.042f))
                                     LazyColumn(Modifier.fillMaxSize()) {
                                         item {
-                                            SettingsToggleRow("Jangan Ganggu Sistem", if (dndOn) "Aktif" else "Belum", dndOn, settingsSp, settingsPad, appFont, pillMinWidth = 64.dp) {
+                                            SettingsToggleRow("Jangan Ganggu Sistem", if (dndOn) "Aktif" else "Belum", dndOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 tryStart(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
                                             }
                                         }
                                         item {
-                                            SettingsToggleRow("Akses Notifikasi", if (listenerOn) "Aktif" else "Belum", listenerOn, settingsSp, settingsPad, appFont, pillMinWidth = 64.dp) {
+                                            SettingsToggleRow("Akses Notifikasi", if (listenerOn) "Aktif" else "Belum", listenerOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 tryStart(ctx, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                                             }
                                         }
@@ -1983,26 +2016,26 @@ fun LightOSScreen() {
                                             )
                                         }
                                         item {
-                                            SettingsToggleRow("Notifikasi Aplikasi", if (postOn) "Aktif" else "Belum", postOn, settingsSp, settingsPad, appFont, pillMinWidth = 64.dp) {
+                                            SettingsToggleRow("Notifikasi Aplikasi", if (postOn) "Aktif" else "Belum", postOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 if (Build.VERSION.SDK_INT >= 33) {
                                                     requestRuntimePermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
                                                 }
                                             }
                                         }
                                         item {
-                                            SettingsToggleRow("Mikrofon", if (micOn) "Aktif" else "Belum", micOn, settingsSp, settingsPad, appFont, pillMinWidth = 64.dp) {
+                                            SettingsToggleRow("Mikrofon", if (micOn) "Aktif" else "Belum", micOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 requestRuntimePermission(ctx, Manifest.permission.RECORD_AUDIO)
                                             }
                                         }
                                         item {
-                                            SettingsToggleRow("Alarm Tepat Waktu", if (exactOn) "Aktif" else "Belum", exactOn, settingsSp, settingsPad, appFont, pillMinWidth = 64.dp) {
+                                            SettingsToggleRow("Alarm Tepat Waktu", if (exactOn) "Aktif" else "Belum", exactOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 if (Build.VERSION.SDK_INT >= 31) {
                                                     tryStart(ctx, Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + ctx.packageName)))
                                                 }
                                             }
                                         }
                                         item {
-                                            SettingsToggleRow("Getar", "Aktif", true, settingsSp, settingsPad, appFont, pillMinWidth = 64.dp) { }
+                                            SettingsToggleRow("Getar", "Aktif", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) { }
                                         }
                                     }
                                 }
@@ -2024,7 +2057,7 @@ fun LightOSScreen() {
                                     LazyColumn(Modifier.fillMaxSize()) {
                                         items(GESTURE_AREAS) { (area, label) ->
                                             val current = gestureAssign[area] ?: "none"
-                                            SettingsToggleRow(label, gestureLabel(current), current != "none", settingsSp, settingsPad, appFont, pillMinWidth = 112.dp) {
+                                            SettingsToggleRow(label, gestureLabel(current), current != "none", settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 val options = GESTURE_OPTIONS.map { it.first }
                                                 val idx = options.indexOf(current)
                                                 val next = options[(idx + 1) % options.size]
@@ -2058,7 +2091,9 @@ fun LightOSScreen() {
                                                 on = on,
                                                 textSp = settingsSp,
                                                 pad = settingsPad,
-                                                fontFamily = appFont
+                                                fontFamily = appFont,
+                                                pageW = pageW,
+                                                pillMinWidth = pageW * 0.2263f
                                             ) {
                                                 val newSet = visibleIds.toMutableSet()
                                                 if (tool.id in visibleIds) newSet.remove(tool.id) else newSet.add(tool.id)
@@ -2118,30 +2153,30 @@ fun LightOSScreen() {
                             }
                             if (pageCount > 1) {
                                 // scroll dots: centre at 56% of the screen area
-                                val dotsHalfH = ((pageCount * 8 + (pageCount - 1) * 8) / 2).dp
+                                val dotsHalfH = pageW * 0.0193f * (2 * pageCount - 1) / 2f
                                 Box(
                                     Modifier
                                         .align(Alignment.TopEnd)
-                                        .offset(x = (-9).dp, y = screenH * 0.56f - dotsHalfH)
+                                        .offset(x = (-(pageW * 0.0217f)), y = screenH * 0.56f - dotsHalfH)
                                 ) {
-                                    ScrollDots(pageCount, activePage)
+                                    ScrollDots(pageCount, activePage, pageW)
                                 }
                             }
                         }
                         // ---- left body chrome (preview parity) ----
-                        if (!statusOn) {
+                        if (!statusOn && miniOn) {
                             Box(
                                 Modifier
                                     .align(Alignment.TopStart)
-                                    .offset(x = -(zonePad - 3.dp), y = 21.dp)
-                                    .width(30.dp)
+                                    .offset(x = -zonePad - pageW * 0.00945f, y = pageH * 0.2043f - screenTopY)
+                                    .width(pageW * 0.0789f)
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Box(Modifier.size(width = 18.dp, height = 1.dp).background(Color.White.copy(alpha = 0.18f)))
+                                    Box(Modifier.size(width = pageW * 0.0474f, height = 1.dp).background(Color.White.copy(alpha = 0.18f)))
                                     Spacer(Modifier.height(6.dp))
                                     Box(
                                         Modifier
-                                            .width(30.dp)
+                                            .width(pageW * 0.0789f)
                                             .pointerInput(Unit) {
                                                 detectTapGestures(
                                                     onTap = {
@@ -2167,13 +2202,13 @@ fun LightOSScreen() {
                                                 Text("$battLevelNow", color = Color.White.copy(alpha = 0.65f), fontSize = 8.sp, lineHeight = 8.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                                                 Spacer(Modifier.height(2.dp))
                                             }
-                                            BatteryMiniIcon(battLevelNow, battChargingNow, Color.White.copy(alpha = 0.88f))
+                                            BatteryMiniIcon(battLevelNow, battChargingNow, Color.White.copy(alpha = 0.88f), pageW)
                                         }
                                     }
                                     Spacer(Modifier.height(4.dp))
                                     Box(
                                         Modifier
-                                            .size(width = 30.dp, height = 18.dp)
+                                            .size(width = pageW * 0.0789f, height = pageH * 0.0219f)
                                             .pointerInput(Unit) {
                                                 detectTapGestures(
                                                     onTap = {
@@ -2185,12 +2220,12 @@ fun LightOSScreen() {
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        DataMiniIcon(miniDataOn)
+                                        DataMiniIcon(miniDataOn, pageW)
                                     }
                                     Spacer(Modifier.height(4.dp))
                                     Box(
                                         Modifier
-                                            .size(width = 30.dp, height = 18.dp)
+                                            .size(width = pageW * 0.0789f, height = pageH * 0.0219f)
                                             .pointerInput(Unit) {
                                                 detectTapGestures(
                                                     onTap = {
@@ -2202,12 +2237,12 @@ fun LightOSScreen() {
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        WifiMiniIcon(miniWifiOn)
+                                        WifiMiniIcon(miniWifiOn, pageW)
                                     }
                                     Spacer(Modifier.height(4.dp))
                                     Box(
                                         Modifier
-                                            .size(width = 30.dp, height = 18.dp)
+                                            .size(width = pageW * 0.0789f, height = pageH * 0.0219f)
                                             .pointerInput(Unit) {
                                                 detectTapGestures(
                                                     onTap = {
@@ -2219,12 +2254,12 @@ fun LightOSScreen() {
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        BtMiniIcon(miniBtOn)
+                                        BtMiniIcon(miniBtOn, pageW)
                                     }
                                     Spacer(Modifier.height(4.dp))
                                     Box(
                                         Modifier
-                                            .size(width = 30.dp, height = 18.dp)
+                                            .size(width = pageW * 0.0789f, height = pageH * 0.0219f)
                                             .pointerInput(Unit) {
                                                 detectTapGestures(
                                                     onTap = {
@@ -2237,14 +2272,14 @@ fun LightOSScreen() {
                                         contentAlignment = Alignment.Center
                                     ) {
                                         val bellOn = notifText != null && notifOn && !dndActive
-                                        Box(Modifier.size(16.dp)) {
-                                            BellMiniIcon(bellOn)
+                                        Box(Modifier.size(pageW * 0.0342f)) {
+                                            BellMiniIcon(bellOn, pageW * 0.0342f)
                                             if (bellOn) {
                                                 Box(
                                                     Modifier
                                                         .align(Alignment.TopEnd)
-                                                        .offset(x = 2.dp, y = (-1).dp)
-                                                        .size(5.dp)
+                                                        .offset(x = pageW * 0.0053f, y = (-1).dp)
+                                                        .size(pageW * 0.0132f)
                                                         .clip(CircleShape)
                                                         .background(Color.White)
                                                         .border(1.dp, Color.Black, CircleShape)
@@ -2253,15 +2288,15 @@ fun LightOSScreen() {
                                         }
                                     }
                                     Spacer(Modifier.height(6.dp))
-                                    Box(Modifier.size(width = 18.dp, height = 1.dp).background(Color.White.copy(alpha = 0.18f)))
+                                    Box(Modifier.size(width = pageW * 0.0474f, height = 1.dp).background(Color.White.copy(alpha = 0.18f)))
                                 }
                             }
                         }
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = -(zonePad - 3.dp), y = screenH * 0.56f - 71.dp)
-                                .size(30.dp)
+                                .offset(x = -zonePad - pageW * 0.00945f, y = pageH * 0.466f - screenTopY - pageH * 0.0183f)
+                                .size(width = pageW * 0.0789f, height = pageH * 0.0366f)
                                 .pointerInput(Unit) {
                                     detectTapGestures(
                                         onTap = { toggleDnd() },
@@ -2270,31 +2305,31 @@ fun LightOSScreen() {
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            MoonMiniIcon(dndActive, dndAnimKey)
+                            MoonMiniIcon(dndActive, dndAnimKey, pageW)
                         }
                         // wheel (knob): its centre aligns with the middle dot
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = -(zonePad - 3.dp), y = screenH * 0.56f - 36.dp)
+                                .offset(x = pageW * 0.0103f - zonePad, y = pageH * 0.534f - screenTopY - pageH * 0.0756f / 2f)
                         ) {
-                            WheelKnob(onStep = { d -> knobStep(d) })
+                            WheelKnob(onStep = { d -> knobStep(d) }, pageW = pageW, pageH = pageH)
                         }
                         Column(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = -(zonePad - 3.dp), y = screenH * 0.56f + 41.dp),
+                                .offset(x = -zonePad - pageW * 0.00945f, y = pageH * 0.584f - screenTopY),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(pageH * 0.0122f)
                         ) {
-                            Box(Modifier.size(30.dp).clickable { selectMode(KnobMode.Nav) }, contentAlignment = Alignment.Center) {
-                                NavModeIcon(knobMode == KnobMode.Nav, navAnimKey)
+                            Box(Modifier.size(width = pageW * 0.0789f, height = pageH * 0.0366f).clickable { selectMode(KnobMode.Nav) }, contentAlignment = Alignment.Center) {
+                                NavModeIcon(knobMode == KnobMode.Nav, navAnimKey, pageW)
                             }
-                            Box(Modifier.size(30.dp).clickable { selectMode(KnobMode.Volume) }, contentAlignment = Alignment.Center) {
-                                NoteModeIcon(knobMode == KnobMode.Volume, volAnimKey)
+                            Box(Modifier.size(width = pageW * 0.0789f, height = pageH * 0.0366f).clickable { selectMode(KnobMode.Volume) }, contentAlignment = Alignment.Center) {
+                                NoteModeIcon(knobMode == KnobMode.Volume, volAnimKey, pageW)
                             }
-                            Box(Modifier.size(30.dp).clickable { selectMode(KnobMode.Bright) }, contentAlignment = Alignment.Center) {
-                                SunModeIcon(knobMode == KnobMode.Bright, brightAnimKey)
+                            Box(Modifier.size(width = pageW * 0.0789f, height = pageH * 0.0366f).clickable { selectMode(KnobMode.Bright) }, contentAlignment = Alignment.Center) {
+                                SunModeIcon(knobMode == KnobMode.Bright, brightAnimKey, pageW)
                             }
                         }
                         // shutter (right side)
@@ -2359,24 +2394,24 @@ fun LightOSScreen() {
                             Box(
                                 Modifier
                                     .align(Alignment.CenterStart)
-                                    .offset(x = -(pageW * 0.043f) - 18.dp, y = 0.dp)
-                                    .size(36.dp)
+                                    .offset(x = -zonePad - pageW * 0.0135f, y = 0.dp)
+                                    .size(pageW * 0.087f)
                                     .clickable {
                                         gearAnimKey++
                                         view = LpView.Config
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                GearIconTop(gearAnimKey)
+                                GearIconTop(gearAnimKey, pageW)
                             }
                         }
-                        Spacer(Modifier.height(19.dp))
+                        Spacer(Modifier.height(pageH * 0.0207f))
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
-                        MicAiButton(aiListening, micAnimKey) { micAnimKey++; onMic() }
+                        MicAiButton(aiListening, micAnimKey, pageW * 0.0685f) { micAnimKey++; onMic() }
                         BasicTextField(
                             value = aiInput,
                             onValueChange = { aiInput = it },
@@ -2386,7 +2421,7 @@ fun LightOSScreen() {
                             keyboardActions = KeyboardActions(onSend = { if (aiBusy) stopAi() else { sendAnimKey++; onSendText() } }),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(32.dp)
+                                .height(pageH * 0.0316f)
                                 .clip(RoundedCornerShape(50))
                                 .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
                                 .background(Color.White.copy(alpha = 0.06f))
@@ -2400,8 +2435,8 @@ fun LightOSScreen() {
                                 }
                             }
                         )
-                        SendAiButton(sendAnimKey) { if (aiBusy) stopAi() else { sendAnimKey++; onSendText() } }
-                        SpeakerAiButton(voiceOn, voiceAnimKey) {
+                        SendAiButton(sendAnimKey, pageW * 0.0685f) { if (aiBusy) stopAi() else { sendAnimKey++; onSendText() } }
+                        SpeakerAiButton(voiceOn, voiceAnimKey, pageW * 0.0685f) {
                             voiceAnimKey++
                             voiceOn = !voiceOn
                             saveVoiceOn(ctx, voiceOn)
@@ -2511,7 +2546,7 @@ private fun ThinIconCanvas(size: Dp, modifier: Modifier = Modifier, content: Dra
 }
 
 @Composable
-private fun BatteryMiniIcon(level: Int, charging: Boolean, color: Color) {
+private fun BatteryMiniIcon(level: Int, charging: Boolean, color: Color, pageW: Dp) {
     val low = level in 0..20
     val blink = remember { Animatable(1f) }
     LaunchedEffect(low) {
@@ -2524,18 +2559,18 @@ private fun BatteryMiniIcon(level: Int, charging: Boolean, color: Color) {
             blink.snapTo(1f)
         }
     }
-    ThinIconCanvas(size = 18.dp, modifier = Modifier.graphicsLayer { alpha = blink.value }) {
-        drawRoundRect(color, Offset(4f, 8f), Size(16f, 8f), CornerRadius(2.5f, 2.5f), style = stroke24())
+    ThinIconCanvas(size = pageW * 0.0421f, modifier = Modifier.graphicsLayer { alpha = blink.value }) {
+        drawRoundRect(color, Offset(2.5f, 8f), Size(16f, 8f), CornerRadius(2.5f, 2.5f), style = stroke24())
         drawLine(color, Offset(21.5f, 10.5f), Offset(21.5f, 13.5f), 1.6f, StrokeCap.Round)
-        val w = 11f * level.coerceIn(0, 100) / 100f
+        val w = 10.3f * level.coerceIn(0, 100) / 100f
         if (w > 0.5f) {
-            drawRoundRect(color, Offset(6.5f, 10.3f), Size(w, 3.4f), CornerRadius(1f, 1f))
+            drawRoundRect(color, Offset(5f, 10.3f), Size(w, 3.4f), CornerRadius(1f, 1f))
         }
         if (charging) {
             val bolt = path24 {
-                moveTo(13.3f, 8.7f); lineTo(10.2f, 12.5f); lineTo(12.5f, 12.5f)
-                lineTo(11.5f, 15.3f); lineTo(14.9f, 11.4f); lineTo(12.6f, 11.4f)
-                lineTo(13.5f, 8.7f); close()
+                moveTo(11.8f, 8.7f); lineTo(8.7f, 12.5f); lineTo(11f, 12.5f)
+                lineTo(10f, 15.3f); lineTo(13.4f, 11.4f); lineTo(11.1f, 11.4f)
+                lineTo(12.1f, 8.7f); close()
             }
             drawPath(bolt, Color.White)
         }
@@ -2543,9 +2578,9 @@ private fun BatteryMiniIcon(level: Int, charging: Boolean, color: Color) {
 }
 
 @Composable
-private fun DataMiniIcon(on: Boolean) {
+private fun DataMiniIcon(on: Boolean, pageW: Dp) {
     val color = if (on) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.38f)
-    ThinIconCanvas(size = 16.dp) {
+    ThinIconCanvas(size = pageW * 0.0342f) {
         val bars = listOf(
             Offset(5f, 17f) to Offset(5f, 14.5f),
             Offset(9.3f, 17f) to Offset(9.3f, 12f),
@@ -2560,19 +2595,24 @@ private fun DataMiniIcon(on: Boolean) {
 }
 
 @Composable
-private fun WifiMiniIcon(on: Boolean) {
+private fun WifiMiniIcon(on: Boolean, pageW: Dp) {
     val color = if (on) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.38f)
-    ThinIconCanvas(size = 16.dp) {
-        drawArc(color, 180f, 180f, false, Offset(1.5f, 8.7f), Size(21f, 21f), style = stroke24())
-        drawArc(color, 180f, 180f, false, Offset(6.5f, 13.7f), Size(11f, 11f), style = stroke24())
-        drawCircle(color, 1.1f, Offset(12f, 19.2f), style = stroke24())
+    ThinIconCanvas(size = pageW * 0.0342f) {
+        // preview parity: M5 12.7a10.5 10.5 0 0 1 14 0 / M8.4 15.9a5.5 5.5 0 0 1 7.2 0 / dot r1.1 filled
+        drawPath(path24 {
+            moveTo(5f, 12.7f)
+            arcTo(Rect(Offset(1.5f, 2.2f), Size(21f, 21f)), 180f, 180f, true)
+            moveTo(8.4f, 15.9f)
+            arcTo(Rect(Offset(6.5f, 10.4f), Size(11f, 11f)), 180f, 180f, true)
+        }, color, style = stroke24())
+        drawCircle(color, 1.1f, Offset(12f, 19.2f))
     }
 }
 
 @Composable
-private fun BtMiniIcon(on: Boolean) {
+private fun BtMiniIcon(on: Boolean, pageW: Dp) {
     val color = if (on) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.38f)
-    ThinIconCanvas(size = 16.dp) {
+    ThinIconCanvas(size = pageW * 0.0342f) {
         val p = path24 {
             moveTo(7f, 7f); lineTo(17f, 17f); lineTo(12f, 22f); lineTo(12f, 2f)
             lineTo(17f, 7f); lineTo(7f, 17f)
@@ -2582,7 +2622,7 @@ private fun BtMiniIcon(on: Boolean) {
 }
 
 @Composable
-private fun BellMiniIcon(on: Boolean, iconSize: Dp = 16.dp) {
+private fun BellMiniIcon(on: Boolean, iconSize: Dp) {
     val color = if (on) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.38f)
     ThinIconCanvas(size = iconSize) {
         val body = path24 {
@@ -2603,7 +2643,7 @@ private fun BellMiniIcon(on: Boolean, iconSize: Dp = 16.dp) {
 }
 
 @Composable
-private fun MoonMiniIcon(on: Boolean, animKey: Int) {
+private fun MoonMiniIcon(on: Boolean, animKey: Int, pageW: Dp) {
     val color = if (on) Color.White else Color.White.copy(alpha = 0.42f)
     val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.34f, 1.3f, 0.64f, 1f))
     val starAlpha by animateFloatAsState(if (on) 1f else 0f, tween(250))
@@ -2611,7 +2651,7 @@ private fun MoonMiniIcon(on: Boolean, animKey: Int) {
     val sx = piecewise(progress.value, 0f to 1f, 0.3f to 0.92f, 0.62f to 1.05f, 1f to 1f)
     val sy = piecewise(progress.value, 0f to 1f, 0.3f to 1.06f, 0.62f to 0.95f, 1f to 1f)
     ThinIconCanvas(
-        size = 16.dp,
+        size = pageW * 0.0342f,
         modifier = Modifier.graphicsLayer {
             rotationZ = rot; scaleX = sx; scaleY = sy
             transformOrigin = TransformOrigin(0.5f, 0.8f)
@@ -2642,13 +2682,13 @@ private fun MoonMiniIcon(on: Boolean, animKey: Int) {
 }
 
 @Composable
-private fun NavModeIcon(active: Boolean, animKey: Int) {
+private fun NavModeIcon(active: Boolean, animKey: Int, pageW: Dp) {
     val color = if (active) Color.White else Color.White.copy(alpha = 0.42f)
     val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.34f, 1.3f, 0.64f, 1f))
     val pop = piecewise(progress.value, 0f to 1f, 0.3f to 0.9f, 0.65f to 1.06f, 1f to 1f)
     val chev = (Math.sin(progress.value.toDouble() * Math.PI) * 3.3).toFloat()
     ThinIconCanvas(
-        size = 16.dp,
+        size = pageW * 0.0342f,
         modifier = Modifier.graphicsLayer { scaleX = pop; scaleY = pop }
     ) {
         withTransform({ translate(0f, -chev) }) {
@@ -2665,14 +2705,14 @@ private fun NavModeIcon(active: Boolean, animKey: Int) {
 }
 
 @Composable
-private fun NoteModeIcon(active: Boolean, animKey: Int) {
+private fun NoteModeIcon(active: Boolean, animKey: Int, pageW: Dp) {
     val color = if (active) Color.White else Color.White.copy(alpha = 0.42f)
     val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
     val rot = piecewise(progress.value, 0f to 0f, 0.25f to -6f, 0.55f to 4f, 0.8f to -2f, 1f to 0f)
     val sx = piecewise(progress.value, 0f to 1f, 0.25f to 0.96f, 0.55f to 1.04f, 0.8f to 0.99f, 1f to 1f)
     val sy = piecewise(progress.value, 0f to 1f, 0.25f to 1.05f, 0.55f to 0.95f, 0.8f to 1.01f, 1f to 1f)
     ThinIconCanvas(
-        size = 16.dp,
+        size = pageW * 0.0342f,
         modifier = Modifier.graphicsLayer {
             rotationZ = rot; scaleX = sx; scaleY = sy
             transformOrigin = TransformOrigin(0.5f, 0.85f)
@@ -2687,12 +2727,12 @@ private fun NoteModeIcon(active: Boolean, animKey: Int) {
 }
 
 @Composable
-private fun SunModeIcon(active: Boolean, animKey: Int) {
+private fun SunModeIcon(active: Boolean, animKey: Int, pageW: Dp) {
     val color = if (active) Color.White else Color.White.copy(alpha = 0.42f)
     val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
     val raysRot = piecewise(progress.value, 0f to 0f, 0.4f to 18f, 1f to 45f)
     val raysScale = piecewise(progress.value, 0f to 1f, 0.4f to 1.18f, 1f to 1f)
-    ThinIconCanvas(size = 16.dp) {
+    ThinIconCanvas(size = pageW * 0.0342f) {
         withTransform({ scale(raysScale, raysScale, Offset(12f, 12f)) }) {
             drawCircle(color, 3.2f, Offset(12f, 12f), style = stroke24())
         }
@@ -2716,13 +2756,13 @@ private fun SunModeIcon(active: Boolean, animKey: Int) {
 }
 
 @Composable
-private fun GearIconTop(animKey: Int) {
+private fun GearIconTop(animKey: Int, pageW: Dp) {
     val color = Color.White.copy(alpha = 0.88f)
     val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
     val rot = piecewise(progress.value, 0f to 0f, 0.18f to 35f, 0.68f to 150f, 0.85f to 196f, 1f to 180f)
     val sc = piecewise(progress.value, 0f to 1f, 0.18f to 0.94f, 0.68f to 1.03f, 0.85f to 1.01f, 1f to 1f)
     ThinIconCanvas(
-        size = 18.dp,
+        size = pageW * 0.0395f,
         modifier = Modifier.graphicsLayer { rotationZ = rot; scaleX = sc; scaleY = sc }
     ) {
         val gear = path24 {
@@ -2742,21 +2782,21 @@ private fun GearIconTop(animKey: Int) {
 }
 
 @Composable
-private fun MicAiButton(listening: Boolean, animKey: Int, onClick: () -> Unit) {
+private fun MicAiButton(listening: Boolean, animKey: Int, dia: Dp, onClick: () -> Unit) {
     val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.42f, 0f, 0.58f, 1f))
     val rot = piecewise(progress.value, 0f to 0f, 0.22f to -7f, 0.45f to 5f, 0.68f to -3f, 1f to 0f)
     val sx = piecewise(progress.value, 0f to 1f, 0.22f to 0.94f, 0.45f to 1.05f, 0.68f to 0.98f, 1f to 1f)
     val sy = piecewise(progress.value, 0f to 1f, 0.22f to 1.05f, 0.45f to 0.95f, 0.68f to 1.02f, 1f to 1f)
     val fg = if (listening) Color.Black else Color(0xFFE4E4E7)
     Box(
-        Modifier.size(32.dp).clip(CircleShape)
+        Modifier.size(dia).clip(CircleShape)
             .background(if (listening) Color(0xFFF5F5F4) else Color.Transparent)
             .border(1.dp, if (listening) Color(0xFFF5F5F4) else Color.White.copy(alpha = 0.35f), CircleShape)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         ThinIconCanvas(
-            size = 16.dp,
+            size = dia * 0.5f,
             modifier = Modifier.graphicsLayer {
                 rotationZ = rot; scaleX = sx; scaleY = sy
                 transformOrigin = TransformOrigin(0.5f, 0.8f)
@@ -2774,7 +2814,7 @@ private fun MicAiButton(listening: Boolean, animKey: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SendAiButton(animKey: Int, onClick: () -> Unit) {
+private fun SendAiButton(animKey: Int, dia: Dp, onClick: () -> Unit) {
     val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.5f, 0.05f, 0.75f, 0.4f))
     val tx = piecewise(progress.value, 0f to 0f, 0.08f to 3.7f, 0.4f to 44f, 0.44f to 44f, 0.46f to -44f, 0.5f to -44f, 0.82f to -3.7f, 1f to 0f)
     val ty = piecewise(progress.value, 0f to 0f, 0.08f to -3.7f, 0.4f to -44f, 0.44f to -44f, 0.46f to 44f, 0.5f to 44f, 0.82f to 3.7f, 1f to 0f)
@@ -2782,12 +2822,12 @@ private fun SendAiButton(animKey: Int, onClick: () -> Unit) {
     val al = piecewise(progress.value, 0f to 1f, 0.4f to 1f, 0.44f to 0f, 0.46f to 0f, 0.5f to 1f, 1f to 1f)
     val fg = Color(0xFFE4E4E7)
     Box(
-        Modifier.size(32.dp).clip(CircleShape)
+        Modifier.size(dia).clip(CircleShape)
             .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        ThinIconCanvas(size = 16.dp) {
+        ThinIconCanvas(size = dia * 0.5f) {
             withTransform({ translate(tx, ty); scale(sc, sc) }) {
                 val c = fg.copy(alpha = fg.alpha * al)
                 drawPath(path24 { moveTo(21f, 3f); lineTo(10.5f, 13.5f) }, c, style = stroke24())
@@ -2800,20 +2840,20 @@ private fun SendAiButton(animKey: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SpeakerAiButton(on: Boolean, animKey: Int, onClick: () -> Unit) {
+private fun SpeakerAiButton(on: Boolean, animKey: Int, dia: Dp, onClick: () -> Unit) {
     val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.34f, 1.3f, 0.64f, 1f))
     val pop = piecewise(progress.value, 0f to 1f, 0.3f to 0.9f, 0.65f to 1.06f, 1f to 1f)
     val fg = Color(0xFFE4E4E7)
     fun waveT(delay: Float): Float =
         if (animKey == 0) 1f else ((progress.value - delay) / 0.56f).coerceIn(0f, 1f)
     Box(
-        Modifier.size(32.dp).clip(CircleShape)
+        Modifier.size(dia).clip(CircleShape)
             .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         ThinIconCanvas(
-            size = 16.dp,
+            size = dia * 0.5f,
             modifier = Modifier.graphicsLayer { scaleX = pop; scaleY = pop }
         ) {
             drawPath(path24 {
@@ -2994,13 +3034,16 @@ private fun FormRow(text: String, rowH: Dp, fontSize: TextUnit, fontFamily: Font
 }
 
 @Composable
-private fun SettingsMenuRow(label: String, textSp: Int, pad: Dp, fontFamily: FontFamily, onClick: () -> Unit) {
-    Box(
-        Modifier.fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 4.dp, vertical = pad)
-    ) {
-        Text(label, color = Color.White, fontSize = textSp.sp, fontFamily = fontFamily, maxLines = 1)
+private fun SettingsMenuRow(label: String, textSp: Int, pad: Dp, fontFamily: FontFamily, pageW: Dp, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier.fillMaxWidth()
+                .clickable { onClick() }
+                .padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = pad, bottom = pad)
+        ) {
+            Text(label, color = Color.White, fontSize = textSp.sp, fontFamily = fontFamily, maxLines = 1)
+        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
     }
 }
 
@@ -3012,11 +3055,13 @@ private fun SettingsToggleRow(
     textSp: Int,
     pad: Dp,
     fontFamily: FontFamily,
+    pageW: Dp,
     pillMinWidth: Dp = 0.dp,
     onClick: () -> Unit
 ) {
+    Column(Modifier.fillMaxWidth()) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = pad),
+        Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = pad, bottom = pad),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -3041,15 +3086,17 @@ private fun SettingsToggleRow(
             )
         }
     }
+    Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+    }
 }
 
 @Composable
-private fun ScrollDots(pages: Int, active: Int) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun ScrollDots(pages: Int, active: Int, pageW: Dp) {
+    Column(verticalArrangement = Arrangement.spacedBy(pageW * 0.0193f)) {
         repeat(pages) { i ->
             Box(
                 Modifier
-                    .size(8.dp)
+                    .size(pageW * 0.0193f)
                     .clip(CircleShape)
                     .background(if (i == active) Color.White else Color.Transparent)
                     .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
@@ -3059,10 +3106,10 @@ private fun ScrollDots(pages: Int, active: Int) {
 }
 
 @Composable
-private fun WheelKnob(onStep: (Int) -> Unit) {
+private fun WheelKnob(onStep: (Int) -> Unit, pageW: Dp, pageH: Dp) {
     Box(
         Modifier
-            .size(width = 38.dp, height = 72.dp)
+            .size(width = pageW * 0.10f, height = pageH * 0.0756f)
             .pointerInput(Unit) {
                 detectTapGestures(onTap = { onStep(1) })
             }
@@ -3076,7 +3123,7 @@ private fun WheelKnob(onStep: (Int) -> Unit) {
                     onDragCancel = { moved = false; lastSteps = 0 }
                 ) { change, dragAmount ->
                     acc += dragAmount.y
-                    val totalSteps = (-acc / (14.dp.toPx())).toInt()
+                    val totalSteps = (-acc / (pageH * 0.0152f).toPx()).toInt()
                     val delta = totalSteps - lastSteps
                     if (delta != 0) {
                         moved = true
@@ -3091,13 +3138,13 @@ private fun WheelKnob(onStep: (Int) -> Unit) {
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .size(width = 18.dp, height = 72.dp)
+                .size(width = pageW * 0.0395f, height = pageH * 0.0756f)
                 .clip(shape)
                 .background(Color(0xFF050505))
                 .border(1.dp, Color.Black, shape)
         ) {
             Column(Modifier.fillMaxSize()) {
-                repeat(16) { idx ->
+                repeat(21) { idx ->
                     Box(
                         Modifier
                             .fillMaxWidth()
