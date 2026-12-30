@@ -38,20 +38,7 @@ jobs:
       - name: Build debug APK and run unit tests
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace 2>&1 | tee /tmp/build.log; STATUS=${PIPESTATUS[0]}
-          grep -E "^e: " /tmp/build.log | head -20 | while IFS= read -r line; do echo "::error::$line"; done || true
-          sed -n '/^\* What went wrong:/,/^BUILD/p' /tmp/build.log | head -32 | while IFS= read -r line; do echo "::error::$line"; done || true
-          grep -E "Caused by|Duplicate|major version|Unsupported class|DexArchive|Error while" /tmp/build.log | head -25 | while IFS= read -r line; do echo "::error::$line"; done || true
-          exit $STATUS
-      - name: TEMP dex diagnostics
-        if: always()
-        run: |
-          JAR=$(find ~/.gradle/caches/modules-2 -name "litertlm-android-0.20.0.aar" 2>/dev/null | head -1); echo "::error::AAR=$JAR"
-          unzip -p "$JAR" classes.jar > /tmp/l.jar 2>/dev/null
-          CLS=$(jar tf /tmp/l.jar 2>/dev/null | grep '\.class$' | head -1); echo "::error::CLS=$CLS"
-          unzip -p /tmp/l.jar "$CLS" 2>/dev/null | od -An -tu1 -N8 | head -1 | while IFS= read -r l; do echo "::error::HDR $l"; done || true
-          jar tf /tmp/l.jar 2>/dev/null | grep -c '\.class$' | while IFS= read -r l; do echo "::error::CLASSCOUNT=$l"; done || true
-          true
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
