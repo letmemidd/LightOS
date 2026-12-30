@@ -215,6 +215,16 @@ object LocalLlm {
         return eng
     }
 
+    /** Clears the model-side conversation context (engine stays loaded). */
+    fun resetConversation() {
+        try {
+            conversation?.close()
+        } catch (e: Exception) {
+        }
+        conversation = null
+        conversationKey = ""
+    }
+
     fun closeEngine() {
         try {
             conversation?.close()

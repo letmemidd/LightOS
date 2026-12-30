@@ -2519,6 +2519,16 @@ fun LightOSScreen() {
                                                 saveFontId(ctx, next)
                                             }
                                         }
+                                        item {
+                                            Column(Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 2.dp, bottom = 10.dp)) {
+                                                listOf("Light 300" to FontWeight.Light, "Normal 400" to FontWeight.Normal, "SemiBold 600" to FontWeight.SemiBold, "Bold 700" to FontWeight.Bold).forEach { (label, weight) ->
+                                                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(label, color = GrayDim, fontSize = (settingsSp * 0.72f).sp, fontFamily = appFont, modifier = Modifier.width(pageW * 0.20f))
+                                                        Text("Aa Gg 0123", color = Color.White, fontSize = (settingsSp * 1.4f).sp, fontWeight = weight, fontFamily = appFont)
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -2739,6 +2749,21 @@ fun LightOSScreen() {
                                         }
                                         item { SettingsSectionLabel("Model", settingsSp, appFont, pageW) }
                                         item {
+                                            SettingsToggleRow(
+                                                "Pilihan Model",
+                                                LocalLlm.modelById(asModelId).name + " · " + LocalLlm.modelById(asModelId).sizeLabel,
+                                                true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f
+                                            ) {
+                                                val idx = LocalLlm.MODELS.indexOfFirst { it.id == asModelId }
+                                                val next = LocalLlm.MODELS[(idx + 1) % LocalLlm.MODELS.size]
+                                                asModelId = next.id
+                                                LocalLlm.selectModel(ctx, next.id)
+                                                asModelReady = LocalLlm.isModelReady(ctx, next)
+                                                asModelManage = false
+                                                scope.launch(Dispatchers.IO) { LocalLlm.closeEngine() }
+                                            }
+                                        }
+                                        item {
                                             SettingsToggleRow("Sumber", if (asSource == "api") "API Eksternal" else "Model Lokal", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 asSource = if (asSource == "api") "lokal" else "api"
                                                 saveAsString(ctx, "as_source", asSource)
@@ -2933,16 +2958,34 @@ fun LightOSScreen() {
 
                             LpView.AiFull -> {
                                 Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f, start = pageW * 0.0474f, end = pageW * 0.0474f)) {
-                                    Text(
-                                        asName,
-                                        color = Color.White,
-                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
-                                        fontWeight = FontWeight.Light,
-                                        fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth().clickable { view = aiReturnView }
-                                    )
+                                    Box(Modifier.fillMaxWidth()) {
+                                        Text(
+                                            asName,
+                                            color = Color.White,
+                                            fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
+                                            fontWeight = FontWeight.Light,
+                                            fontFamily = appFont,
+                                            lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth().clickable { view = aiReturnView }
+                                        )
+                                        Box(
+                                            Modifier.align(Alignment.CenterEnd).size(38.dp).clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    aiJob?.cancel()
+                                                    aiJob = null
+                                                    aiBusy = false
+                                                    aiStreamingText = ""
+                                                    aiCurrentQ = ""
+                                                    exchanges = emptyList()
+                                                    scope.launch(Dispatchers.IO) { LocalLlm.resetConversation() }
+                                                    setStrip("Percakapan dihapus")
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            TrashGlyph(20.dp, Color.White.copy(alpha = 0.85f))
+                                        }
+                                    }
                                     Spacer(Modifier.height(previewH * 0.042f))
                                     val chatSp = previewH.value * 0.0248f * fontScaleFix
                                     val chatLineSp = previewH.value * 0.0337f * fontScaleFix
@@ -3927,6 +3970,23 @@ private fun PopLabel(
 }
 
 @Composable
+private fun TrashGlyph(size: Dp, color: Color) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = w * 0.075f
+        drawLine(color, Offset(w * 0.08f, h * 0.22f), Offset(w * 0.92f, h * 0.22f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.38f, h * 0.22f), Offset(w * 0.40f, h * 0.10f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.40f, h * 0.10f), Offset(w * 0.60f, h * 0.10f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.60f, h * 0.10f), Offset(w * 0.62f, h * 0.22f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.20f, h * 0.22f), Offset(w * 0.27f, h * 0.88f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.80f, h * 0.22f), Offset(w * 0.73f, h * 0.88f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.27f, h * 0.88f), Offset(w * 0.73f, h * 0.88f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.42f, h * 0.36f), Offset(w * 0.44f, h * 0.74f), strokeWidth = sw, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.58f, h * 0.36f), Offset(w * 0.56f, h * 0.74f), strokeWidth = sw, cap = StrokeCap.Round)
+    }
+}
+
 private fun PlusGlyph(size: Dp, color: Color, strokeFraction: Float) {
     Canvas(Modifier.size(size)) {
         val w = this.size.width
