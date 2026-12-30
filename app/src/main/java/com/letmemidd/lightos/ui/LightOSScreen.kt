@@ -1,5 +1,7 @@
 package com.letmemidd.lightos.ui
 
+import androidx.compose.animation.core.AnimationVector1D
+
 import android.content.IntentFilter
 import android.media.AudioManager
 import androidx.compose.animation.core.animateFloatAsState
@@ -2150,7 +2152,7 @@ private fun piecewise(p: Float, vararg stops: Pair<Float, Float>): Float {
 }
 
 @Composable
-private fun rememberAnimProgress(animKey: Int, easing: CubicBezierEasing): Animatable<Float> {
+private fun rememberAnimProgress(animKey: Int, easing: CubicBezierEasing): Animatable<Float, AnimationVector1D> {
     val progress = remember { Animatable(0f) }
     val ctx = LocalContext.current
     LaunchedEffect(animKey) {
