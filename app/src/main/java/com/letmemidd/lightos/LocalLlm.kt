@@ -15,46 +15,96 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
+/** One downloadable on-device model (LiteRT-LM .litertlm from litert-community). */
+data class LlmModel(
+    val id: String,
+    val name: String,
+    val sizeLabel: String,
+    val fileName: String,
+    val url: String,
+    val blurb: String
+)
+
 /**
  * Real on-device LLM via LiteRT-LM (Google AI Edge).
  *
- * Model: Gemma 4 E2B int4 (.litertlm, ±2,6 GB) downloaded at runtime from the
- * public litert-community Hugging Face mirror (Apache-2.0, ungated).
- * The model file is never bundled in the APK; the user downloads it from
- * Pengaturan › Asisten › Model Lokal.
+ * Models are never bundled in the APK; the user downloads the selected one
+ * from Pengaturan › Asisten › Model Lokal. All files live in
+ * filesDir/models/, one file per model id.
  */
 object LocalLlm {
-    const val MODEL_URL =
-        "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm"
-    const val MODEL_FILE_NAME = "gemma-4-E2B-it.litertlm"
+    val MODELS: List<LlmModel> = listOf(
+        LlmModel(
+            "qwen3_dyn", "Qwen3 0,6B Dinamis", "0,34 GB",
+            "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm",
+            "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm",
+            "Paling ringan & cepat"
+        ),
+        LlmModel(
+            "qwen3_06", "Qwen3 0,6B", "0,6 GB",
+            "Qwen3-0.6B.litertlm",
+            "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm",
+            "Ringan, multibahasa kuat"
+        ),
+        LlmModel(
+            "gemma4_e2b", "Gemma 4 E2B", "2,6 GB",
+            "gemma-4-E2B-it.litertlm",
+            "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+            "Seimbang, pintar"
+        ),
+        LlmModel(
+            "gemma4_e4b", "Gemma 4 E4B", "3,5 GB",
+            "gemma-4-E4B-it.litertlm",
+            "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm",
+            "Terpintar, butuh RAM 6 GB+"
+        )
+    )
 
     private const val PREFS = "local_llm"
-    private const val KEY_SIZE = "model_size"
+    private const val KEY_SELECTED = "selected_model"
+    private const val KEY_SIZE_PREFIX = "size_"
+    const val DEFAULT_MODEL_ID = "gemma4_e2b"
 
     private var engine: Engine? = null
+    private var loadedModelId: String = ""
     private var conversation: Conversation? = null
     private var conversationKey: String = ""
 
-    fun modelFile(ctx: Context): File = File(File(ctx.filesDir, "models"), MODEL_FILE_NAME)
+    fun modelById(id: String): LlmModel = MODELS.firstOrNull { it.id == id }
+        ?: MODELS.first { it.id == DEFAULT_MODEL_ID }
 
-    private fun partFile(ctx: Context): File = File(File(ctx.filesDir, "models"), "$MODEL_FILE_NAME.part")
+    fun selectedModel(ctx: Context): LlmModel {
+        val id = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_SELECTED, DEFAULT_MODEL_ID) ?: DEFAULT_MODEL_ID
+        return modelById(id)
+    }
 
-    fun isModelReady(ctx: Context): Boolean {
-        val f = modelFile(ctx)
+    fun selectModel(ctx: Context, id: String) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_SELECTED, modelById(id).id).apply()
+    }
+
+    fun modelsDir(ctx: Context): File = File(ctx.filesDir, "models").apply { mkdirs() }
+
+    fun modelFile(ctx: Context, model: LlmModel): File = File(modelsDir(ctx), model.fileName)
+
+    fun isModelReady(ctx: Context, model: LlmModel): Boolean {
+        val f = modelFile(ctx, model)
         if (!f.exists()) return false
-        val expected = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_SIZE, -1L)
+        val expected = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_SIZE_PREFIX + model.id, -1L)
         return expected > 0 && f.length() == expected
     }
 
     fun isLoaded(): Boolean = engine != null
 
     /** Downloads the model file with progress (0..100). Returns true on success. */
-    suspend fun downloadModel(ctx: Context, onProgress: (Int) -> Unit): Boolean =
+    suspend fun downloadModel(ctx: Context, model: LlmModel, onProgress: (Int) -> Unit): Boolean =
         withContext(Dispatchers.IO) {
             try {
-                val dir = File(ctx.filesDir, "models").apply { mkdirs() }
-                val part = File(dir, "$MODEL_FILE_NAME.part")
-                val conn = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
+                val dir = modelsDir(ctx)
+                val part = File(dir, model.fileName + ".part")
+                val conn = (URL(model.url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 30000
                     readTimeout = 60000
                     instanceFollowRedirects = true
@@ -80,10 +130,10 @@ object LocalLlm {
                     part.delete()
                     return@withContext false
                 }
-                val finalFile = modelFile(ctx)
+                val finalFile = modelFile(ctx, model)
                 if (part.renameTo(finalFile)) {
                     ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                        .edit().putLong(KEY_SIZE, finalFile.length()).apply()
+                        .edit().putLong(KEY_SIZE_PREFIX + model.id, finalFile.length()).apply()
                     onProgress(100)
                     true
                 } else {
@@ -96,9 +146,10 @@ object LocalLlm {
         }
 
     /**
-     * Generates a reply, streaming chunks to [onChunk]. Creates the engine on
-     * first use and recreates the conversation whenever the system prompt or
-     * sampler settings change. Throws on failure (caller shows an error).
+     * Generates a reply with the selected model, streaming chunks to
+     * [onChunk]. Creates the engine on first use (and recreates it when the
+     * selected model changes) and recreates the conversation whenever the
+     * system prompt or sampler settings change. Throws on failure.
      */
     suspend fun generate(
         ctx: Context,
@@ -110,7 +161,8 @@ object LocalLlm {
         onChunk: (String) -> Unit
     ) {
         withContext(Dispatchers.IO) {
-            val eng = ensureEngine(ctx)
+            val model = selectedModel(ctx)
+            val eng = ensureEngine(ctx, model)
             val key = systemInstruction + "|" + topK + "|" + topP + "|" + temperature
             if (conversation == null || conversationKey != key) {
                 try {
@@ -136,16 +188,18 @@ object LocalLlm {
         }
     }
 
-    private fun ensureEngine(ctx: Context): Engine {
-        engine?.let { return it }
+    private fun ensureEngine(ctx: Context, model: LlmModel): Engine {
+        if (engine != null && loadedModelId == model.id) return engine!!
+        closeEngine()
         val config = EngineConfig(
-            modelPath = modelFile(ctx).absolutePath,
+            modelPath = modelFile(ctx, model).absolutePath,
             backend = Backend.CPU(),
             cacheDir = ctx.cacheDir.absolutePath
         )
         val eng = Engine(config)
         eng.initialize()
         engine = eng
+        loadedModelId = model.id
         return eng
     }
 
@@ -161,18 +215,20 @@ object LocalLlm {
         } catch (e: Exception) {
         }
         engine = null
+        loadedModelId = ""
     }
 
-    /** Deletes the downloaded model file(s) and its stored size (engine untouched). */
-    fun deleteModelFile(ctx: Context) {
+    /** Deletes one model's downloaded file(s) and its stored size (engine untouched). */
+    fun deleteModelFile(ctx: Context, model: LlmModel) {
         try {
-            modelFile(ctx).delete()
+            modelFile(ctx, model).delete()
         } catch (e: Exception) {
         }
         try {
-            partFile(ctx).delete()
+            File(modelsDir(ctx), model.fileName + ".part").delete()
         } catch (e: Exception) {
         }
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_SIZE).apply()
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().remove(KEY_SIZE_PREFIX + model.id).apply()
     }
 }

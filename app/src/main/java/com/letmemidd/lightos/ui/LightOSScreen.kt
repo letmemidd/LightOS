@@ -752,6 +752,9 @@ fun LightOSScreen() {
     }
 
     val homeListState = rememberLazyListState()
+    val settingsListState = rememberLazyListState()
+    val aiLogState = rememberLazyListState()
+    val knobVibrator = remember { ctx.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator }
     val folderListState = rememberLazyListState()
     val drawerListState = rememberLazyListState()
     val newFolderListState = rememberLazyListState()
@@ -896,7 +899,8 @@ fun LightOSScreen() {
     var asHumor by remember { mutableStateOf(loadAsBool(ctx, "as_humor", false)) }
     var asEmoji by remember { mutableStateOf(loadAsBool(ctx, "as_emoji", false)) }
     var asSource by remember { mutableStateOf(loadAsString(ctx, "as_source", "lokal")) }
-    var asModelReady by remember { mutableStateOf(LocalLlm.isModelReady(ctx)) }
+    var asModelReady by remember { mutableStateOf(LocalLlm.isModelReady(ctx, LocalLlm.selectedModel(ctx))) }
+    var asModelId by remember { mutableStateOf(LocalLlm.selectedModel(ctx).id) }
     var asApiKey by remember { mutableStateOf(loadAsString(ctx, "as_api_key", "")) }
     var asTemp by remember { mutableStateOf(loadAsString(ctx, "as_temp", "sedang")) }
     var asLen by remember { mutableStateOf(loadAsString(ctx, "as_len", "sedang")) }
@@ -1082,7 +1086,7 @@ fun LightOSScreen() {
         if (q.isNotEmpty() && !aiBusy) {
             aiInput = ""
             val teachMatch = Regex("pelajari\\s*:\\s*(.+)", RegexOption.IGNORE_CASE).find(q)
-            val useReal = teachMatch == null && asSource != "api" && asModelReady && LocalLlm.modelFile(ctx).exists()
+            val useReal = teachMatch == null && asSource != "api" && asModelReady && LocalLlm.modelFile(ctx, LocalLlm.modelById(asModelId)).exists()
             if (useReal) {
                 startRealAnswer(q)
             } else {
@@ -1202,6 +1206,7 @@ fun LightOSScreen() {
                             val nextIdx = ((idx + delta) % ids.size + ids.size) % ids.size
                             val next = ids[nextIdx]
                             selectedFolderId = next
+                            try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(8, 35)) } catch (e: Exception) { }
                             if (next != "__new__") currentFolderId = next
                             scope.launch { homeListState.animateScrollToItem(nextIdx) }
                         }
@@ -1213,10 +1218,27 @@ fun LightOSScreen() {
                             val nextIdx = ((idx + delta) % ids.size + ids.size) % ids.size
                             val next = ids[nextIdx]
                             selectedId = next
+                            try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(8, 35)) } catch (e: Exception) { }
                             if (next != "__addtool__") {
                                 scope.launch { folderListState.animateScrollToItem(nextIdx) }
                             }
                         }
+                    }
+                    LpView.Config, LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant -> {
+                        val st = settingsListState
+                        val dest = (st.firstVisibleItemIndex + delta).coerceAtLeast(0)
+                        if (dest != st.firstVisibleItemIndex) {
+                            try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(8, 35)) } catch (e: Exception) { }
+                        }
+                        scope.launch { try { st.animateScrollToItem(dest) } catch (e: Exception) { } }
+                    }
+                    LpView.AiFull -> {
+                        val st = aiLogState
+                        val dest = (st.firstVisibleItemIndex + delta).coerceAtLeast(0)
+                        if (dest != st.firstVisibleItemIndex) {
+                            try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(8, 35)) } catch (e: Exception) { }
+                        }
+                        scope.launch { try { st.animateScrollToItem(dest) } catch (e: Exception) { } }
                     }
                     else -> { }
                 }
@@ -1450,6 +1472,16 @@ fun LightOSScreen() {
             detectTapGestures(onDoubleTap = { runGestureAction(gestureAssign["ketuk2"] ?: "none") })
         }
 
+    LaunchedEffect(exchanges.size, view) {
+        if (exchanges.isNotEmpty() && view == LpView.AiFull) {
+            try { aiLogState.animateScrollToItem(exchanges.lastIndex) } catch (e: Exception) { }
+        }
+    }
+    LaunchedEffect(view) {
+        if (view.name.startsWith("Config")) {
+            try { settingsListState.scrollToItem(0) } catch (e: Exception) { }
+        }
+    }
     val latest = exchanges.lastOrNull()
     val stripText = when {
         aiListening -> "Mendengarkan…"
@@ -2304,7 +2336,7 @@ fun LightOSScreen() {
                                     var menuDragOffsetY by remember { mutableStateOf(0f) }
                                     var menuSuppressUntil by remember { mutableStateOf(0L) }
                                     var menuRowPx by remember { mutableStateOf(0f) }
-                                    LazyColumn(Modifier.fillMaxSize()) {
+                                    LazyColumn(state = settingsListState, modifier = Modifier.fillMaxSize()) {
                                         items(menuOrder, key = { it }) { label ->
                                             val index = menuOrder.indexOf(label)
                                             val dragging = menuDragIndex == index
@@ -2385,7 +2417,7 @@ fun LightOSScreen() {
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
-                                    LazyColumn(Modifier.fillMaxSize()) {
+                                    LazyColumn(state = settingsListState, modifier = Modifier.fillMaxSize()) {
                                         item {
                                             SettingsToggleRow(
                                                 label = "Status Bar",
@@ -2520,7 +2552,7 @@ fun LightOSScreen() {
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
-                                    LazyColumn(Modifier.fillMaxSize()) {
+                                    LazyColumn(state = settingsListState, modifier = Modifier.fillMaxSize()) {
                                         item {
                                             SettingsToggleRow("Jangan Ganggu Sistem", if (dndOn) "Aktif" else "Belum", dndOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 tryStart(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
@@ -2579,7 +2611,7 @@ fun LightOSScreen() {
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
-                                    LazyColumn(Modifier.fillMaxSize()) {
+                                    LazyColumn(state = settingsListState, modifier = Modifier.fillMaxSize()) {
                                         items(GESTURE_AREAS) { (area, label) ->
                                             val current = gestureAssign[area] ?: "none"
                                             SettingsToggleRow(label, gestureLabel(current), current != "none", settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
@@ -2607,7 +2639,7 @@ fun LightOSScreen() {
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
-                                    LazyColumn(Modifier.fillMaxSize()) {
+                                    LazyColumn(state = settingsListState, modifier = Modifier.fillMaxSize()) {
                                         itemsIndexed(orderedTools, key = { _, t -> t.id }) { _, tool ->
                                             val on = tool.id in visibleIds
                                             SettingsToggleRow(
@@ -2637,7 +2669,7 @@ fun LightOSScreen() {
                                 var asModelManage by remember { mutableStateOf(false) }
                                 LaunchedEffect(asDownloading) {
                                     if (asDownloading) {
-                                        val ok = LocalLlm.downloadModel(ctx) { p -> asDownloadPct = p }
+                                        val ok = LocalLlm.downloadModel(ctx, LocalLlm.modelById(asModelId)) { p -> asDownloadPct = p }
                                         if (ok) {
                                             asModelReady = true
                                             saveAsBool(ctx, "as_model_ready", true)
@@ -2675,7 +2707,7 @@ fun LightOSScreen() {
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
-                                    LazyColumn(Modifier.fillMaxSize()) {
+                                    LazyColumn(state = settingsListState, modifier = Modifier.fillMaxSize()) {
                                         item { SettingsSectionLabel("Persona", settingsSp, appFont, pageW) }
                                         item {
                                             SettingsTextRow("Nama", asName, settingsSp, settingsPad, appFont, pageW) { v ->
@@ -2717,7 +2749,7 @@ fun LightOSScreen() {
                                             item {
                                                 SettingsToggleRow(
                                                     "Model Lokal",
-                                                    when { asModelReady -> "Siap · 2,6 GB"; asDownloading -> "Mengunduh… $asDownloadPct%"; else -> "Unduh" },
+                                                    when { asModelReady -> "Siap · " + LocalLlm.modelById(asModelId).sizeLabel; asDownloading -> "Mengunduh… $asDownloadPct%"; else -> "Unduh" },
                                                     asModelReady, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f
                                                 ) {
                                                     when {
@@ -2730,7 +2762,7 @@ fun LightOSScreen() {
                                             if (asModelReady && asModelManage) {
                                                 item {
                                                     SettingsSegRow("Kelola Model", listOf("Unduh Ulang", "Hapus"), "", settingsSp, settingsPad, appFont, pageW) { opt ->
-                                                        LocalLlm.deleteModelFile(ctx)
+                                                        LocalLlm.deleteModelFile(ctx, LocalLlm.modelById(asModelId))
                                                         scope.launch(Dispatchers.IO) { LocalLlm.closeEngine() }
                                                         asModelReady = false; saveAsBool(ctx, "as_model_ready", false)
                                                         asModelManage = false
@@ -2759,8 +2791,8 @@ fun LightOSScreen() {
                                         item {
                                             SettingsNoteRow(
                                                 if (asSource == "api") "Lengkapi kunci API provider-mu. Jawaban diambil dari API eksternal — butuh internet."
-                                                else if (asModelReady) "Gemma 4 E2B siap — jawaban kini dihasilkan model lokal di perangkat. Ketuk “Siap · 2,6 GB” untuk mengunduh ulang atau menghapusnya."
-                                                else "Belum ada model lokal — asisten masih memakai jawaban contoh terbatas. Ketuk “Unduh” untuk memasang Gemma 4 E2B (±2,6 GB); setelah siap, AI berjalan sepenuhnya di perangkat.",
+                                                else if (asModelReady) LocalLlm.modelById(asModelId).name + " siap — jawaban kini dihasilkan model lokal di perangkat. Ketuk “Siap · " + LocalLlm.modelById(asModelId).sizeLabel + "” untuk mengunduh ulang atau menghapusnya."
+                                                else "Belum ada model lokal — asisten masih memakai jawaban contoh terbatas. Ketuk “Unduh” untuk memasang " + LocalLlm.modelById(asModelId).name + " (±" + LocalLlm.modelById(asModelId).sizeLabel + "); setelah siap, AI berjalan sepenuhnya di perangkat.",
                                                 settingsSp, appFont, pageW
                                             )
                                         }
@@ -2914,7 +2946,7 @@ fun LightOSScreen() {
                                     Spacer(Modifier.height(previewH * 0.042f))
                                     val chatSp = previewH.value * 0.0248f * fontScaleFix
                                     val chatLineSp = previewH.value * 0.0337f * fontScaleFix
-                                    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                                    LazyColumn(state = aiLogState, modifier = Modifier.weight(1f).fillMaxWidth()) {
                                         itemsIndexed(exchanges, key = { idx, _ -> idx }) { _, ex ->
                                             AiLineRow(text = ex.q, isUser = true, fontFamily = appFont, fontSizeSp = chatSp, lineHeightSp = chatLineSp, bottomPad = 3.dp)
                                             AiLineRow(text = ex.a, isUser = false, fontFamily = appFont, fontSizeSp = chatSp, lineHeightSp = chatLineSp, bottomPad = 6.dp)

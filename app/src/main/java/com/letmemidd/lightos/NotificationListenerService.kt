@@ -15,6 +15,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 object NotificationStore {
     val latest = MutableStateFlow<String?>(null)
 
+    /** Last 20 posted notifications ("Judul: teks"), newest last. */
+    @Volatile
+    var history: List<String> = emptyList()
+
     @Volatile
     var key: String? = null
 
@@ -61,6 +65,7 @@ class LightOSNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        try {
         val posted = sbn ?: return
         val extras = posted.notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
@@ -73,6 +78,11 @@ class LightOSNotificationListenerService : NotificationListenerService() {
         NotificationStore.contentIntent = posted.notification.contentIntent
         NotificationStore.latest.value =
             listOf(title, text).filter { it.isNotEmpty() }.joinToString(": ")
+        val entry = NotificationStore.latest.value ?: ""
+        if (entry.isNotEmpty()) {
+            NotificationStore.history = (NotificationStore.history + entry).takeLast(20)
+        }
+        } catch (e: Exception) { }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
