@@ -40,6 +40,13 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
+      - name: Show compiler errors (temporary diagnostic)
+        if: failure()
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace 2>&1 | tee build.log || true
+          grep "^e: " build.log | sed 's/^e: /::error::/' || true
+
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
