@@ -72,7 +72,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -855,7 +854,7 @@ fun LightOSScreen() {
                                     }
                                     Box(
                                         Modifier.fillMaxSize()
-                                            .onGloballyPositioned { containerRoot = it.positionInRoot() }
+                                            .onGloballyPositioned { containerRoot = it.boundsInRoot().topLeft }
                                             .pointerInput(Unit) {
                                                 detectTapGestures(onLongPress = { off ->
                                                     if (!isOnLabel(off)) openNewFolderForm()
@@ -923,7 +922,7 @@ fun LightOSScreen() {
                                                     Box(
                                                         Modifier.size(48.dp)
                                                             .onGloballyPositioned { coords ->
-                                                                labelRects["__new__"] = Rect(coords.positionInRoot(), coords.size.toSize())
+                                                                labelRects["__new__"] = coords.boundsInRoot()
                                                             }
                                                             .clickable {
                                                                 if (System.currentTimeMillis() >= suppressUntil) openNewFolderForm()
@@ -978,7 +977,7 @@ fun LightOSScreen() {
                                     Spacer(Modifier.height(screenH * 0.042f))
                                     Box(
                                         Modifier.fillMaxSize()
-                                            .onGloballyPositioned { containerRoot = it.positionInRoot() }
+                                            .onGloballyPositioned { containerRoot = it.boundsInRoot().topLeft }
                                             .pointerInput(Unit) {
                                                 detectTapGestures(onLongPress = { off ->
                                                     if (!isOnRowOrAdd(off)) openEditFolderForm()
@@ -989,7 +988,7 @@ fun LightOSScreen() {
                                             Box(
                                                 Modifier.fillMaxWidth().height(rowH)
                                                     .onGloballyPositioned { coords ->
-                                                        rowRects["__empty__"] = Rect(coords.positionInRoot(), coords.size.toSize())
+                                                        rowRects["__empty__"] = coords.boundsInRoot()
                                                     },
                                                 contentAlignment = Alignment.Center
                                             ) {
@@ -1019,7 +1018,7 @@ fun LightOSScreen() {
                                                     Box(
                                                         Modifier.fillMaxWidth().height(rowH)
                                                             .onGloballyPositioned { coords ->
-                                                                rowRects[tool.id] = Rect(coords.positionInRoot(), coords.size.toSize())
+                                                                rowRects[tool.id] = coords.boundsInRoot()
                                                             }
                                                             .graphicsLayer { translationY = shiftY }
                                                             .background(if (dragging) Color.White.copy(alpha = 0.10f) else Color.Transparent)
@@ -1071,7 +1070,7 @@ fun LightOSScreen() {
                                         Box(
                                             Modifier.align(Alignment.BottomEnd).size(48.dp)
                                                 .onGloballyPositioned { coords ->
-                                                    addRect = Rect(coords.positionInRoot(), coords.size.toSize())
+                                                    addRect = coords.boundsInRoot()
                                                 }
                                                 .clickable {
                                                     if (reduced) {
@@ -1704,7 +1703,7 @@ private fun PopLabel(
     Box(
         dragModifier
             .onGloballyPositioned { coords ->
-                onLabelPositioned?.invoke(Rect(coords.positionInRoot(), coords.size.toSize()))
+                onLabelPositioned?.invoke(coords.boundsInRoot())
             }
             .clickable(interactionSource = interaction, indication = null) { onClick() }
             .padding(horizontal = 8.dp),
