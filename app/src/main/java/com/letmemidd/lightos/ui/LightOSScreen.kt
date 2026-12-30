@@ -567,6 +567,7 @@ fun LightOSScreen() {
         )
     }
     val notifText by NotificationStore.latest.collectAsState()
+    var notifOn by remember { mutableStateOf(true) }
     var battPctOn by remember { mutableStateOf(true) }
     var miniDataOn by remember { mutableStateOf(true) }
     var miniWifiOn by remember { mutableStateOf(true) }
@@ -1027,7 +1028,7 @@ fun LightOSScreen() {
                 val zonePad = pageW * 0.073f
                 val aiTopH = (pageH * 0.145f).coerceAtLeast(92.dp)
                 val echoH = maxOf(pageH * 0.154944f - 46.dp, 40.5.dp)
-                val showNotifTop = notifText != null && !dndActive && !aiBusy
+                val showNotifTop = notifOn && notifText != null && !dndActive && !aiBusy
 
                 Column(Modifier.fillMaxSize()) {
                     // ---- top AI panel: status strip + latest answer / notification (preview parity) ----
@@ -2033,14 +2034,15 @@ fun LightOSScreen() {
                                             .pointerInput(Unit) {
                                                 detectTapGestures(
                                                     onTap = {
-                                                        setStrip("Notifikasi selalu tampil")
+                                                        notifOn = !notifOn
+                                                        setStrip(if (notifOn) "Notifikasi di layar tampil" else "Notifikasi di layar sembunyi")
                                                     },
                                                     onLongPress = { }
                                                 )
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        val bellOn = notifText != null && !dndActive
+                                        val bellOn = notifText != null && notifOn && !dndActive
                                         Box(Modifier.size(13.dp)) {
                                             BellMiniIcon(bellOn)
                                             if (bellOn) {

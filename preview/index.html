@@ -543,7 +543,7 @@
           <button type="button" class="mini-control-btn" id="miniDataBtn" aria-pressed="true" aria-label="Data seluler" title="Klik: data seluler on/off • Tahan: panel data seluler"><svg id="miniDataIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 17v-2.5"/><path d="M9.3 17v-5"/><path d="M13.6 17v-7.5"/><path d="M17.9 17V7" opacity=".38"/></svg></button>
           <button type="button" class="mini-control-btn" id="miniWifiBtn" aria-pressed="true" aria-label="Wi-Fi" title="Klik: Wi-Fi on/off • Tahan: panel Wi-Fi"><svg id="miniWifiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.7a10.5 10.5 0 0 1 14 0"/><path d="M8.4 15.9a5.5 5.5 0 0 1 7.2 0"/><circle cx="12" cy="19.2" r="1.1" fill="currentColor" stroke="none"/></svg></button>
           <button type="button" class="mini-control-btn" id="miniBtBtn" aria-pressed="true" aria-label="Bluetooth" title="Klik: Bluetooth on/off • Tahan: panel Bluetooth"><svg id="miniBtIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg></button>
-          <button type="button" class="mini-control-btn" id="miniBellBtn" aria-pressed="true" aria-label="Notifikasi di layar" title="Notifikasi selalu tampil"><span class="mini-bellwrap"><svg id="miniBell" class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9Z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg><span class="mini-bell-dot" id="miniBellDot"></span></span></button>
+          <button type="button" class="mini-control-btn" id="miniBellBtn" aria-pressed="true" aria-label="Notifikasi di layar" title="Klik: tampil/sembunyi notifikasi"><span class="mini-bellwrap"><svg id="miniBell" class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9Z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg><span class="mini-bell-dot" id="miniBellDot"></span></span></button>
         </div>
                 <button type="button" class="knob-dnd-btn" id="knobDndBtn" aria-pressed="false" aria-label="Jangan ganggu" title="Jangan ganggu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g class="dnd-moon" transform="translate(-1.2,0.8) scale(.84)" stroke-width="1.9"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></g><path class="dnd-star" d="M19.2 11.5 19.9 13.3 21.8 13.4 20.3 14.6 20.8 16.4 19.2 15.3 17.6 16.4 18.1 14.6 16.6 13.4 18.5 13.3Z"/><path class="dnd-plus" d="M17.2 4.1v3.8M15.3 6h3.8"/></svg></button>
         <div class="lp-wheel" id="wheel" title="Knob: geser vertikal untuk mengatur sesuai mode, ketuk untuk satu langkah" role="button" aria-label="Knob pengatur"></div>
@@ -1673,7 +1673,7 @@
   // tampil sementara di area jawaban AI (jawaban lama disimpan dan dikembalikan),
   // isinya bisa disembunyikan untuk privasi, dan hitungannya ikut strip atas.
   // Suara/getar nantinya mengikuti pengaturan sistem Android, bukan LightOS.
-  let hasNotif = false;
+  let notifOn = true, hasNotif = false;
   let aiNotifShown = false;
   let savedAiAnswer = 'Siap — pengingat belajar pukul 19:00 dibuat.';
   let savedAiAnswerVisible = true;
@@ -1700,12 +1700,12 @@
   function syncMiniStatus(statusBarOn){ phoneEl.classList.toggle('statusbar-on', !!statusBarOn); }
   function renderNotif(){
     const bell = document.getElementById('miniBell');
-    const bellOn = hasNotif && !dndOn;
+    const bellOn = hasNotif && notifOn && !dndOn;
     if(bell) bell.classList.toggle('off', !bellOn);
     const bellDot = document.getElementById('miniBellDot');
     if(bellDot) bellDot.classList.toggle('on', bellOn);
     const bellBtn = document.getElementById('miniBellBtn');
-    if(bellBtn) bellBtn.setAttribute('aria-pressed', 'true');
+    if(bellBtn) bellBtn.setAttribute('aria-pressed', String(notifOn));
     if(bellOn && !aiBusy){
       if(!aiNotifShown){
         savedAiAnswer = aiA.textContent;
@@ -1784,7 +1784,8 @@
     setStripTempHTML(stripStateIcon(STRIP_ICONS.bluetooth, bluetoothOn), bluetoothOn ? 'Bluetooth aktif' : 'Bluetooth nonaktif');
   }, ()=>openTool({label:'Bluetooth', desc: bluetoothOn ? 'Aktif • Tidak ada perangkat terhubung' : 'Nonaktif'}));
   bindHoldButton($('#miniBellBtn'), ()=>{
-    setStripTempHTML(stripStateIcon(STRIP_ICONS.bell, true), 'Notifikasi selalu tampil');
+    notifOn = !notifOn;
+    setStripTempHTML(stripStateIcon(STRIP_ICONS.bell, notifOn), notifOn ? 'Notifikasi di layar tampil' : 'Notifikasi di layar sembunyi');
     renderNotif();
   }, ()=>{});
   $('#setStatusToggle').addEventListener('click', ()=>{
@@ -1852,7 +1853,7 @@
     if(aiNotifShown){ aiSetStripHTML(STRIP_ICONS.bellOn, 'Notifikasi tampil', true); return; }
     let html = STRIP_ICONS.alarm + '<span class="strip-num">06:00</span>';
     let label = 'Alarm 06:00';
-    if(hasNotif && !dndOn){ html += STRIP_ICONS.bell; label += ', ada notifikasi'; }
+    if(notifOn && hasNotif && !dndOn){ html += STRIP_ICONS.bell; label += ', ada notifikasi'; }
     if(dndOn){ html += STRIP_ICONS.moon; label += ', Jangan ganggu aktif'; }
     aiSetStripHTML(html, label, !!on);
   }
