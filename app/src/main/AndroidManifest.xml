@@ -55,7 +55,7 @@
         <service
             android:name=".LightOSNotificationListenerService"
             android:exported="true"
-            android:label="LightOS Notification Listener"
+            android:label="LightOS"
             android:permission="android.service.notification.BindNotificationListenerService">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />

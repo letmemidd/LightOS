@@ -971,9 +971,7 @@ fun LightOSScreen() {
     val stripText = when {
         aiListening -> "Mendengarkan…"
         aiBusy -> "Menjawab…"
-        else -> listOfNotNull(alarmLabel, if (battery >= 0) "Baterai $battery%" else null)
-            .joinToString(" • ")
-            .ifEmpty { "LightOS" }
+        else -> alarmLabel ?: "LightOS"
     }
     val echoText = when {
         aiBusy && aiCurrentQ.isNotEmpty() -> aiCurrentQ
