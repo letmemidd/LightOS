@@ -504,6 +504,7 @@ fun LightOSScreen() {
     var headerOn by remember { mutableStateOf(loadHeaderOn(ctx)) }
     var statusOn by remember { mutableStateOf(loadStatusOn(ctx)) }
     val appFont = fontFamilyFor(fontId)
+    val fontScaleFix = 1f / LocalDensity.current.fontScale
     val reduced = remember(ctx) { reducedMotion(ctx) }
     val settingsSp = settingsTextSp(textSizeId)
     val settingsPad = settingsPaddingDp(textSizeId)
@@ -1040,17 +1041,45 @@ fun LightOSScreen() {
                             .clickable(enabled = !showNotifTop && (exchanges.isNotEmpty() || aiBusy)) { aiReturnView = view; view = LpView.AiFull }
                     ) {
                         Column(Modifier.fillMaxSize()) {
-                            Text(
-                                stripMsg?.uppercase() ?: stripText,
-                                color = if (stripMsg != null || aiBusy) Color.White else GrayText,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.5.sp,
-                                fontFamily = appFont,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            if (stripMsg == null && !aiBusy && !aiListening && alarmLabel != null) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    ThinIconCanvas(size = 13.dp) {
+                                        val c = GrayText
+                                        drawLine(c, Offset(7.3f, 3.8f), Offset(5.2f, 5.9f), 1.6f, StrokeCap.Round)
+                                        drawLine(c, Offset(16.7f, 3.8f), Offset(18.8f, 5.9f), 1.6f, StrokeCap.Round)
+                                        drawCircle(c, radius = 7.2f, center = Offset(12f, 13.2f), style = stroke24())
+                                        drawPath(path24 { moveTo(12f, 9.8f); lineTo(12f, 13.2f); lineTo(14.4f, 14.9f) }, c, style = stroke24())
+                                        drawLine(c, Offset(5.2f, 19.8f), Offset(3.7f, 21.7f), 1.6f, StrokeCap.Round)
+                                        drawLine(c, Offset(18.8f, 19.8f), Offset(20.3f, 21.7f), 1.6f, StrokeCap.Round)
+                                    }
+                                    Spacer(Modifier.width(7.dp))
+                                    Text(
+                                        alarmLabel.removePrefix("Alarm "),
+                                        color = GrayText,
+                                        fontSize = 11.sp,
+                                        letterSpacing = 1.5.sp,
+                                        fontFamily = appFont,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    stripMsg?.uppercase() ?: stripText,
+                                    color = if (stripMsg != null || aiBusy) Color.White else GrayText,
+                                    fontSize = 11.sp,
+                                    letterSpacing = 1.5.sp,
+                                    fontFamily = appFont,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             Spacer(Modifier.height(4.dp))
                             if (showNotifTop) {
                                 if (replyMode && NotificationStore.replyInput != null) {
@@ -1174,20 +1203,9 @@ fun LightOSScreen() {
                         }
                     }
 
-                    // ---- earpiece line ----
-                    Box(
-                        Modifier.fillMaxWidth().height(22.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            Modifier
-                                .width(pageW * 0.28f)
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(Color(0xFF0A0A0A))
-                                .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50))
-                        )
-                    }
+                    // earpiece line dihilangkan di Android: di preview ia berada di bezel/topbar virtual,
+                    // di layar fisik hanya terlihat melayang. Tinggi layout dipertahankan 22dp.
+                    Spacer(Modifier.height(22.dp))
 
                     // ---- main screen area ----
                     BoxWithConstraints(
@@ -1200,7 +1218,7 @@ fun LightOSScreen() {
                         val previewH = pageH * 0.615f
                         when (view) {
                             LpView.Tools -> {
-                                val labelSize = (previewH.value * labelFontFraction(textSizeId)).sp
+                                val labelSize = (previewH.value * labelFontFraction(textSizeId) * fontScaleFix).sp
                                 val rowH = previewH * rowHeightFraction(textSizeId, folderInner = false)
                                 val rowPx = with(LocalDensity.current) { rowH.toPx() }
                                 var dragIndex by remember { mutableStateOf<Int?>(null) }
@@ -1212,19 +1230,19 @@ fun LightOSScreen() {
                                         Text(
                                             timeText,
                                             color = Color.White,
-                                            fontSize = (previewH.value * 0.10f).sp,
+                                            fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                             fontWeight = FontWeight.Light,
                                             fontFamily = appFont,
-                                            lineHeight = (previewH.value * 0.11f).sp,
+                                            lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                             textAlign = TextAlign.Center,
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                         Text(
                                             dateText,
                                             color = GrayText,
-                                            fontSize = (previewH.value * 0.034f).sp,
+                                            fontSize = (previewH.value * 0.034f * fontScaleFix).sp,
                                             fontFamily = appFont,
-                                            lineHeight = (previewH.value * 0.0425f).sp,
+                                            lineHeight = (previewH.value * 0.0425f * fontScaleFix).sp,
                                             textAlign = TextAlign.Center,
                                             modifier = Modifier.fillMaxWidth()
                                         )
@@ -1339,7 +1357,7 @@ fun LightOSScreen() {
                             }
 
                             LpView.Folder -> {
-                                val labelSize = (previewH.value * labelFontFraction(textSizeId)).sp
+                                val labelSize = (previewH.value * labelFontFraction(textSizeId) * fontScaleFix).sp
                                 val rowH = previewH * rowHeightFraction(textSizeId, folderInner = true)
                                 val rowPx = with(LocalDensity.current) { rowH.toPx() }
                                 var dragIndex by remember { mutableStateOf<Int?>(null) }
@@ -1351,10 +1369,10 @@ fun LightOSScreen() {
                                     Text(
                                         currentFolder.label,
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f).sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f).sp,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Tools }
                                     )
@@ -1503,16 +1521,16 @@ fun LightOSScreen() {
                             }
 
                             LpView.FolderNew -> {
-                                val formFont = (previewH.value * 0.072f).sp
+                                val formFont = (previewH.value * 0.072f * fontScaleFix).sp
                                 val formRowH = previewH * 0.17484f
                                 Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
                                     Text(
                                         "Folder Baru",
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f).sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f).sp,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -1557,16 +1575,16 @@ fun LightOSScreen() {
                             }
 
                             LpView.FolderEdit -> {
-                                val formFont = (previewH.value * 0.072f).sp
+                                val formFont = (previewH.value * 0.072f * fontScaleFix).sp
                                 val formRowH = previewH * 0.17484f
                                 Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
                                     Text(
                                         currentFolder.label,
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f).sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f).sp,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Folder }
                                     )
@@ -1641,10 +1659,10 @@ fun LightOSScreen() {
                                     Text(
                                         "Pengaturan",
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f).sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f).sp,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Tools }
                                     )
@@ -1679,10 +1697,10 @@ fun LightOSScreen() {
                                     Text(
                                         "Tampilan",
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f).sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f).sp,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
@@ -1782,10 +1800,10 @@ fun LightOSScreen() {
                                     Text(
                                         "Perizinan",
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f).sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f).sp,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
@@ -1832,10 +1850,10 @@ fun LightOSScreen() {
                                     Text(
                                         "Notifikasi",
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f).sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f).sp,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
@@ -1869,10 +1887,10 @@ fun LightOSScreen() {
                                     Text(
                                         "Tools",
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f).sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f).sp,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
@@ -1961,7 +1979,7 @@ fun LightOSScreen() {
                             Box(
                                 Modifier
                                     .align(Alignment.TopStart)
-                                    .offset(x = -(zonePad + 1.dp), y = 29.dp)
+                                    .offset(x = -(zonePad + 1.dp), y = 21.dp)
                                     .width(30.dp)
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -2186,7 +2204,7 @@ fun LightOSScreen() {
                             Box(
                                 Modifier
                                     .align(Alignment.CenterStart)
-                                    .offset(x = -(zonePad + 1.dp))
+                                    .offset(x = -(zonePad + 1.dp), y = 5.dp)
                                     .size(30.dp)
                                     .clickable {
                                         gearAnimKey++
