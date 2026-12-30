@@ -50,7 +50,7 @@ jobs:
         run: |
           AAPT2=$ANDROID_HOME/build-tools/35.0.0/aapt2
           APK=app/build/outputs/apk/debug/app-debug.apk
-          $AAPT2 dump xmltree "$APK" AndroidManifest.xml > /tmp/dump.txt 2>/tmp/aapt2err.txt || true
+          $AAPT2 dump xmltree --file AndroidManifest.xml "$APK" > /tmp/dump.txt 2>/tmp/aapt2err.txt || true
           LN=$(wc -l < /tmp/dump.txt)
           SV=$(grep -c 'LightOSNotificationListenerService' /tmp/dump.txt || true)
           ES=$(grep -c 'E: service' /tmp/dump.txt || true)
