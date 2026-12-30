@@ -38,10 +38,14 @@ private fun assetFamily(ctx: Context, base: String): FontFamily {
 val FONT_CYCLE = listOf("sistem", "roboto", "inter", "opensans")
 
 fun fontFamilyFor(ctx: Context, id: String): FontFamily {
+    // "sistem" must display the device's own system font (FontFamily.Default),
+    // exactly as the Android system renders it. The embedded families are only
+    // used when Roboto/Inter/Open Sans is explicitly chosen.
+    if (id == "sistem") return FontFamily.Default
     val base = when (id) {
         "inter" -> "inter"
         "opensans" -> "open_sans"
-        else -> "roboto" // "sistem" and "roboto": embedded Roboto (system font lacks Light)
+        else -> "roboto"
     }
     return familyCache.getOrPut(base) { assetFamily(ctx.applicationContext, base) }
 }
