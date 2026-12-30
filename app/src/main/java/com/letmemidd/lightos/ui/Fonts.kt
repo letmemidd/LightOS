@@ -32,7 +32,7 @@ private class FileFont(
     object Loader : AndroidFont.TypefaceLoader {
         override fun loadBlocking(context: Context, font: AndroidFont): Typeface {
             val f = font as FileFont
-            return ResourcesCompat.getFont(context.resources, f.resId) ?: Typeface.DEFAULT
+            return ResourcesCompat.getFont(context, f.resId) ?: Typeface.DEFAULT
         }
 
         override suspend fun awaitLoad(context: Context, font: AndroidFont): Typeface =
