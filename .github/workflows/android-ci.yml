@@ -40,14 +40,16 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
-      - name: TEMP audit v3 merged manifest
+      - name: TEMP audit v4 aapt2 debug
         run: |
-          ./gradlew :app:processReleaseMainManifest > /dev/null 2>&1 || true
-          MF=$(find app/build/intermediates/merged_manifests/release -name AndroidManifest.xml | head -1)
-          MS=$(grep -c 'LightOSNotificationListenerService' "$MF" 2>/dev/null || true)
-          MP=$(grep -c 'BindNotificationListenerService' "$MF" 2>/dev/null || true)
-          ML=$(grep -c 'label="LightOS"' "$MF" 2>/dev/null || true)
-          echo "::error::AUDIT3 file=$MF svc=$MS perm=$MP label=$ML"
+          AAPT2=$ANDROID_HOME/build-tools/35.0.0/aapt2
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          $AAPT2 dump xmltree "$APK" AndroidManifest.xml > /tmp/dump.txt 2>/tmp/aapt2err.txt || true
+          LN=$(wc -l < /tmp/dump.txt)
+          SV=$(grep -c 'LightOSNotificationListenerService' /tmp/dump.txt || true)
+          ES=$(grep -c 'E: service' /tmp/dump.txt || true)
+          ER=$(head -c 90 /tmp/aapt2err.txt | tr '\n' ' ')
+          echo "::error::AUDIT4 lines=$LN svc=$SV services=$ES err=$ER"
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
