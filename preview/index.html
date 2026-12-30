@@ -1426,6 +1426,8 @@
     const outside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
     if(outside) runGestureFunction(gestureAssign.ketuk2);
   });
+  function wakeScreen(){ phoneEl.classList.remove('screen-off'); }
+  function turnOffScreen(){ phoneEl.classList.add('screen-off'); }
   $('#screenOffLayer').addEventListener('click', wakeScreen);
   const powerBtnEl = document.querySelector('.gt-btn-power');
   if(powerBtnEl) powerBtnEl.addEventListener('click', ()=>{
