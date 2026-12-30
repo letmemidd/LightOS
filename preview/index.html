@@ -218,7 +218,7 @@
   .mini-batt-btn{height:auto; min-height:18px}
   .mini-batt-pct.hide{display:none}
   .mini-status::before,.mini-status::after{content:""; position:absolute; left:6px; right:6px; height:1px; background:rgba(255,255,255,.18); pointer-events:none}
-  .mini-status::before{top:-6px}
+  .mini-status::before{top:-7.5px}
   .mini-status::after{bottom:-6px}
   .mini-batt-bolt{display:none}
   .mini-batt-btn.charging .mini-batt-bolt{display:block}
@@ -263,7 +263,7 @@
   .view[hidden]{display:none !important}
 
   .tools-head{display:block; text-align:center; padding-bottom:16px; padding-bottom:4.2cqh}
-  #view-folder .tools-head,#view-folder-edit .tools-head,#view-settings .tools-head,#view-settings-display .tools-head,#view-settings-perizinan .tools-head,#view-settings-notif .tools-head,#view-settings-gesture .tools-head,#view-settings-tools .tools-head,#view-ai .tools-head{cursor:pointer}
+  #view-folder .tools-head,#view-folder-edit .tools-head,#view-settings .tools-head,#view-settings-display .tools-head,#view-settings-perizinan .tools-head,#view-settings-notif .tools-head,#view-settings-gesture .tools-head,#view-settings-tools .tools-head,#view-settings-asisten .tools-head,#view-ai .tools-head{cursor:pointer}
   #toolsHead{user-select:none; -webkit-user-select:none}
   .tools-time{font-size:clamp(30px,8vw,38px); font-size:10cqh; font-weight:300; line-height:1.1}
   .tools-date{font-size:13px; font-size:3.4cqh; line-height:1.25; color:#a1a1aa; margin-top:5px; margin-top:1.3cqh; text-align:center}
@@ -415,6 +415,22 @@
   #view-settings.label-small .toggle,#view-settings-display.label-small .toggle,#view-settings-notif.label-small .toggle,#view-settings-gesture.label-small .toggle,#view-settings-tools.label-small .toggle,#view-settings-perizinan.label-small .toggle{font-size:10px}
   #view-settings.label-large .toggle,#view-settings-display.label-large .toggle,#view-settings-notif.label-large .toggle,#view-settings-gesture.label-large .toggle,#view-settings-tools.label-large .toggle,#view-settings-perizinan.label-large .toggle{font-size:14px}
   #view-settings-perizinan .toggle{min-width:64px}
+  #view-settings-asisten .config-row{font-size:12px}
+  #view-settings-asisten .toggle{font-size:12px}
+  #view-settings-asisten.label-small .config-row{font-size:10px;padding-top:9px;padding-bottom:9px}
+  #view-settings-asisten.label-large .config-row{font-size:14px;padding-top:12px;padding-bottom:12px}
+  #view-settings-asisten.label-small .toggle{font-size:10px}
+  #view-settings-asisten.label-large .toggle{font-size:14px}
+  #view-settings-asisten.label-small .settings-label{font-size:10px}
+  #view-settings-asisten.label-large .settings-label{font-size:14px}
+  .as-input{flex:1 1 auto; min-width:0; margin-left:12px; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.25); border-radius:99px; padding:6px 12px; color:#fff; font-size:12px; font-family:inherit; text-align:right}
+  .as-input:focus{outline:none; border-color:rgba(255,255,255,.6)}
+  .as-input.left{text-align:left}
+  .as-note{margin:2px 4px 8px; font-size:11px; line-height:1.45; color:#8b8b93}
+  .as-lesson{display:flex; align-items:center; gap:8px; padding:8px 4px; border-bottom:1px solid rgba(255,255,255,.09); font-size:12px}
+  .as-lesson span{flex:1 1 auto; min-width:0}
+  .as-lesson .toggle{min-width:0; padding:4px 9px; font-size:11px}
+  .as-empty{padding:10px 4px; font-size:12px; color:#71717a}
   .detail{position:absolute; inset:0; background:#050505; padding:22px 20px; display:flex; flex-direction:column; z-index:5}
   .detail[hidden]{display:none !important}
   .detail h3{margin:34px 0 10px; font-size:30px; font-weight:400}
@@ -610,6 +626,7 @@
               <div class="config-row settings-menu-row" data-goto="settings-perizinan" role="button" title="Buka perizinan"><span>Perizinan</span></div>
               <div class="config-row settings-menu-row" data-goto="settings-gesture" role="button" title="Buka pengaturan gestur"><span>Gestur</span></div>
               <div class="config-row settings-menu-row" data-goto="settings-tools" role="button" title="Buka pengaturan tools"><span>Tools</span></div>
+              <div class="config-row settings-menu-row" data-goto="settings-asisten" role="button" title="Buka pengaturan asisten"><span>Asisten</span></div>
             </div>
           </section>
 
@@ -655,6 +672,48 @@
             <div class="tools-head"><div><div class="tools-time">Tools</div></div></div>
             <div class="tool-scroll">
               <div id="configList"></div>
+            </div>
+          </section>
+
+          <section class="view" id="view-settings-asisten" hidden>
+            <div class="tools-head"><div><div class="tools-time">Asisten</div></div></div>
+            <div class="tool-scroll">
+              <div class="settings-label">Persona</div>
+              <div class="config-row"><span>Nama</span><input type="text" class="as-input" id="asNameInput" value="Asisten" maxlength="24" aria-label="Nama asisten"></div>
+              <div class="config-row"><span>Peran</span><input type="text" class="as-input left" id="asRoleInput" placeholder="Teman belajar yang sabar" maxlength="80" aria-label="Peran asisten"></div>
+              <div class="config-row"><span>Gaya Bahasa</span><span class="seg-dark" id="asStyleSeg"><button type="button" class="toggle" data-style="formal" aria-pressed="false">Formal</button><button type="button" class="toggle" data-style="netral" aria-pressed="true">Netral</button><button type="button" class="toggle" data-style="santai" aria-pressed="false">Santai</button></span></div>
+              <div class="config-row"><span>Humor</span><button type="button" class="toggle" id="asHumorToggle" aria-pressed="false">Mati</button></div>
+              <div class="config-row"><span>Emoji</span><button type="button" class="toggle" id="asEmojiToggle" aria-pressed="false">Mati</button></div>
+
+              <div class="settings-label">Model</div>
+              <div class="config-row"><span>Sumber</span><button type="button" class="toggle" id="asSourceBtn" title="Ketuk untuk berganti sumber">Model Lokal</button></div>
+              <div class="config-row" id="asLocalRow"><span>Model Lokal</span><button type="button" class="toggle" id="asDownloadBtn">Belum Diunduh</button></div>
+              <div class="config-row" id="asApiRow" hidden><span>Kunci API</span><input type="password" class="as-input" id="asApiKeyInput" placeholder="sk-…" aria-label="Kunci API"></div>
+              <div class="config-row"><span>Kreativitas</span><span class="seg-dark" id="asTempSeg"><button type="button" class="toggle" data-temp="rendah" aria-pressed="false">Rendah</button><button type="button" class="toggle" data-temp="sedang" aria-pressed="true">Sedang</button><button type="button" class="toggle" data-temp="tinggi" aria-pressed="false">Tinggi</button></span></div>
+              <div class="config-row"><span>Panjang Jawaban</span><span class="seg-dark" id="asLenSeg"><button type="button" class="toggle" data-len="singkat" aria-pressed="false">Singkat</button><button type="button" class="toggle" data-len="sedang" aria-pressed="true">Sedang</button><button type="button" class="toggle" data-len="panjang" aria-pressed="false">Panjang</button></span></div>
+              <p class="as-note" id="asModelNote">Model lokal belum terpasang — asisten masih memakai jawaban contoh. Unduh model (±2,4 GB) untuk menjalankan AI sepenuhnya di perangkat.</p>
+
+              <div class="settings-label">Suara</div>
+              <div class="config-row"><span>Output Suara</span><button type="button" class="toggle" id="asVoiceToggle" aria-pressed="true">Aktif</button></div>
+              <div class="config-row"><span>Suara</span><button type="button" class="toggle" id="asVoiceBtn">Sistem</button></div>
+              <div class="config-row"><span>Kecepatan</span><span class="seg-dark" id="asRateSeg"><button type="button" class="toggle" data-rate="0.8" aria-pressed="false">Pelan</button><button type="button" class="toggle" data-rate="1" aria-pressed="true">Normal</button><button type="button" class="toggle" data-rate="1.25" aria-pressed="false">Cepat</button></span></div>
+              <div class="config-row"><span>Nada</span><span class="seg-dark" id="asPitchSeg"><button type="button" class="toggle" data-pitch="0.8" aria-pressed="false">Rendah</button><button type="button" class="toggle" data-pitch="1" aria-pressed="true">Normal</button><button type="button" class="toggle" data-pitch="1.2" aria-pressed="false">Tinggi</button></span></div>
+              <div class="config-row"><span>Contoh Suara</span><button type="button" class="toggle" id="asVoiceTestBtn">Tes</button></div>
+
+              <div class="settings-label">Memori &amp; Pelajaran</div>
+              <div class="config-row"><span>Ingatan Aktif</span><button type="button" class="toggle" id="asMemoryToggle" aria-pressed="true">Aktif</button></div>
+              <div class="config-row"><span>Tawarkan Belajar</span><button type="button" class="toggle" id="asOfferToggle" aria-pressed="true">Aktif</button></div>
+              <div class="config-row"><span>Jujur Tidak Tahu</span><button type="button" class="toggle" id="asHonestToggle" aria-pressed="true">Aktif</button></div>
+              <p class="as-note">Ajari dengan mengetik “pelajari: …” di percakapan, atau tambahkan di sini. Kalau ditanya yang belum tahu, asisten menjawab jujur — lalu penjelasanmu bisa disimpan jadi pelajaran.</p>
+              <div id="asLessons"><div class="as-empty">Belum ada pelajaran.</div></div>
+              <div class="config-row"><span>Ajari Baru</span><input type="text" class="as-input left" id="asTeachInput" placeholder="Tulis pelajaran…" maxlength="160" aria-label="Pelajaran baru"></div>
+              <div class="config-row"><span>Simpan Pelajaran</span><button type="button" class="toggle" id="asTeachBtn">Simpan</button></div>
+              <div class="config-row"><span>Ekspor Memori</span><button type="button" class="toggle" id="asExportBtn">Unduh</button></div>
+              <div class="config-row"><span>Hapus Semua Memori</span><button type="button" class="toggle" id="asWipeBtn">Hapus</button></div>
+
+              <div class="settings-label">Privasi</div>
+              <div class="config-row"><span>Memori Hanya di Perangkat</span><button type="button" class="toggle" id="asLocalOnlyToggle" aria-pressed="true">Aktif</button></div>
+              <p class="as-note">Pelajaran dan pengaturan disimpan lokal di perangkat ini. Tidak ada yang dikirim ke server kecuali kamu memakai API eksternal.</p>
             </div>
           </section>
 
@@ -1219,7 +1278,7 @@
   // Ketuk judul Pengaturan = kembali (subhalaman -> menu Pengaturan, menu -> homescreen)
   const settingsHeadEl = document.querySelector('#view-settings .tools-head');
   if(settingsHeadEl) settingsHeadEl.addEventListener('click', ()=>showView('tools'));
-  ['settings-display','settings-perizinan','settings-gesture','settings-tools'].forEach(v=>{
+  ['settings-display','settings-perizinan','settings-gesture','settings-tools','settings-asisten'].forEach(v=>{
     const h = document.querySelector('#view-' + v + ' .tools-head');
     if(h) h.addEventListener('click', ()=>showView('settings'));
   });
@@ -1348,7 +1407,7 @@
   function showView(name){
     if(name === 'config') name = 'settings';
     currentView = name;
-    ['tools','folder','folder-new','folder-edit','drawer','settings','settings-display','settings-gesture','settings-tools','settings-perizinan','ai'].forEach(v=>{ $('#view-'+v).hidden = (v!==name); });
+    ['tools','folder','folder-new','folder-edit','drawer','settings','settings-display','settings-gesture','settings-tools','settings-perizinan','settings-asisten','ai'].forEach(v=>{ $('#view-'+v).hidden = (v!==name); });
     $('#detail').hidden = true;
     document.querySelectorAll('#viewSeg button').forEach(b=>b.classList.toggle('active', b.dataset.view===name || (b.dataset.view==='tools' && (name==='folder' || name==='folder-new' || name==='folder-edit')) || (b.dataset.view==='config' && name.indexOf('settings')===0)));
     requestAnimationFrame(()=>{ updateScrollDots(); updateFolderDots(); });
@@ -1825,7 +1884,7 @@
         b.classList.toggle('on', on);
         b.setAttribute('aria-pressed', String(on));
       });
-      ['#view-tools','#view-folder','#view-settings','#view-settings-display','#view-settings-notif','#view-settings-gesture','#view-settings-tools','#view-settings-perizinan'].forEach(sel=>{
+      ['#view-tools','#view-folder','#view-settings','#view-settings-display','#view-settings-notif','#view-settings-gesture','#view-settings-tools','#view-settings-perizinan','#view-settings-asisten'].forEach(sel=>{
         const vt = $(sel);
         if(!vt) return;
         vt.classList.remove('label-small','label-large');
@@ -1915,7 +1974,12 @@
   function aiSpeak(text){
     if(!aiVoiceOn || !('speechSynthesis' in window)) return;
     try{
-      const u = new SpeechSynthesisUtterance(text); u.lang = 'id-ID'; u.rate = 1;
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'id-ID';
+      u.rate = asState.rate; u.pitch = asState.pitch;
+      const vs = window.speechSynthesis.getVoices();
+      const pick = vs.find(v=>v.name === asState.voiceName) || vs.find(v=>/id/i.test(v.lang)) || vs[0];
+      if(pick) u.voice = pick;
       window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
     }catch(e){}
   }
@@ -1979,13 +2043,212 @@
       if(i >= words.length) aiFinish(false);
     }, 85);
   }
+  const AS_KEY = 'lightos.asisten.v1';
+  let asState = {
+    name:'Asisten', role:'', style:'netral', humor:false, emoji:false,
+    source:'lokal', temp:'sedang', len:'sedang',
+    voiceName:'', voiceOn:true, rate:1, pitch:1,
+    memory:true, offer:true, honest:true, localOnly:true, apiKey:'', lessons:[]
+  };
+  try{ const savedAs = JSON.parse(localStorage.getItem(AS_KEY) || 'null'); if(savedAs) asState = Object.assign(asState, savedAs); }catch(e){}
+  function asSave(){ try{ localStorage.setItem(AS_KEY, JSON.stringify(asState)); }catch(e){} }
+  function asTone(kind){
+    const s = asState.style;
+    if(kind === 'teach') return s === 'formal' ? 'Baik, saya pelajari: ' : s === 'santai' ? 'Oke, sudah saya hafal: ' : 'Siap, saya pelajari: ';
+    if(kind === 'recall') return s === 'formal' ? 'Berdasarkan yang tersimpan: ' : s === 'santai' ? 'Saya ingat kok: ' : 'Menurut yang saya pelajari: ';
+    if(kind === 'unknown') return s === 'formal' ? 'Mohon maaf, saya belum mengetahuinya.' : s === 'santai' ? 'Wah, itu saya belum tahu.' : 'Maaf, saya belum tahu itu.';
+    return '';
+  }
+  function asDecorate(text){ return asState.emoji ? text + ' 🙂' : text; }
+  function asLessonWords(l){ return l.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w=>w.length > 3); }
+  function asRecall(q){
+    const t = ' ' + q.toLowerCase() + ' ';
+    let best = null, bestScore = 0;
+    asState.lessons.forEach(l=>{
+      const ws = asLessonWords(l); if(!ws.length) return;
+      const hits = ws.filter(w=>t.includes(w)).length;
+      const score = hits / ws.length;
+      if(score > bestScore){ bestScore = score; best = l; }
+    });
+    return (best && bestScore >= 0.34) ? best : null;
+  }
+  function asAddLesson(text){
+    const clean = String(text || '').trim(); if(!clean) return false;
+    if(!asState.lessons.some(l=>l.toLowerCase() === clean.toLowerCase())){
+      asState.lessons.push(clean);
+      asSave(); asRenderLessons();
+    }
+    return true;
+  }
   function aiMockAnswer(q){
     const t = q.toLowerCase();
-    if(t.includes('alarm')) return 'Alarm berikutnya pukul 06:00.';
-    if(t.includes('cuaca')) return 'Di Kudus hari ini cerah, sekitar 29 derajat.';
-    if(t.includes('belajar') || t.includes('ingat')) return 'Siap — pengingatnya saya catat.';
-    return 'Baik, saya mengerti. Saya bantu selesaikan itu.';
+    const teach = q.match(/pelajari\s*:\s*(.+)/i);
+    if(teach && asState.memory && asAddLesson(teach[1])){
+      return asDecorate(asTone('teach') + '“' + teach[1].trim() + '”.');
+    }
+    if(asState.memory){
+      const hit = asRecall(q);
+      if(hit) return asDecorate(asTone('recall') + hit);
+    }
+    if(t.includes('alarm')) return asDecorate('Alarm berikutnya pukul 06:00.');
+    if(t.includes('cuaca')) return asDecorate('Di Kudus hari ini cerah, sekitar 29 derajat.');
+    if(t.includes('belajar') || t.includes('ingat')) return asDecorate('Siap — pengingatnya saya catat.');
+    if(asState.honest){
+      let a = asTone('unknown');
+      if(asState.humor) a += ' Masih harus banyak belajar nih.';
+      if(asState.offer) a += ' Kalau kamu tahu, ajari saya dengan mengetik “pelajari: …”.';
+      return asDecorate(a);
+    }
+    return asDecorate('Baik, saya mengerti. Saya bantu selesaikan itu.');
   }
+  // --- Pengaturan Asisten (preview) ---
+  const asNameInput = $('#asNameInput'), asRoleInput = $('#asRoleInput');
+  function asSetToggle(btn, on){ if(!btn) return; btn.setAttribute('aria-pressed', String(on)); btn.textContent = on ? 'Aktif' : 'Mati'; }
+  function asSegSync(segSel, activeVal){
+    document.querySelectorAll(segSel + ' .toggle').forEach(b=>{
+      const v = b.dataset.style || b.dataset.temp || b.dataset.len || b.dataset.rate || b.dataset.pitch;
+      b.setAttribute('aria-pressed', String(v === activeVal));
+    });
+  }
+  function asRenderLessons(){
+    const box = $('#asLessons'); if(!box) return;
+    box.innerHTML = '';
+    if(!asState.lessons.length){ box.innerHTML = '<div class="as-empty">Belum ada pelajaran.</div>'; return; }
+    asState.lessons.forEach((l, idx)=>{
+      const row = document.createElement('div'); row.className = 'as-lesson';
+      const span = document.createElement('span'); span.textContent = l;
+      const del = document.createElement('button'); del.type = 'button'; del.className = 'toggle'; del.textContent = 'Hapus';
+      del.addEventListener('click', ()=>{ asState.lessons.splice(idx, 1); asSave(); asRenderLessons(); });
+      row.appendChild(span); row.appendChild(del); box.appendChild(row);
+    });
+  }
+  function asSyncUI(){
+    aiVoiceOn = asState.voiceOn !== false;
+    if(aiVoiceBtn){ aiVoiceBtn.classList.toggle('off', !aiVoiceOn); aiVoiceBtn.setAttribute('aria-pressed', String(aiVoiceOn)); }
+    if(asNameInput) asNameInput.value = asState.name;
+    const aiTitle = document.querySelector('#view-ai .tools-time');
+    if(aiTitle) aiTitle.textContent = asState.name;
+    if(asRoleInput) asRoleInput.value = asState.role;
+    asSegSync('#asStyleSeg', asState.style);
+    asSegSync('#asTempSeg', asState.temp);
+    asSegSync('#asLenSeg', asState.len);
+    asSegSync('#asRateSeg', String(asState.rate));
+    asSegSync('#asPitchSeg', String(asState.pitch));
+    asSetToggle($('#asHumorToggle'), asState.humor);
+    asSetToggle($('#asEmojiToggle'), asState.emoji);
+    asSetToggle($('#asVoiceToggle'), aiVoiceOn);
+    asSetToggle($('#asMemoryToggle'), asState.memory);
+    asSetToggle($('#asOfferToggle'), asState.offer);
+    asSetToggle($('#asHonestToggle'), asState.honest);
+    asSetToggle($('#asLocalOnlyToggle'), asState.localOnly);
+    const srcBtn = $('#asSourceBtn');
+    if(srcBtn) srcBtn.textContent = asState.source === 'api' ? 'API Eksternal' : 'Model Lokal';
+    const localRow = $('#asLocalRow'), apiRow = $('#asApiRow');
+    if(localRow) localRow.hidden = asState.source !== 'lokal';
+    if(apiRow) apiRow.hidden = asState.source !== 'api';
+    const apiInput = $('#asApiKeyInput'); if(apiInput) apiInput.value = asState.apiKey || '';
+    const voiceBtn = $('#asVoiceBtn'); if(voiceBtn) voiceBtn.textContent = asState.voiceName || 'Sistem';
+    asRenderLessons();
+  }
+  if(asNameInput) asNameInput.addEventListener('input', ()=>{
+    asState.name = asNameInput.value.trim() || 'Asisten'; asSave();
+    const t = document.querySelector('#view-ai .tools-time'); if(t) t.textContent = asState.name;
+  });
+  if(asRoleInput) asRoleInput.addEventListener('input', ()=>{ asState.role = asRoleInput.value; asSave(); });
+  document.querySelectorAll('#asStyleSeg .toggle').forEach(b=>b.addEventListener('click', ()=>{ asState.style = b.dataset.style; asSave(); asSegSync('#asStyleSeg', b.dataset.style); }));
+  document.querySelectorAll('#asTempSeg .toggle').forEach(b=>b.addEventListener('click', ()=>{ asState.temp = b.dataset.temp; asSave(); asSegSync('#asTempSeg', b.dataset.temp); }));
+  document.querySelectorAll('#asLenSeg .toggle').forEach(b=>b.addEventListener('click', ()=>{ asState.len = b.dataset.len; asSave(); asSegSync('#asLenSeg', b.dataset.len); }));
+  document.querySelectorAll('#asRateSeg .toggle').forEach(b=>b.addEventListener('click', ()=>{ asState.rate = parseFloat(b.dataset.rate); asSave(); asSegSync('#asRateSeg', b.dataset.rate); }));
+  document.querySelectorAll('#asPitchSeg .toggle').forEach(b=>b.addEventListener('click', ()=>{ asState.pitch = parseFloat(b.dataset.pitch); asSave(); asSegSync('#asPitchSeg', b.dataset.pitch); }));
+  [['#asHumorToggle','humor'],['#asEmojiToggle','emoji'],['#asMemoryToggle','memory'],['#asOfferToggle','offer'],['#asHonestToggle','honest'],['#asLocalOnlyToggle','localOnly']].forEach(([sel,key])=>{
+    const btn = $(sel); if(!btn) return;
+    btn.addEventListener('click', ()=>{ asState[key] = !asState[key]; asSave(); asSetToggle(btn, asState[key]); });
+  });
+  const asVoiceToggleBtn = $('#asVoiceToggle');
+  if(asVoiceToggleBtn) asVoiceToggleBtn.addEventListener('click', ()=>{
+    aiVoiceOn = !aiVoiceOn; asState.voiceOn = aiVoiceOn; asSave();
+    if(aiVoiceBtn){ aiVoiceBtn.classList.toggle('off', !aiVoiceOn); aiVoiceBtn.setAttribute('aria-pressed', String(aiVoiceOn)); }
+    if(!aiVoiceOn && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    asSetToggle(asVoiceToggleBtn, aiVoiceOn);
+  });
+  const asSourceBtn = $('#asSourceBtn');
+  if(asSourceBtn) asSourceBtn.addEventListener('click', ()=>{
+    asState.source = asState.source === 'api' ? 'lokal' : 'api'; asSave();
+    asSourceBtn.textContent = asState.source === 'api' ? 'API Eksternal' : 'Model Lokal';
+    const localRow = $('#asLocalRow'), apiRow = $('#asApiRow'), note = $('#asModelNote');
+    if(localRow) localRow.hidden = asState.source !== 'lokal';
+    if(apiRow) apiRow.hidden = asState.source !== 'api';
+    if(note) note.textContent = asState.source === 'api'
+      ? 'Lengkapi kunci API provider-mu. Jawaban diambil dari API eksternal — butuh internet.'
+      : 'Model lokal belum terpasang — asisten masih memakai jawaban contoh. Unduh model (±2,4 GB) untuk menjalankan AI sepenuhnya di perangkat.';
+  });
+  const asApiKeyInput = $('#asApiKeyInput');
+  if(asApiKeyInput) asApiKeyInput.addEventListener('input', ()=>{ asState.apiKey = asApiKeyInput.value; asSave(); });
+  const asDownloadBtn = $('#asDownloadBtn');
+  if(asDownloadBtn) asDownloadBtn.addEventListener('click', ()=>{
+    if(asDownloadBtn.getAttribute('aria-pressed') === 'true') return;
+    let p = 0;
+    const iv = setInterval(()=>{
+      p += 20;
+      asDownloadBtn.textContent = p >= 100 ? 'Siap · 2,4 GB' : 'Mengunduh ' + p + '%';
+      if(p >= 100){
+        clearInterval(iv);
+        asDownloadBtn.setAttribute('aria-pressed', 'true');
+        const note = $('#asModelNote');
+        if(note) note.textContent = 'Model lokal siap (simulasi preview — di Android unduhan sungguhan akan tersimpan di perangkat).';
+      }
+    }, 250);
+  });
+  const asVoiceBtn = $('#asVoiceBtn');
+  if(asVoiceBtn) asVoiceBtn.addEventListener('click', ()=>{
+    const vs = ('speechSynthesis' in window) ? window.speechSynthesis.getVoices() : [];
+    const names = vs.length ? vs.map(v=>v.name) : ['Sistem', 'Suara 1', 'Suara 2'];
+    const i = names.indexOf(asState.voiceName);
+    asState.voiceName = names[(i + 1) % names.length] || '';
+    if(asState.voiceName === 'Sistem') asState.voiceName = '';
+    asSave();
+    asVoiceBtn.textContent = asState.voiceName || 'Sistem';
+  });
+  if('speechSynthesis' in window && window.speechSynthesis.addEventListener) window.speechSynthesis.addEventListener('voiceschanged', ()=>{
+    const vb = $('#asVoiceBtn'); if(vb && !asState.voiceName) vb.textContent = 'Sistem';
+  });
+  const asVoiceTestBtn = $('#asVoiceTestBtn');
+  if(asVoiceTestBtn) asVoiceTestBtn.addEventListener('click', ()=>{
+    if(!('speechSynthesis' in window)) return;
+    try{
+      const u = new SpeechSynthesisUtterance('Halo, saya ' + asState.name + '. Ini contoh suara saya.');
+      u.lang = 'id-ID'; u.rate = asState.rate; u.pitch = asState.pitch;
+      const vs = window.speechSynthesis.getVoices();
+      const pick = vs.find(v=>v.name === asState.voiceName) || vs.find(v=>/id/i.test(v.lang)) || vs[0];
+      if(pick) u.voice = pick;
+      window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
+    }catch(e){}
+  });
+  const asTeachInput = $('#asTeachInput'), asTeachBtn = $('#asTeachBtn');
+  function asTeachFromInput(){
+    if(asAddLesson(asTeachInput ? asTeachInput.value : '')){
+      if(asTeachInput) asTeachInput.value = '';
+      setStripTempHTML(STRIP_ICONS.mic, 'Pelajaran disimpan');
+    }
+  }
+  if(asTeachBtn) asTeachBtn.addEventListener('click', asTeachFromInput);
+  if(asTeachInput) asTeachInput.addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); asTeachFromInput(); } });
+  const asExportBtn = $('#asExportBtn');
+  if(asExportBtn) asExportBtn.addEventListener('click', ()=>{
+    try{
+      const blob = new Blob([JSON.stringify({nama:asState.name, peran:asState.role, gaya:asState.style, pelajaran:asState.lessons}, null, 2)], {type:'application/json'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = 'lightos-asisten.json'; a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+    }catch(e){}
+  });
+  const asWipeBtn = $('#asWipeBtn');
+  if(asWipeBtn) asWipeBtn.addEventListener('click', ()=>{
+    asState.lessons = []; asSave(); asRenderLessons();
+    setStripTempHTML(STRIP_ICONS.mic, 'Memori dihapus');
+  });
+  asSyncUI();
+
   aiMicBtn.addEventListener('click', ()=>{
     if(aiBusy) return;
     aiBusy = true;
@@ -2195,6 +2458,7 @@
     aiVoiceBtn.classList.toggle('off', !aiVoiceOn);
     aiAnimateVoice(aiVoiceOn);
     aiVoiceBtn.setAttribute('aria-pressed', String(aiVoiceOn));
+    asState.voiceOn = aiVoiceOn; asSave(); asSetToggle($('#asVoiceToggle'), aiVoiceOn);
     if(!aiVoiceOn && 'speechSynthesis' in window) window.speechSynthesis.cancel();
   });
   aiLatest.addEventListener('click', ()=>{

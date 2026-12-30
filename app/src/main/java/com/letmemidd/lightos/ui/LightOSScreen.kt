@@ -40,6 +40,10 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -159,7 +163,7 @@ import kotlin.math.roundToInt
 
 private data class ToolDef(val id: String, val label: String, val desc: String)
 
-private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, ConfigGesture, AiFull, Detail }
+private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, ConfigGesture, ConfigAssistant, AiFull, Detail }
 
 private enum class KnobMode { Nav, Volume, Bright }
 private enum class VolSub { Normal, Vibrate, Silent }
@@ -338,6 +342,28 @@ private fun loadFontId(ctx: Context): String {
 private fun saveFontId(ctx: Context, id: String) {
     lightosPrefs(ctx).edit().putString("font_id", id).apply()
 }
+
+private fun loadAsString(ctx: Context, key: String, def: String): String =
+    lightosPrefs(ctx).getString(key, def) ?: def
+private fun saveAsString(ctx: Context, key: String, v: String) =
+    lightosPrefs(ctx).edit().putString(key, v).apply()
+private fun loadAsBool(ctx: Context, key: String, def: Boolean): Boolean =
+    lightosPrefs(ctx).getBoolean(key, def)
+private fun saveAsBool(ctx: Context, key: String, v: Boolean) =
+    lightosPrefs(ctx).edit().putBoolean(key, v).apply()
+private fun loadAsFloat(ctx: Context, key: String, def: Float): Float =
+    lightosPrefs(ctx).getFloat(key, def)
+private fun saveAsFloat(ctx: Context, key: String, v: Float) =
+    lightosPrefs(ctx).edit().putFloat(key, v).apply()
+private fun loadAsLessons(ctx: Context): List<String> {
+    val raw = lightosPrefs(ctx).getString("as_lessons", "[]") ?: "[]"
+    return try {
+        val arr = JSONArray(raw)
+        List(arr.length()) { arr.optString(it) }.filter { it.isNotBlank() }
+    } catch (e: Exception) { emptyList() }
+}
+private fun saveAsLessons(ctx: Context, lessons: List<String>) =
+    lightosPrefs(ctx).edit().putString("as_lessons", JSONArray(lessons).toString()).apply()
 
 private val GESTURE_OPTIONS = listOf(
     "none" to "Tidak ada", "back" to "Kembali", "drawer" to "Semua Aplikasi",
@@ -559,13 +585,68 @@ private val AI_SAMPLES = listOf(
     Pair("Jam berapa alarm berikutnya?", "Alarm berikutnya pukul 06:00.")
 )
 
-private fun aiMockAnswer(q: String): String {
+private fun asTone(kind: String, style: String): String = when (kind) {
+    "teach" -> when (style) {
+        "formal" -> "Baik, saya pelajari: "
+        "santai" -> "Oke, sudah saya hafal: "
+        else -> "Siap, saya pelajari: "
+    }
+    "recall" -> when (style) {
+        "formal" -> "Berdasarkan yang tersimpan: "
+        "santai" -> "Saya ingat kok: "
+        else -> "Menurut yang saya pelajari: "
+    }
+    "unknown" -> when (style) {
+        "formal" -> "Mohon maaf, saya belum mengetahuinya."
+        "santai" -> "Wah, itu saya belum tahu."
+        else -> "Maaf, saya belum tahu itu."
+    }
+    else -> ""
+}
+
+private fun asRecall(lessons: List<String>, q: String): String? {
+    val t = " " + q.lowercase(Locale.forLanguageTag("id-ID")) + " "
+    var best: String? = null
+    var bestScore = 0f
+    for (l in lessons) {
+        val ws = l.lowercase(Locale.forLanguageTag("id-ID"))
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length > 3 }
+        if (ws.isEmpty()) continue
+        val hits = ws.count { t.contains(it) }
+        val score = hits.toFloat() / ws.size
+        if (score > bestScore) { bestScore = score; best = l }
+    }
+    return if (best != null && bestScore >= 0.34f) best else null
+}
+
+private fun aiMockAnswer(
+    q: String,
+    lessons: List<String>,
+    style: String,
+    humor: Boolean,
+    emoji: Boolean,
+    memory: Boolean,
+    offer: Boolean,
+    honest: Boolean
+): String {
     val t = q.lowercase(Locale.forLanguageTag("id-ID"))
+    fun decorate(v: String): String = if (emoji) v + " 🙂" else v
+    if (memory) {
+        asRecall(lessons, q)?.let { return decorate(asTone("recall", style) + it) }
+    }
     return when {
-        t.contains("alarm") -> "Alarm berikutnya pukul 06:00."
-        t.contains("cuaca") -> "Di Kudus hari ini cerah, sekitar 29 derajat."
-        t.contains("belajar") || t.contains("ingat") -> "Siap — pengingatnya saya catat."
-        else -> "Baik, saya mengerti. Saya bantu selesaikan itu."
+        t.contains("alarm") -> decorate("Alarm berikutnya pukul 06:00.")
+        t.contains("cuaca") -> decorate("Di Kudus hari ini cerah, sekitar 29 derajat. Cocok untuk jalan sore.")
+        t.contains("belajar") || t.contains("ingat") -> decorate("Siap — pengingatnya saya catat.")
+        honest -> {
+            var a = asTone("unknown", style)
+            if (humor) a += " Masih harus banyak belajar nih."
+            if (offer) a += " Kalau kamu tahu, ajari saya dengan mengetik “pelajari: …”."
+            decorate(a)
+        }
+        else -> decorate("Baik, saya mengerti. Saya bantu selesaikan itu.")
     }
 }
 
@@ -763,6 +844,24 @@ fun LightOSScreen() {
     var aiCurrentQ by remember { mutableStateOf("") }
     var aiInput by remember { mutableStateOf("") }
     var voiceOn by remember { mutableStateOf(loadVoiceOn(ctx)) }
+    var asName by remember { mutableStateOf(loadAsString(ctx, "as_name", "Asisten").ifBlank { "Asisten" }) }
+    var asRole by remember { mutableStateOf(loadAsString(ctx, "as_role", "")) }
+    var asStyle by remember { mutableStateOf(loadAsString(ctx, "as_style", "netral")) }
+    var asHumor by remember { mutableStateOf(loadAsBool(ctx, "as_humor", false)) }
+    var asEmoji by remember { mutableStateOf(loadAsBool(ctx, "as_emoji", false)) }
+    var asSource by remember { mutableStateOf(loadAsString(ctx, "as_source", "lokal")) }
+    var asModelReady by remember { mutableStateOf(loadAsBool(ctx, "as_model_ready", false)) }
+    var asApiKey by remember { mutableStateOf(loadAsString(ctx, "as_api_key", "")) }
+    var asTemp by remember { mutableStateOf(loadAsString(ctx, "as_temp", "sedang")) }
+    var asLen by remember { mutableStateOf(loadAsString(ctx, "as_len", "sedang")) }
+    var asVoiceName by remember { mutableStateOf(loadAsString(ctx, "as_voice_name", "")) }
+    var asRate by remember { mutableStateOf(loadAsFloat(ctx, "as_rate", 1f)) }
+    var asPitch by remember { mutableStateOf(loadAsFloat(ctx, "as_pitch", 1f)) }
+    var asMemory by remember { mutableStateOf(loadAsBool(ctx, "as_memory", true)) }
+    var asOffer by remember { mutableStateOf(loadAsBool(ctx, "as_offer", true)) }
+    var asHonest by remember { mutableStateOf(loadAsBool(ctx, "as_honest", true)) }
+    var asLocalOnly by remember { mutableStateOf(loadAsBool(ctx, "as_local_only", true)) }
+    var lessons by remember { mutableStateOf(loadAsLessons(ctx)) }
     var aiJob by remember { mutableStateOf<Job?>(null) }
     var sampleIdx by remember { mutableStateOf(0) }
 
@@ -781,7 +880,17 @@ fun LightOSScreen() {
 
     val speak: (String) -> Unit = { text ->
         if (voiceOn) {
-            try { tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "lightos-ai") } catch (e: Exception) { }
+            try {
+                val engine = tts
+                if (engine != null) {
+                    engine.setSpeechRate(asRate)
+                    engine.setPitch(asPitch)
+                    if (asVoiceName.isNotEmpty()) {
+                        engine.voices?.firstOrNull { it.name == asVoiceName }?.let { engine.voice = it }
+                    }
+                    engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "lightos-ai")
+                }
+            } catch (e: Exception) { }
         }
     }
 
@@ -885,7 +994,18 @@ fun LightOSScreen() {
         val q = aiInput.trim()
         if (q.isNotEmpty() && !aiBusy) {
             aiInput = ""
-            startAnswer(q, aiMockAnswer(q))
+            val teachMatch = Regex("pelajari\\s*:\\s*(.+)", RegexOption.IGNORE_CASE).find(q)
+            val answer = if (teachMatch != null && asMemory) {
+                val fact = teachMatch.groupValues[1].trim()
+                if (lessons.none { it.equals(fact, ignoreCase = true) }) {
+                    lessons = lessons + fact
+                    saveAsLessons(ctx, lessons)
+                }
+                asTone("teach", asStyle) + "“" + fact + "”." + if (asEmoji) " 🙂" else ""
+            } else {
+                aiMockAnswer(q, lessons, asStyle, asHumor, asEmoji, asMemory, asOffer, asHonest)
+            }
+            startAnswer(q, answer)
         }
     }
 
@@ -1136,7 +1256,7 @@ fun LightOSScreen() {
     BackHandler(enabled = view != LpView.Tools) {
         view = when (view) {
             LpView.FolderEdit -> LpView.Folder
-            LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture -> LpView.Config
+            LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant -> LpView.Config
             LpView.AiFull -> aiReturnView
             LpView.Detail -> detailReturnView
             else -> LpView.Tools
@@ -1148,7 +1268,7 @@ fun LightOSScreen() {
         when (action) {
             "back" -> view = when (view) {
                 LpView.FolderEdit -> LpView.Folder
-                LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture -> LpView.Config
+                LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant -> LpView.Config
                 LpView.AiFull -> aiReturnView
                 LpView.Detail -> detailReturnView
                 else -> LpView.Tools
@@ -1301,10 +1421,10 @@ fun LightOSScreen() {
                 val pageH = frozenPageH
                 val zonePad = pageW * 0.073f
                 val aiTopH = (pageH * 0.145f).coerceAtLeast(92.dp)
-                val echoH = maxOf(pageH * 0.075f, 50.dp)
+                val echoH = maxOf(pageH * 0.1049f, 50.dp)
                 val bottomPad = pageH * 0.052f
                 val controlsH = pageH * 0.036f
-                val echoGap = pageH * 0.0438f
+                val echoGap = pageH * 0.0086f
                 val echoTopY = pageH - (echoH + echoGap + controlsH + bottomPad)
                 val borderTopY = maxOf(aiTopH + 51.dp, pageH * 0.2043f)
                 val screenTopY = aiTopH + 22.dp
@@ -1519,6 +1639,7 @@ fun LightOSScreen() {
                                             textAlign = TextAlign.Center,
                                             modifier = Modifier.fillMaxWidth()
                                         )
+                                        Spacer(Modifier.height(previewH * 0.013f))
                                         Text(
                                             dateText,
                                             color = GrayText,
@@ -1529,7 +1650,7 @@ fun LightOSScreen() {
                                             textAlign = TextAlign.Center,
                                             modifier = Modifier.fillMaxWidth()
                                         )
-                                        Spacer(Modifier.height(previewH * 0.042f))
+                                        Spacer(Modifier.height(previewH * 0.058f))
                                       }
                                     }
                                     Box(
@@ -1660,7 +1781,7 @@ fun LightOSScreen() {
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Tools }
                                     )
-                                    Spacer(Modifier.height(previewH * 0.042f))
+                                    Spacer(Modifier.height(previewH * 0.058f))
                                     Box(
                                         Modifier.fillMaxSize()
                                             .pointerInput(Unit) {
@@ -2103,6 +2224,11 @@ fun LightOSScreen() {
                                                 view = LpView.ConfigTools
                                             }
                                         }
+                                        item {
+                                            SettingsMenuRow("Asisten", settingsSp, settingsPad, appFont, pageW) {
+                                                view = LpView.ConfigAssistant
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -2366,10 +2492,262 @@ fun LightOSScreen() {
                                 }
                             }
 
+                            LpView.ConfigAssistant -> {
+                                var asDownloading by remember { mutableStateOf(false) }
+                                var asDownloadPct by remember { mutableStateOf(0) }
+                                LaunchedEffect(asDownloading) {
+                                    if (asDownloading) {
+                                        while (asDownloadPct < 100) {
+                                            delay(250)
+                                            asDownloadPct += 20
+                                        }
+                                        asModelReady = true
+                                        saveAsBool(ctx, "as_model_ready", true)
+                                        asDownloading = false
+                                    }
+                                }
+                                val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+                                    if (uri != null) {
+                                        try {
+                                            ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                                                val json = JSONObject().apply {
+                                                    put("nama", asName)
+                                                    put("peran", asRole)
+                                                    put("gaya", asStyle)
+                                                    put("pelajaran", JSONArray(lessons))
+                                                }.toString(2)
+                                                out.write(json.toByteArray(Charsets.UTF_8))
+                                            }
+                                            setStrip("Memori diekspor")
+                                        } catch (e: Exception) { }
+                                    }
+                                }
+                                val voiceNames = remember(tts) { tts?.voices?.map { it.name } ?: emptyList() }
+                                var teachText by remember { mutableStateOf("") }
+                                Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
+                                    Text(
+                                        "Asisten",
+                                        color = Color.White,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
+                                        fontWeight = FontWeight.Light,
+                                        fontFamily = appFont,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
+                                    )
+                                    Spacer(Modifier.height(previewH * 0.042f))
+                                    LazyColumn(Modifier.fillMaxSize()) {
+                                        item { SettingsSectionLabel("Persona", settingsSp, appFont, pageW) }
+                                        item {
+                                            SettingsTextRow("Nama", asName, settingsSp, settingsPad, appFont, pageW) { v ->
+                                                asName = v.trim().ifEmpty { "Asisten" }
+                                                saveAsString(ctx, "as_name", asName)
+                                            }
+                                        }
+                                        item {
+                                            SettingsTextRow("Peran", asRole, settingsSp, settingsPad, appFont, pageW) { v ->
+                                                asRole = v
+                                                saveAsString(ctx, "as_role", v)
+                                            }
+                                        }
+                                        item {
+                                            SettingsSegRow("Gaya Bahasa", listOf("Formal", "Netral", "Santai"), when (asStyle) { "formal" -> "Formal"; "santai" -> "Santai"; else -> "Netral" }, settingsSp, settingsPad, appFont, pageW) { opt ->
+                                                asStyle = opt.lowercase()
+                                                saveAsString(ctx, "as_style", asStyle)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Humor", if (asHumor) "Aktif" else "Mati", asHumor, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                asHumor = !asHumor; saveAsBool(ctx, "as_humor", asHumor)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Emoji", if (asEmoji) "Aktif" else "Mati", asEmoji, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                asEmoji = !asEmoji; saveAsBool(ctx, "as_emoji", asEmoji)
+                                            }
+                                        }
+                                        item { SettingsSectionLabel("Model", settingsSp, appFont, pageW) }
+                                        item {
+                                            SettingsToggleRow("Sumber", if (asSource == "api") "API Eksternal" else "Model Lokal", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                asSource = if (asSource == "api") "lokal" else "api"
+                                                saveAsString(ctx, "as_source", asSource)
+                                            }
+                                        }
+                                        if (asSource != "api") {
+                                            item {
+                                                SettingsToggleRow(
+                                                    "Model Lokal",
+                                                    when { asModelReady -> "Siap · 2,4 GB"; asDownloading -> "Mengunduh $asDownloadPct%"; else -> "Belum Diunduh" },
+                                                    asModelReady, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f
+                                                ) {
+                                                    if (!asModelReady && !asDownloading) { asDownloadPct = 0; asDownloading = true }
+                                                }
+                                            }
+                                        } else {
+                                            item {
+                                                SettingsTextRow("Kunci API", asApiKey, settingsSp, settingsPad, appFont, pageW, password = true) { v ->
+                                                    asApiKey = v
+                                                    saveAsString(ctx, "as_api_key", v)
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsSegRow("Kreativitas", listOf("Rendah", "Sedang", "Tinggi"), when (asTemp) { "rendah" -> "Rendah"; "tinggi" -> "Tinggi"; else -> "Sedang" }, settingsSp, settingsPad, appFont, pageW) { opt ->
+                                                asTemp = opt.lowercase(); saveAsString(ctx, "as_temp", asTemp)
+                                            }
+                                        }
+                                        item {
+                                            SettingsSegRow("Panjang Jawaban", listOf("Singkat", "Sedang", "Panjang"), when (asLen) { "singkat" -> "Singkat"; "panjang" -> "Panjang"; else -> "Sedang" }, settingsSp, settingsPad, appFont, pageW) { opt ->
+                                                asLen = opt.lowercase(); saveAsString(ctx, "as_len", asLen)
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow(
+                                                if (asSource == "api") "Lengkapi kunci API provider-mu. Jawaban diambil dari API eksternal — butuh internet."
+                                                else if (asModelReady) "Model lokal siap di perangkat."
+                                                else "Model lokal belum terpasang — asisten masih memakai jawaban contoh. Unduh model (±2,4 GB) untuk menjalankan AI sepenuhnya di perangkat.",
+                                                settingsSp, appFont, pageW
+                                            )
+                                        }
+                                        item { SettingsSectionLabel("Suara", settingsSp, appFont, pageW) }
+                                        item {
+                                            SettingsToggleRow("Output Suara", if (voiceOn) "Aktif" else "Mati", voiceOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                voiceOn = !voiceOn; saveVoiceOn(ctx, voiceOn)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Suara", asVoiceName.ifEmpty { "Sistem" }, true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                if (voiceNames.isNotEmpty()) {
+                                                    val i = voiceNames.indexOf(asVoiceName)
+                                                    asVoiceName = voiceNames[(i + 1) % voiceNames.size]
+                                                    saveAsString(ctx, "as_voice_name", asVoiceName)
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsSegRow("Kecepatan", listOf("Pelan", "Normal", "Cepat"), when (asRate) { 0.8f -> "Pelan"; 1.25f -> "Cepat"; else -> "Normal" }, settingsSp, settingsPad, appFont, pageW) { opt ->
+                                                asRate = when (opt) { "Pelan" -> 0.8f; "Cepat" -> 1.25f; else -> 1f }
+                                                saveAsFloat(ctx, "as_rate", asRate)
+                                            }
+                                        }
+                                        item {
+                                            SettingsSegRow("Nada", listOf("Rendah", "Normal", "Tinggi"), when (asPitch) { 0.8f -> "Rendah"; 1.2f -> "Tinggi"; else -> "Normal" }, settingsSp, settingsPad, appFont, pageW) { opt ->
+                                                asPitch = when (opt) { "Rendah" -> 0.8f; "Tinggi" -> 1.2f; else -> 1f }
+                                                saveAsFloat(ctx, "as_pitch", asPitch)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Contoh Suara", "Tes", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                try {
+                                                    val engine = tts
+                                                    if (engine != null) {
+                                                        engine.setSpeechRate(asRate)
+                                                        engine.setPitch(asPitch)
+                                                        if (asVoiceName.isNotEmpty()) engine.voices?.firstOrNull { it.name == asVoiceName }?.let { engine.voice = it }
+                                                        engine.speak("Halo, saya $asName. Ini contoh suara saya.", TextToSpeech.QUEUE_FLUSH, null, "lightos-test")
+                                                    }
+                                                } catch (e: Exception) { }
+                                            }
+                                        }
+                                        item { SettingsSectionLabel("Memori & Pelajaran", settingsSp, appFont, pageW) }
+                                        item {
+                                            SettingsToggleRow("Ingatan Aktif", if (asMemory) "Aktif" else "Mati", asMemory, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                asMemory = !asMemory; saveAsBool(ctx, "as_memory", asMemory)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Tawarkan Belajar", if (asOffer) "Aktif" else "Mati", asOffer, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                asOffer = !asOffer; saveAsBool(ctx, "as_offer", asOffer)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Jujur Tidak Tahu", if (asHonest) "Aktif" else "Mati", asHonest, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                asHonest = !asHonest; saveAsBool(ctx, "as_honest", asHonest)
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow("Ajari dengan mengetik “pelajari: …” di percakapan, atau tambahkan di sini. Kalau ditanya yang belum tahu, asisten menjawab jujur — lalu penjelasanmu bisa disimpan jadi pelajaran.", settingsSp, appFont, pageW)
+                                        }
+                                        if (lessons.isEmpty()) {
+                                            item {
+                                                Text(
+                                                    "Belum ada pelajaran.",
+                                                    color = GrayDim,
+                                                    fontSize = settingsSp.sp,
+                                                    fontFamily = appFont,
+                                                    modifier = Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 10.dp, bottom = 10.dp)
+                                                )
+                                            }
+                                        } else {
+                                            itemsIndexed(lessons, key = { _, l -> l }) { _, lesson ->
+                                                Column(Modifier.fillMaxWidth()) {
+                                                    Row(
+                                                        Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = settingsPad, bottom = settingsPad),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(lesson, color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.weight(1f))
+                                                        Box(
+                                                            Modifier.clip(RoundedCornerShape(50))
+                                                                .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(50))
+                                                                .clickable {
+                                                                    lessons = lessons - lesson
+                                                                    saveAsLessons(ctx, lessons)
+                                                                }
+                                                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text("Hapus", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, maxLines = 1)
+                                                        }
+                                                    }
+                                                    Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsTextRow("Ajari Baru", teachText, settingsSp, settingsPad, appFont, pageW) { teachText = it }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Simpan Pelajaran", "Simpan", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                val clean = teachText.trim()
+                                                if (clean.isNotEmpty()) {
+                                                    if (lessons.none { it.equals(clean, ignoreCase = true) }) {
+                                                        lessons = lessons + clean
+                                                        saveAsLessons(ctx, lessons)
+                                                    }
+                                                    teachText = ""
+                                                    setStrip("Pelajaran disimpan")
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Ekspor Memori", "Unduh", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                exportLauncher.launch("lightos-asisten.json")
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Hapus Semua Memori", "Hapus", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                lessons = emptyList()
+                                                saveAsLessons(ctx, lessons)
+                                                setStrip("Memori dihapus")
+                                            }
+                                        }
+                                        item { SettingsSectionLabel("Privasi", settingsSp, appFont, pageW) }
+                                        item {
+                                            SettingsToggleRow("Memori Hanya di Perangkat", if (asLocalOnly) "Aktif" else "Mati", asLocalOnly, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                asLocalOnly = !asLocalOnly; saveAsBool(ctx, "as_local_only", asLocalOnly)
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow("Pelajaran dan pengaturan disimpan lokal di perangkat ini. Tidak ada yang dikirim ke server kecuali kamu memakai API eksternal.", settingsSp, appFont, pageW)
+                                        }
+                                    }
+                                }
+                            }
+
                             LpView.AiFull -> {
                                 Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f, start = pageW * 0.0474f, end = pageW * 0.0474f)) {
                                     Text(
-                                        "Asisten",
+                                        asName,
                                         color = Color.White,
                                         fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
@@ -2457,7 +2835,7 @@ fun LightOSScreen() {
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Box(Modifier.size(width = pageW * 0.0474f, height = 1.dp).background(Color.White.copy(alpha = 0.18f)))
-                                    Spacer(Modifier.height(pageW * 0.0043f))
+                                    Spacer(Modifier.height(pageW * 0.0201f))
                                     Box(
                                         Modifier
                                             .width(pageW * 0.0789f)
@@ -2483,7 +2861,7 @@ fun LightOSScreen() {
                                     ) {
                                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                                             if (battPctOn) {
-                                                Text("$battLevelNow", color = Color.White.copy(alpha = 0.65f), fontSize = (pageW.value * 0.0225f * fontScaleFix).sp, lineHeight = (pageW.value * 0.0225f * fontScaleFix).sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                                                Text("$battLevelNow", color = Color.White.copy(alpha = 0.65f), fontFamily = appFont, fontSize = (pageW.value * 0.0212f * fontScaleFix).sp, lineHeight = (pageW.value * 0.0212f * fontScaleFix).sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                                                 Spacer(Modifier.height(pageW * 0.0397f))
                                             }
                                             BatteryMiniIcon(battLevelNow, battChargingNow, Color.White.copy(alpha = 0.88f), pageW)
@@ -2742,7 +3120,7 @@ fun LightOSScreen() {
                     Modifier
                         .align(Alignment.TopStart)
                         .offset(x = zonePad, y = borderTopY)
-                        .size(width = pageW - zonePad * 2, height = echoTopY - borderTopY)
+                        .size(width = pageW - zonePad * 2, height = echoTopY - borderTopY - pageH * 0.0054f)
                         .border(1.dp, Color.White.copy(alpha = 0.22f))
                 )
                 if (screenOff) {
@@ -3392,6 +3770,111 @@ private fun FormRow(text: String, rowH: Dp, fontSize: TextUnit, fontFamily: Font
             maxLines = 1
         )
     }
+}
+
+@Composable
+private fun SettingsSectionLabel(text: String, textSp: Int, fontFamily: FontFamily, pageW: Dp) {
+    Text(
+        text.uppercase(Locale.forLanguageTag("id-ID")),
+        color = GrayDim,
+        fontSize = (textSp * 0.92f).sp,
+        letterSpacing = 1.6.sp,
+        fontFamily = fontFamily,
+        modifier = Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 16.dp, bottom = 4.dp)
+    )
+}
+
+@Composable
+private fun SettingsSegRow(
+    label: String,
+    options: List<String>,
+    selected: String,
+    textSp: Int,
+    pad: Dp,
+    fontFamily: FontFamily,
+    pageW: Dp,
+    onSelect: (String) -> Unit
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = pad, bottom = pad),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, color = Color.White, fontSize = textSp.sp, fontFamily = fontFamily, maxLines = 1)
+            Row(horizontalArrangement = Arrangement.spacedBy(pageW * 0.0158f)) {
+                options.forEach { opt ->
+                    val sel = opt == selected
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50))
+                            .background(if (sel) Color.White else Color.Transparent)
+                            .border(1.dp, if (sel) Color.White else Color.White.copy(alpha = 0.4f), RoundedCornerShape(50))
+                            .clickable { onSelect(opt) }
+                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            opt,
+                            color = if (sel) Color.Black else Color.White,
+                            fontSize = textSp.sp,
+                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                            fontFamily = fontFamily,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+    }
+}
+
+@Composable
+private fun SettingsTextRow(
+    label: String,
+    value: String,
+    textSp: Int,
+    pad: Dp,
+    fontFamily: FontFamily,
+    pageW: Dp,
+    password: Boolean = false,
+    onValue: (String) -> Unit
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = pad, bottom = pad),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, color = Color.White, fontSize = textSp.sp, fontFamily = fontFamily, maxLines = 1)
+            BasicTextField(
+                value = value,
+                onValueChange = onValue,
+                singleLine = true,
+                textStyle = TextStyle(color = Color.White, fontSize = textSp.sp, fontFamily = fontFamily),
+                visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = pageW * 0.0316f)
+                    .clip(RoundedCornerShape(50))
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            )
+        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+    }
+}
+
+@Composable
+private fun SettingsNoteRow(text: String, textSp: Int, fontFamily: FontFamily, pageW: Dp) {
+    Text(
+        text,
+        color = GrayQ,
+        fontSize = (textSp * 0.92f).sp,
+        lineHeight = (textSp * 1.45f).sp,
+        fontFamily = fontFamily,
+        modifier = Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, bottom = 8.dp)
+    )
 }
 
 @Composable
