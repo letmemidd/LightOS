@@ -2421,7 +2421,7 @@ fun LightOSScreen() {
                                             BatteryMiniIcon(battLevelNow, battChargingNow, Color.White.copy(alpha = 0.88f), pageW)
                                         }
                                     }
-                                    Spacer(Modifier.height(pageW * 0.0106f))
+                                    Spacer(Modifier.height(pageW * 0.0265f))
                                     Box(
                                         Modifier
                                             .size(width = pageW * 0.0789f, height = pageH * 0.0214f)
@@ -2438,7 +2438,7 @@ fun LightOSScreen() {
                                     ) {
                                         DataMiniIcon(miniDataOn, pageW)
                                     }
-                                    Spacer(Modifier.height(pageW * 0.0106f))
+                                    Spacer(Modifier.height(pageW * 0.0265f))
                                     Box(
                                         Modifier
                                             .size(width = pageW * 0.0789f, height = pageH * 0.0214f)
@@ -2455,7 +2455,7 @@ fun LightOSScreen() {
                                     ) {
                                         WifiMiniIcon(miniWifiOn, pageW)
                                     }
-                                    Spacer(Modifier.height(pageW * 0.0106f))
+                                    Spacer(Modifier.height(pageW * 0.0265f))
                                     Box(
                                         Modifier
                                             .size(width = pageW * 0.0789f, height = pageH * 0.0214f)
@@ -2472,7 +2472,7 @@ fun LightOSScreen() {
                                     ) {
                                         BtMiniIcon(miniBtOn, pageW)
                                     }
-                                    Spacer(Modifier.height(pageW * 0.0106f))
+                                    Spacer(Modifier.height(pageW * 0.0265f))
                                     Box(
                                         Modifier
                                             .size(width = pageW * 0.0789f, height = pageH * 0.0214f)
@@ -2511,7 +2511,7 @@ fun LightOSScreen() {
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = -zonePad - pageW * 0.00945f, y = pageH * 0.4575f - screenTopY - pageH * 0.0179f)
+                                .offset(x = -zonePad - pageW * 0.00945f, y = pageH * 0.4051f - screenTopY - pageH * 0.0179f)
                                 .size(width = pageW * 0.0789f, height = pageH * 0.0357f)
                                 .pointerInput(Unit) {
                                     detectTapGestures(
@@ -2527,16 +2527,16 @@ fun LightOSScreen() {
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = pageW * 0.0103f - zonePad, y = pageH * 0.5242f - screenTopY - pageH * 0.0953f / 2f)
+                                .offset(x = pageW * 0.0103f - zonePad, y = pageH * 0.5242f - screenTopY - pageH * 0.1048f / 2f)
                         ) {
                             WheelKnob(onStep = { d -> knobStep(d) }, pageW = pageW, pageH = pageH)
                         }
                         Column(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = -zonePad - pageW * 0.00945f, y = pageH * 0.573f - screenTopY),
+                                .offset(x = -zonePad - pageW * 0.00945f, y = pageH * 0.5826f - screenTopY),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(pageH * 0.0119f)
+                            verticalArrangement = Arrangement.spacedBy(pageH * 0.031f)
                         ) {
                             Box(Modifier.size(width = pageW * 0.0789f, height = pageH * 0.0357f).clickable { selectMode(KnobMode.Nav) }, contentAlignment = Alignment.Center) {
                                 NavModeIcon(knobMode == KnobMode.Nav, navAnimKey, pageW)
@@ -3318,7 +3318,7 @@ private fun ScrollDots(pages: Int, active: Int, pageW: Dp) {
 private fun WheelKnob(onStep: (Int) -> Unit, pageW: Dp, pageH: Dp) {
     Box(
         Modifier
-            .size(width = pageW * 0.10f, height = pageH * 0.0953f)
+            .size(width = pageW * 0.10f, height = pageH * 0.1048f)
             .pointerInput(Unit) {
                 detectTapGestures(onTap = { onStep(1) })
             }
@@ -3347,13 +3347,13 @@ private fun WheelKnob(onStep: (Int) -> Unit, pageW: Dp, pageH: Dp) {
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .size(width = pageW * 0.0395f, height = pageH * 0.0953f)
+                .size(width = pageW * 0.0395f, height = pageH * 0.1048f)
                 .clip(shape)
                 .background(Color(0xFF050505))
                 .border(1.dp, Color.Black, shape)
         ) {
             Column(Modifier.fillMaxSize()) {
-                repeat(27) { idx ->
+                repeat(29) { idx ->
                     Box(
                         Modifier
                             .fillMaxWidth()
