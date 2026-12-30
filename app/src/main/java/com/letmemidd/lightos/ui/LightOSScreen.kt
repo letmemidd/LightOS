@@ -1,5 +1,16 @@
 package com.letmemidd.lightos.ui
 
+import android.content.IntentFilter
+import android.media.AudioManager
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+
 import android.app.Activity
 import android.app.AlarmManager
 import android.app.NotificationManager
@@ -59,7 +70,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Brightness2
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
@@ -137,7 +147,9 @@ import kotlin.math.roundToInt
 
 private data class ToolDef(val id: String, val label: String, val desc: String)
 
-private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, AiFull, Detail }
+private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, ConfigNotif, AiFull, Detail }
+
+private enum class KnobMode { Nav, Volume, Bright }
 
 private data class Exchange(val q: String, val a: String)
 
@@ -374,6 +386,13 @@ private fun batteryPct(ctx: Context): Int {
     return bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
 }
 
+private fun batteryCharging(ctx: Context): Boolean {
+    val sticky = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return false
+    val status = sticky.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+    return status == BatteryManager.BATTERY_STATUS_CHARGING ||
+        status == BatteryManager.BATTERY_STATUS_FULL
+}
+
 private fun nextAlarmLabel(ctx: Context): String? {
     val am = ctx.getSystemService(AlarmManager::class.java) ?: return null
     val info = am.nextAlarmClock ?: return null
@@ -537,6 +556,43 @@ fun LightOSScreen() {
         )
     }
     val notifText by NotificationStore.latest.collectAsState()
+    var notifOn by remember { mutableStateOf(true) }
+    var battPctOn by remember { mutableStateOf(true) }
+    var miniDataOn by remember { mutableStateOf(true) }
+    var miniWifiOn by remember { mutableStateOf(true) }
+    var miniBtOn by remember { mutableStateOf(true) }
+    var knobMode by remember { mutableStateOf(KnobMode.Nav) }
+    var stripMsg by remember { mutableStateOf<String?>(null) }
+    var stripKey by remember { mutableStateOf(0) }
+    val setStrip: (String) -> Unit = { msg ->
+        stripMsg = msg
+        stripKey++
+    }
+    LaunchedEffect(stripKey) {
+        if (stripMsg != null) {
+            delay(1500)
+            stripMsg = null
+        }
+    }
+    var navAnimKey by remember { mutableStateOf(0) }
+    var volAnimKey by remember { mutableStateOf(0) }
+    var brightAnimKey by remember { mutableStateOf(0) }
+    var gearAnimKey by remember { mutableStateOf(0) }
+    var dndAnimKey by remember { mutableStateOf(0) }
+    var notifSampleIdx by remember { mutableStateOf(0) }
+    val audioManager = remember { ctx.getSystemService(AudioManager::class.java) }
+    var volLevel by remember {
+        mutableStateOf(audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 8)
+    }
+    var brightLevel by remember {
+        mutableStateOf(
+            (((ctx as? Activity)?.window?.attributes?.screenBrightness ?: -1f) * 100)
+                .toInt()
+                .takeIf { it >= 0 } ?: 60
+        )
+    }
+    val battLevelNow = remember(permRefresh) { batteryPct(ctx).coerceAtLeast(0) }
+    val battChargingNow = remember(permRefresh) { batteryCharging(ctx) }
 
     // live clock + strip data
     var now by remember { mutableStateOf(Date()) }
@@ -798,30 +854,88 @@ fun LightOSScreen() {
         persistFolders(folders.map { if (it.id == folderId) it.copy(tools = newTools) else it })
     }
 
-    val onWheel: () -> Unit = {
-        when (view) {
-            LpView.Tools -> {
-                val ids = folders.map { it.id } + "__new__"
-                if (ids.isNotEmpty()) {
-                    val idx = ids.indexOf(selectedFolderId).coerceAtLeast(0)
-                    val nextIdx = (idx + 1) % ids.size
-                    val next = ids[nextIdx]
-                    selectedFolderId = next
-                    if (next != "__new__") currentFolderId = next
-                    scope.launch { homeListState.animateScrollToItem(nextIdx) }
+    fun knobStep(delta: Int) {
+        when (knobMode) {
+            KnobMode.Nav -> {
+                when (view) {
+                    LpView.Tools -> {
+                        val ids = folders.map { it.id } + "__new__"
+                        if (ids.isNotEmpty()) {
+                            val idx = ids.indexOf(selectedFolderId).coerceAtLeast(0)
+                            val nextIdx = ((idx + delta) % ids.size + ids.size) % ids.size
+                            val next = ids[nextIdx]
+                            selectedFolderId = next
+                            if (next != "__new__") currentFolderId = next
+                            scope.launch { homeListState.animateScrollToItem(nextIdx) }
+                        }
+                    }
+                    LpView.Folder -> {
+                        val ids = currentFolderTools.map { it.id } + "__addtool__"
+                        if (ids.isNotEmpty()) {
+                            val idx = ids.indexOf(selectedId).coerceAtLeast(0)
+                            val nextIdx = ((idx + delta) % ids.size + ids.size) % ids.size
+                            val next = ids[nextIdx]
+                            selectedId = next
+                            if (next != "__addtool__") {
+                                scope.launch { folderListState.animateScrollToItem(nextIdx) }
+                            }
+                        }
+                    }
+                    else -> { }
                 }
             }
-            LpView.Folder -> {
-                val ids = currentFolderTools.map { it.id } + "__addtool__"
-                val idx = ids.indexOf(selectedId).coerceAtLeast(0)
-                val nextIdx = (idx + 1) % ids.size
-                val next = ids[nextIdx]
-                selectedId = next
-                if (next != "__addtool__") {
-                    scope.launch { folderListState.animateScrollToItem(nextIdx) }
+            KnobMode.Volume -> {
+                val am = audioManager
+                if (am != null) {
+                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    val next = (volLevel + delta).coerceIn(0, max)
+                    volLevel = next
+                    try { am.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0) } catch (e: Exception) { }
+                    setStrip("Volume $next")
                 }
             }
-            else -> { }
+            KnobMode.Bright -> {
+                val next = (brightLevel + delta * 3).coerceIn(5, 100)
+                brightLevel = next
+                val activity = ctx as? Activity
+                activity?.window?.let { w ->
+                    val attrs = w.attributes
+                    attrs.screenBrightness = next / 100f
+                    w.attributes = attrs
+                }
+                setStrip("Cahaya $next persen")
+            }
+        }
+    }
+
+    val toggleDnd: () -> Unit = {
+        if (!dndPolicyGranted(ctx)) {
+            tryStart(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        } else {
+            val target = !dndActive
+            try {
+                setDndFilter(ctx, target)
+                dndActive = target
+                dndAnimKey++
+                setStrip(if (target) "Jangan ganggu aktif" else "Jangan ganggu nonaktif")
+            } catch (e: SecurityException) {
+                tryStart(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            }
+        }
+    }
+
+    fun selectMode(mode: KnobMode) {
+        knobMode = mode
+        when (mode) {
+            KnobMode.Nav -> navAnimKey++
+            KnobMode.Volume -> {
+                volAnimKey++
+                setStrip("Volume $volLevel")
+            }
+            KnobMode.Bright -> {
+                brightAnimKey++
+                setStrip("Cahaya $brightLevel persen")
+            }
         }
     }
 
@@ -832,7 +946,7 @@ fun LightOSScreen() {
     BackHandler(enabled = view != LpView.Tools) {
         view = when (view) {
             LpView.FolderEdit -> LpView.Folder
-            LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission -> LpView.Config
+            LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigNotif -> LpView.Config
             LpView.AiFull -> aiReturnView
             LpView.Detail -> detailReturnView
             else -> LpView.Tools
@@ -850,7 +964,8 @@ fun LightOSScreen() {
     val echoText = when {
         aiBusy && aiCurrentQ.isNotEmpty() -> aiCurrentQ
         aiBusy -> ""
-        notifText != null -> notifText ?: ""
+        stripMsg != null -> stripMsg ?: ""
+        notifText != null && notifOn -> notifText ?: ""
         else -> latest?.q ?: ""
     }
     val aDisplay = if (aiBusy) aiStreamingText + " ▌" else (latest?.a ?: "")
@@ -1389,6 +1504,11 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
+                                            SettingsMenuRow("Notifikasi", settingsSp, settingsPad, appFont) {
+                                                view = LpView.ConfigNotif
+                                            }
+                                        }
+                                        item {
                                             SettingsMenuRow("Tools", settingsSp, settingsPad, appFont) {
                                                 view = LpView.ConfigTools
                                             }
@@ -1550,6 +1670,43 @@ fun LightOSScreen() {
                                 }
                             }
 
+                            LpView.ConfigNotif -> {
+                                Column(Modifier.fillMaxSize().padding(top = screenH * 0.04f)) {
+                                    Text(
+                                        "Notifikasi",
+                                        color = Color.White,
+                                        fontSize = (screenH.value * 0.10f).sp,
+                                        fontWeight = FontWeight.Light,
+                                        fontFamily = appFont,
+                                        lineHeight = (screenH.value * 0.11f).sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
+                                    )
+                                    Spacer(Modifier.height(screenH * 0.042f))
+                                    LazyColumn(Modifier.fillMaxSize()) {
+                                        item {
+                                            SettingsToggleRow("Tampilkan di Layar", if (notifOn) "Tampil" else "Sembunyi", notifOn, settingsSp, settingsPad, appFont) {
+                                                notifOn = !notifOn
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Notifikasi Contoh", "Kirim", false, settingsSp, settingsPad, appFont) {
+                                                val samples = listOf(
+                                                    "WhatsApp: Ibu: jangan lupa bawa charger ya",
+                                                    "Telepon: Panggilan tidak terjawab",
+                                                    "Pesan: Kode verifikasi masuk"
+                                                )
+                                                val sample = samples[notifSampleIdx % samples.size]
+                                                notifSampleIdx++
+                                                NotificationStore.key = "contoh-" + notifSampleIdx
+                                                NotificationStore.contentIntent = null
+                                                NotificationStore.latest.value = sample
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             LpView.ConfigTools -> {
                                 Column(Modifier.fillMaxSize().padding(top = screenH * 0.04f)) {
                                     Text(
@@ -1641,37 +1798,223 @@ fun LightOSScreen() {
                                     ScrollDots(pageCount, activePage)
                                 }
                             }
-                            // wheel (knob): its centre aligns with the middle dot
+                        }
+                        // ---- left body chrome (preview parity) ----
+                        if (!statusOn) {
                             Box(
                                 Modifier
                                     .align(Alignment.TopStart)
-                                    .offset(x = (-9).dp, y = screenH * 0.56f - 31.dp)
+                                    .offset(x = (-15).dp, y = screenH * 0.209f)
+                                    .width(30.dp)
                             ) {
-                                WheelKnob(onWheel)
-                            }
-                            // shutter (right side)
-                            Box(
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 7.dp, y = screenH * 0.17f)
-                            ) {
-                                SideButton(width = 11.dp, height = 46.dp, onClick = onShutter)
-                            }
-                            Box(
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 6.dp, y = screenH * 0.31f)
-                            ) {
-                                SideButton(width = 9.dp, height = 34.dp, onClick = {})
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(Modifier.size(width = 18.dp, height = 1.dp).background(Color.White.copy(alpha = 0.18f)))
+                                    Spacer(Modifier.height(6.dp))
+                                    Box(
+                                        Modifier
+                                            .width(30.dp)
+                                            .pointerInput(Unit) {
+                                                detectTapGestures(
+                                                    onTap = {
+                                                        battPctOn = !battPctOn
+                                                        setStrip(if (battPctOn) "Persentase baterai tampil" else "Persentase baterai sembunyi")
+                                                    },
+                                                    onLongPress = {
+                                                        val lvl = batteryPct(ctx).coerceAtLeast(0)
+                                                        val st = when {
+                                                            batteryCharging(ctx) -> "mengisi daya"
+                                                            lvl >= 100 -> "penuh"
+                                                            lvl <= 20 -> "lemah"
+                                                            else -> "normal"
+                                                        }
+                                                        openTool(ToolDef("baterai-info", "Baterai", "Level baterai $lvl% ($st). Persentase sedang " + (if (battPctOn) "ditampilkan" else "disembunyikan") + " pada status mini."))
+                                                    }
+                                                )
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            if (battPctOn) {
+                                                Text("$battLevelNow", color = Color.White.copy(alpha = 0.65f), fontSize = 8.sp, lineHeight = 8.sp)
+                                                Spacer(Modifier.height(2.dp))
+                                            }
+                                            BatteryMiniIcon(battLevelNow, battChargingNow, Color.White.copy(alpha = 0.88f))
+                                        }
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Box(
+                                        Modifier
+                                            .size(width = 30.dp, height = 18.dp)
+                                            .pointerInput(Unit) {
+                                                detectTapGestures(
+                                                    onTap = {
+                                                        miniDataOn = !miniDataOn
+                                                        setStrip(if (miniDataOn) "Data seluler aktif" else "Data seluler nonaktif")
+                                                    },
+                                                    onLongPress = { openTool(ToolDef("data-info", "Data Seluler", if (miniDataOn) "Terhubung \u2022 5G" else "Nonaktif")) }
+                                                )
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        DataMiniIcon(miniDataOn)
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Box(
+                                        Modifier
+                                            .size(width = 30.dp, height = 18.dp)
+                                            .pointerInput(Unit) {
+                                                detectTapGestures(
+                                                    onTap = {
+                                                        miniWifiOn = !miniWifiOn
+                                                        setStrip(if (miniWifiOn) "Wi-Fi aktif" else "Wi-Fi nonaktif")
+                                                    },
+                                                    onLongPress = { openTool(ToolDef("wifi-info", "Wi-Fi", if (miniWifiOn) "Terhubung ke Wi-Fi rumah \u2022 5 GHz" else "Nonaktif")) }
+                                                )
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        WifiMiniIcon(miniWifiOn)
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Box(
+                                        Modifier
+                                            .size(width = 30.dp, height = 18.dp)
+                                            .pointerInput(Unit) {
+                                                detectTapGestures(
+                                                    onTap = {
+                                                        miniBtOn = !miniBtOn
+                                                        setStrip(if (miniBtOn) "Bluetooth aktif" else "Bluetooth nonaktif")
+                                                    },
+                                                    onLongPress = { openTool(ToolDef("bt-info", "Bluetooth", if (miniBtOn) "Aktif \u2022 Tidak ada perangkat terhubung" else "Nonaktif")) }
+                                                )
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        BtMiniIcon(miniBtOn)
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Box(
+                                        Modifier
+                                            .size(width = 30.dp, height = 18.dp)
+                                            .pointerInput(Unit) {
+                                                detectTapGestures(
+                                                    onTap = {
+                                                        notifOn = !notifOn
+                                                        setStrip(if (notifOn) "Notifikasi di layar tampil" else "Notifikasi di layar sembunyi")
+                                                    },
+                                                    onLongPress = { view = LpView.ConfigNotif }
+                                                )
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        val bellOn = notifText != null && notifOn && !dndActive
+                                        Box(Modifier.size(13.dp)) {
+                                            BellMiniIcon(bellOn)
+                                            if (bellOn) {
+                                                Box(
+                                                    Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .offset(x = 2.dp, y = (-1).dp)
+                                                        .size(5.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color.White)
+                                                        .border(1.dp, Color.Black, CircleShape)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Box(Modifier.size(width = 18.dp, height = 1.dp).background(Color.White.copy(alpha = 0.18f)))
+                                }
                             }
                         }
-                    }
-
+                        Box(
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .offset(x = (-15).dp, y = screenH * 0.56f - 71.dp)
+                                .size(30.dp)
+                                .pointerInput(Unit) {
+                                    detectTapGestures(
+                                        onTap = { toggleDnd() },
+                                        onLongPress = { view = LpView.ConfigNotif }
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MoonMiniIcon(dndActive, dndAnimKey)
+                        }
+                        // wheel (knob): its centre aligns with the middle dot
+                        Box(
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .offset(x = (-9).dp, y = screenH * 0.56f - 31.dp)
+                        ) {
+                            WheelKnob(onStep = { d -> knobStep(d) })
+                        }
+                        Column(
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .offset(x = (-15).dp, y = screenH * 0.56f + 41.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(Modifier.size(30.dp).clickable { selectMode(KnobMode.Nav) }, contentAlignment = Alignment.Center) {
+                                NavModeIcon(knobMode == KnobMode.Nav, navAnimKey)
+                            }
+                            Box(Modifier.size(30.dp).clickable { selectMode(KnobMode.Volume) }, contentAlignment = Alignment.Center) {
+                                NoteModeIcon(knobMode == KnobMode.Volume, volAnimKey)
+                            }
+                            Box(Modifier.size(30.dp).clickable { selectMode(KnobMode.Bright) }, contentAlignment = Alignment.Center) {
+                                SunModeIcon(knobMode == KnobMode.Bright, brightAnimKey)
+                            }
+                        }
+                        Box(
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .offset(x = (-9).dp, y = screenH - 80.dp)
+                                .size(width = 18.dp, height = 1.dp)
+                                .background(Color.White.copy(alpha = 0.18f))
+                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .offset(x = (-9).dp, y = screenH - 62.dp)
+                                .size(width = 18.dp, height = 1.dp)
+                                .background(Color.White.copy(alpha = 0.18f))
+                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .offset(x = (-15).dp, y = screenH - 86.dp)
+                                .size(30.dp)
+                                .clickable {
+                                    gearAnimKey++
+                                    view = LpView.Config
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            GearIconTop(gearAnimKey)
+                        }
+                        // shutter (right side)
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 7.dp, y = screenH * 0.17f)
+                        ) {
+                            SideButton(width = 11.dp, height = 46.dp, onClick = onShutter)
+                        }
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 6.dp, y = screenH * 0.31f)
+                        ) {
+                            SideButton(width = 9.dp, height = 34.dp, onClick = {})
+                        }
                     // ---- bottom AI controls: question echo + icon-only row (wide text field) ----
                     Column(Modifier.fillMaxWidth().padding(horizontal = zonePad)) {
                         Box(
                             Modifier.fillMaxWidth().height(18.dp)
-                                .clickable(enabled = notifText != null && !aiBusy) {
+                                .clickable(enabled = notifOn && stripMsg == null && notifText != null && !aiBusy) {
                                     try { NotificationStore.contentIntent?.send() } catch (e: Exception) { }
                                 },
                             contentAlignment = Alignment.CenterStart
@@ -1741,25 +2084,6 @@ fun LightOSScreen() {
                             },
                             dimmed = !voiceOn
                         )
-                        CircleIconButton(
-                            icon = Icons.Default.Brightness2,
-                            desc = "Jangan ganggu",
-                            onClick = {
-                                if (!dndPolicyGranted(ctx)) {
-                                    tryStart(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-                                } else {
-                                    val target = !dndActive
-                                    try {
-                                        setDndFilter(ctx, target)
-                                        dndActive = target
-                                    } catch (e: SecurityException) {
-                                        tryStart(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-                                    }
-                                }
-                            },
-                            active = dndActive,
-                            dimmed = !dndPolicyGranted(ctx)
-                        )
                         }
                     }
                 }
@@ -1803,6 +2127,278 @@ private fun BackPill(onClick: () -> Unit) {
 }
 
 @Composable
+// --- thin-stroke mini/mode icons (preview parity, 24-unit viewBox) ---
+
+private fun stroke24(width: Float = 1.6f): Stroke =
+    Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+private fun path24(block: Path.() -> Unit): Path = Path().apply(block)
+
+private fun piecewise(p: Float, vararg stops: Pair<Float, Float>): Float {
+    if (p <= stops.first().first) return stops.first().second
+    for (i in 1 until stops.size) {
+        val (x1, y1) = stops[i]
+        if (p <= x1) {
+            val (x0, y0) = stops[i - 1]
+            val t = if (x1 == x0) 0f else (p - x0) / (x1 - x0)
+            return y0 + (y1 - y0) * t
+        }
+    }
+    return stops.last().second
+}
+
+@Composable
+private fun rememberAnimProgress(animKey: Int, easing: CubicBezierEasing): Animatable<Float> {
+    val progress = remember { Animatable(0f) }
+    val ctx = LocalContext.current
+    LaunchedEffect(animKey) {
+        if (animKey > 0 && !reducedMotion(ctx)) {
+            progress.snapTo(0f)
+            progress.animateTo(1f, tween(1000, easing))
+        }
+    }
+    return progress
+}
+
+@Composable
+private fun ThinIconCanvas(size: Dp, modifier: Modifier = Modifier, content: DrawScope.() -> Unit) {
+    Canvas(modifier.size(size)) {
+        val s = this.size.minDimension / 24f
+        withTransform({ scale(s, s) }) { content() }
+    }
+}
+
+@Composable
+private fun BatteryMiniIcon(level: Int, charging: Boolean, color: Color) {
+    val low = level in 0..20
+    val blink = remember { Animatable(1f) }
+    LaunchedEffect(low) {
+        if (low) {
+            while (true) {
+                blink.animateTo(0.3f, tween(600))
+                blink.animateTo(1f, tween(600))
+            }
+        } else {
+            blink.snapTo(1f)
+        }
+    }
+    ThinIconCanvas(size = 16.dp, modifier = Modifier.graphicsLayer { alpha = blink.value }) {
+        drawRoundRect(color, Offset(2.5f, 8f), Size(16f, 8f), CornerRadius(2.5f, 2.5f), style = stroke24())
+        drawLine(color, Offset(21.5f, 10.5f), Offset(21.5f, 13.5f), 1.6f, StrokeCap.Round)
+        val w = 11f * level.coerceIn(0, 100) / 100f
+        if (w > 0.5f) {
+            drawRoundRect(color, Offset(5f, 10.3f), Size(w, 3.4f), CornerRadius(1f, 1f))
+        }
+        if (charging) {
+            val bolt = path24 {
+                moveTo(11.8f, 8.7f); lineTo(8.7f, 12.5f); lineTo(11f, 12.5f)
+                lineTo(10f, 15.3f); lineTo(13.4f, 11.4f); lineTo(11.1f, 11.4f)
+                lineTo(12f, 8.7f); close()
+            }
+            drawPath(bolt, Color.White)
+        }
+    }
+}
+
+@Composable
+private fun DataMiniIcon(on: Boolean) {
+    val color = if (on) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.38f)
+    ThinIconCanvas(size = 13.dp) {
+        val bars = listOf(
+            Offset(5f, 17f) to Offset(5f, 14.5f),
+            Offset(9.3f, 17f) to Offset(9.3f, 12f),
+            Offset(13.6f, 17f) to Offset(13.6f, 9.5f),
+            Offset(17.9f, 17f) to Offset(17.9f, 7f)
+        )
+        bars.forEachIndexed { idx, (a, b) ->
+            val c = if (idx == 3) color.copy(alpha = color.alpha * 0.38f) else color
+            drawLine(c, a, b, 1.8f, StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun WifiMiniIcon(on: Boolean) {
+    val color = if (on) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.38f)
+    ThinIconCanvas(size = 13.dp) {
+        drawArc(color, 180f, 180f, false, Offset(1.5f, 8.7f), Size(21f, 21f), style = stroke24())
+        drawArc(color, 180f, 180f, false, Offset(6.5f, 13.7f), Size(11f, 11f), style = stroke24())
+        drawCircle(color, 1.1f, Offset(12f, 19.2f), style = stroke24())
+    }
+}
+
+@Composable
+private fun BtMiniIcon(on: Boolean) {
+    val color = if (on) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.38f)
+    ThinIconCanvas(size = 13.dp) {
+        val p = path24 {
+            moveTo(7f, 7f); lineTo(17f, 17f); lineTo(12f, 22f); lineTo(12f, 2f)
+            lineTo(17f, 7f); lineTo(7f, 17f)
+        }
+        drawPath(p, color, style = stroke24())
+    }
+}
+
+@Composable
+private fun BellMiniIcon(on: Boolean) {
+    val color = if (on) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.38f)
+    ThinIconCanvas(size = 13.dp) {
+        val body = path24 {
+            moveTo(18f, 9f)
+            arcTo(Rect(Offset(6f, 3f), Size(12f, 12f)), 0f, -180f, true)
+            quadraticBezierTo(6f, 15f, 3.5f, 16f)
+            lineTo(20.5f, 16f)
+            quadraticBezierTo(18f, 15f, 18f, 9f)
+            close()
+        }
+        drawPath(body, color, style = stroke24())
+        val clapper = path24 {
+            moveTo(10f, 20f)
+            arcTo(Rect(Offset(10f, 20f), Size(4f, 4f)), 180f, 180f, true)
+        }
+        drawPath(clapper, color, style = stroke24())
+    }
+}
+
+@Composable
+private fun MoonMiniIcon(on: Boolean, animKey: Int) {
+    val color = if (on) Color.White else Color.White.copy(alpha = 0.42f)
+    val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.34f, 1.3f, 0.64f, 1f))
+    val starAlpha by animateFloatAsState(if (on) 1f else 0f, tween(250))
+    val rot = piecewise(progress.value, 0f to 0f, 0.3f to -8f, 0.62f to 5f, 1f to 0f)
+    val sx = piecewise(progress.value, 0f to 1f, 0.3f to 0.92f, 0.62f to 1.05f, 1f to 1f)
+    val sy = piecewise(progress.value, 0f to 1f, 0.3f to 1.06f, 0.62f to 0.95f, 1f to 1f)
+    ThinIconCanvas(
+        size = 13.dp,
+        modifier = Modifier.graphicsLayer {
+            rotationZ = rot; scaleX = sx; scaleY = sy
+            transformOrigin = TransformOrigin(0.5f, 0.8f)
+        }
+    ) {
+        withTransform({ translate(-1.2f, 0.8f); scale(0.84f, 0.84f) }) {
+            val moon = path24 {
+                moveTo(21f, 12.8f)
+                arcTo(Rect(Offset(3f, 3f), Size(18f, 18f)), 5f, 260f, true)
+                quadraticBezierTo(7.5f, 12f, 21f, 12.8f)
+                close()
+            }
+            drawPath(moon, color, style = stroke24(1.9f))
+        }
+        if (starAlpha > 0.01f) {
+            val c = color.copy(alpha = color.alpha * starAlpha)
+            val star = path24 {
+                moveTo(19.2f, 11.5f); lineTo(19.9f, 13.3f); lineTo(21.8f, 13.4f)
+                lineTo(20.3f, 14.6f); lineTo(20.8f, 16.4f); lineTo(19.2f, 15.3f)
+                lineTo(17.6f, 16.4f); lineTo(18.1f, 14.6f); lineTo(16.6f, 13.4f)
+                lineTo(18.5f, 13.3f); close()
+            }
+            drawPath(star, c, style = stroke24())
+            drawLine(c, Offset(17.2f, 4.1f), Offset(17.2f, 7.9f), 1.6f, StrokeCap.Round)
+            drawLine(c, Offset(15.3f, 6f), Offset(19.1f, 6f), 1.6f, StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun NavModeIcon(active: Boolean, animKey: Int) {
+    val color = if (active) Color.White else Color.White.copy(alpha = 0.42f)
+    val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.34f, 1.3f, 0.64f, 1f))
+    val pop = piecewise(progress.value, 0f to 1f, 0.3f to 0.9f, 0.65f to 1.06f, 1f to 1f)
+    val chev = (Math.sin(progress.value.toDouble() * Math.PI) * 3.3).toFloat()
+    ThinIconCanvas(
+        size = 13.dp,
+        modifier = Modifier.graphicsLayer { scaleX = pop; scaleY = pop }
+    ) {
+        withTransform({ translate(0f, -chev) }) {
+            drawPath(path24 {
+                moveTo(5.5f, 9.5f); lineTo(12f, 4f); lineTo(18.5f, 9.5f)
+            }, color, style = stroke24())
+        }
+        withTransform({ translate(0f, chev) }) {
+            drawPath(path24 {
+                moveTo(5.5f, 14.5f); lineTo(12f, 20f); lineTo(18.5f, 14.5f)
+            }, color, style = stroke24())
+        }
+    }
+}
+
+@Composable
+private fun NoteModeIcon(active: Boolean, animKey: Int) {
+    val color = if (active) Color.White else Color.White.copy(alpha = 0.42f)
+    val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+    val rot = piecewise(progress.value, 0f to 0f, 0.25f to -6f, 0.55f to 4f, 0.8f to -2f, 1f to 0f)
+    val sx = piecewise(progress.value, 0f to 1f, 0.25f to 0.96f, 0.55f to 1.04f, 0.8f to 0.99f, 1f to 1f)
+    val sy = piecewise(progress.value, 0f to 1f, 0.25f to 1.05f, 0.55f to 0.95f, 0.8f to 1.01f, 1f to 1f)
+    ThinIconCanvas(
+        size = 13.dp,
+        modifier = Modifier.graphicsLayer {
+            rotationZ = rot; scaleX = sx; scaleY = sy
+            transformOrigin = TransformOrigin(0.5f, 0.85f)
+        }
+    ) {
+        drawPath(path24 {
+            moveTo(9.5f, 18f); lineTo(9.5f, 6.5f); lineTo(19f, 4.5f); lineTo(19f, 16f)
+        }, color, style = stroke24())
+        drawCircle(color, 2.6f, Offset(7f, 18f), style = stroke24())
+        drawCircle(color, 2.6f, Offset(16.5f, 16f), style = stroke24())
+    }
+}
+
+@Composable
+private fun SunModeIcon(active: Boolean, animKey: Int) {
+    val color = if (active) Color.White else Color.White.copy(alpha = 0.42f)
+    val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+    val raysRot = piecewise(progress.value, 0f to 0f, 0.4f to 18f, 1f to 45f)
+    val raysScale = piecewise(progress.value, 0f to 1f, 0.4f to 1.18f, 1f to 1f)
+    ThinIconCanvas(size = 13.dp) {
+        withTransform({ scale(raysScale, raysScale, Offset(12f, 12f)) }) {
+            drawCircle(color, 3.2f, Offset(12f, 12f), style = stroke24())
+        }
+        withTransform({
+            rotate(raysRot, Offset(12f, 12f))
+            scale(raysScale, raysScale, Offset(12f, 12f))
+        }) {
+            val rays = listOf(
+                Offset(12f, 4.4f) to Offset(12f, 6.4f),
+                Offset(12f, 17.6f) to Offset(12f, 19.6f),
+                Offset(4.4f, 12f) to Offset(6.4f, 12f),
+                Offset(17.6f, 12f) to Offset(19.6f, 12f),
+                Offset(8.1f, 8.1f) to Offset(6.7f, 6.7f),
+                Offset(15.9f, 8.1f) to Offset(17.3f, 6.7f),
+                Offset(8.1f, 15.9f) to Offset(6.7f, 17.3f),
+                Offset(15.9f, 15.9f) to Offset(17.3f, 17.3f)
+            )
+            rays.forEach { (a, b) -> drawLine(color, a, b, 1.6f, StrokeCap.Round) }
+        }
+    }
+}
+
+@Composable
+private fun GearIconTop(animKey: Int) {
+    val color = Color.White.copy(alpha = 0.88f)
+    val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+    val rot = piecewise(progress.value, 0f to 0f, 0.18f to 35f, 0.68f to 150f, 0.85f to 196f, 1f to 180f)
+    val sc = piecewise(progress.value, 0f to 1f, 0.18f to 0.94f, 0.68f to 1.03f, 0.85f to 1.01f, 1f to 1f)
+    ThinIconCanvas(
+        size = 15.dp,
+        modifier = Modifier.graphicsLayer { rotationZ = rot; scaleX = sc; scaleY = sc }
+    ) {
+        val gear = path24 {
+            moveTo(18f, 9.5f)
+            lineTo(20.2f, 10.8f); lineTo(20.2f, 13.2f); lineTo(18f, 14.5f)
+            lineTo(18.6f, 17f); lineTo(17f, 18.6f); lineTo(14.5f, 18f)
+            lineTo(13.2f, 20.2f); lineTo(10.8f, 20.2f); lineTo(9.5f, 18f)
+            lineTo(7f, 18.6f); lineTo(5.4f, 17f); lineTo(6f, 14.5f)
+            lineTo(3.8f, 13.2f); lineTo(3.8f, 10.8f); lineTo(6f, 9.5f)
+            lineTo(5.4f, 7f); lineTo(7f, 5.4f); lineTo(9.5f, 6f)
+            lineTo(10.8f, 3.8f); lineTo(13.2f, 3.8f); lineTo(14.5f, 6f)
+            lineTo(17f, 5.4f); lineTo(18.6f, 7f); close()
+        }
+        drawPath(gear, color, style = stroke24())
+        drawCircle(color, 2.6f, Offset(12f, 12f), style = stroke24())
+    }
+}
+
 private fun CircleIconButton(
     icon: ImageVector,
     desc: String,
@@ -2005,11 +2601,33 @@ private fun ScrollDots(pages: Int, active: Int) {
 }
 
 @Composable
-private fun WheelKnob(onClick: () -> Unit) {
+private fun WheelKnob(onStep: (Int) -> Unit) {
     Box(
         Modifier
             .size(width = 32.dp, height = 62.dp)
-            .clickable { onClick() }
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { onStep(1) })
+            }
+            .pointerInput(Unit) {
+                var acc = 0f
+                var lastSteps = 0
+                var moved = false
+                detectDragGestures(
+                    onDragStart = { acc = 0f; lastSteps = 0; moved = false },
+                    onDragEnd = { if (!moved) onStep(1); moved = false; lastSteps = 0 },
+                    onDragCancel = { moved = false; lastSteps = 0 }
+                ) { change, dragAmount ->
+                    acc += dragAmount.y
+                    val totalSteps = (-acc / (14.dp.toPx())).toInt()
+                    val delta = totalSteps - lastSteps
+                    if (delta != 0) {
+                        moved = true
+                        lastSteps = totalSteps
+                        onStep(delta)
+                        change.consume()
+                    }
+                }
+            }
     ) {
         val shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 3.dp, bottomEnd = 3.dp)
         Box(
