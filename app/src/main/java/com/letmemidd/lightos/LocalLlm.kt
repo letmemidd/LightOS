@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -128,6 +129,31 @@ object LocalLlm {
 
     fun isLoaded(): Boolean = engine != null
 
+    // --- crash probe: stage markers flushed to disk around every native
+    // call in the generation path. A native crash (SIGSEGV/SIGABRT) cannot be
+    // caught in Java, but the last marker survives in filesDir and tells us
+    // exactly which native call was executing when the process died. The
+    // file is deleted after every successful generation. ---
+    private fun probeFile(ctx: Context): File = File(ctx.filesDir, "llm_probe.log")
+
+    fun probe(ctx: Context, stage: String) {
+        try {
+            FileOutputStream(probeFile(ctx), true).use { it.write((stage + "\n").toByteArray()) }
+        } catch (t: Throwable) { }
+    }
+
+    fun lastProbeStage(ctx: Context): String? {
+        return try {
+            val f = probeFile(ctx)
+            if (!f.exists()) return null
+            f.readLines().map { it.trim() }.lastOrNull { it.isNotEmpty() }
+        } catch (t: Throwable) { null }
+    }
+
+    fun clearProbe(ctx: Context) {
+        try { probeFile(ctx).delete() } catch (t: Throwable) { }
+    }
+
     /** Downloads the model file with progress (0..100). Returns true on success. */
     suspend fun downloadModel(ctx: Context, model: LlmModel, onProgress: (Int) -> Unit): Boolean =
         withContext(Dispatchers.IO) {
@@ -196,6 +222,7 @@ object LocalLlm {
         onChunk: (String) -> Unit
     ) {
         withContext(Dispatchers.IO) {
+            probe(ctx, "tahap: generate mulai")
             val model = selectedModel(ctx)
             val eng = ensureEngine(ctx, model)
             val key = systemInstruction + "|" + topK + "|" + topP + "|" + temperature
@@ -206,6 +233,7 @@ object LocalLlm {
                 }
                 conversation = null
                 conversationKey = ""
+                probe(ctx, "tahap: sebelum createConversation")
                 try {
                     conversation = eng.createConversation(
                         ConversationConfig(
@@ -222,10 +250,16 @@ object LocalLlm {
                     conversationKey = ""
                     throw IllegalStateException("Percakapan model gagal dibuat: " + (t.message ?: t.javaClass.simpleName), t)
                 }
+                probe(ctx, "tahap: sesudah createConversation, sebelum token pertama")
                 conversationKey = key
             }
             val conv = conversation ?: throw IllegalStateException("Conversation tidak tersedia")
-            conv.sendMessageAsync(prompt).collect { msg -> onChunk(msg.toString()) }
+            var firstChunk = true
+            conv.sendMessageAsync(prompt).collect { msg ->
+                if (firstChunk) { firstChunk = false; probe(ctx, "tahap: token pertama keluar") }
+                onChunk(msg.toString())
+            }
+            clearProbe(ctx)
         }
     }
 
@@ -241,12 +275,16 @@ object LocalLlm {
         val config = EngineConfig(
             modelPath = file.absolutePath,
             backend = Backend.CPU(),
-            cacheDir = ctx.cacheDir.absolutePath
+            cacheDir = ctx.cacheDir.absolutePath,
+            maxNumTokens = 1024
         )
         var eng: Engine? = null
         try {
+            probe(ctx, "tahap: sebelum Engine()")
             eng = Engine(config)
+            probe(ctx, "tahap: sesudah Engine(), sebelum initialize()")
             eng.initialize()
+            probe(ctx, "tahap: sesudah initialize(), sebelum createConversation")
         } catch (t: Throwable) {
             try { eng?.close() } catch (_: Throwable) { }
             throw IllegalStateException("Model gagal dimuat (" + (t.message ?: t.javaClass.simpleName) + "). Coba model yang lebih kecil, atau hapus lalu unduh ulang.", t)

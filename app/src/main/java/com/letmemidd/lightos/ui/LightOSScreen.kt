@@ -1492,6 +1492,10 @@ fun LightOSScreen() {
         else -> latest?.q ?: ""
     }
     val aDisplay = if (aiBusy) aiStreamingText + " ▌" else (latest?.a ?: "")
+    val probeStage = remember { LocalLlm.lastProbeStage(ctx) }
+    LaunchedEffect(probeStage) {
+        if (probeStage != null) setStrip("Crash AI terakhir: " + probeStage)
+    }
     var answerFaded by remember { mutableStateOf(false) }
     LaunchedEffect(latest?.a, aiBusy) {
         if (!aiBusy && latest != null) {
@@ -2845,6 +2849,15 @@ fun LightOSScreen() {
                                                 else "Belum ada model lokal — asisten masih memakai jawaban contoh terbatas. Ketuk “Unduh” untuk memasang " + LocalLlm.modelById(asModelId).name + " (±" + LocalLlm.modelById(asModelId).sizeLabel + "); setelah siap, AI berjalan sepenuhnya di perangkat.",
                                                 settingsSp, appFont, pageW
                                             )
+                                        }
+                                        item {
+                                            val ps = LocalLlm.lastProbeStage(ctx)
+                                            if (ps != null) {
+                                                SettingsNoteRow(
+                                                    "Probe crash AI: aplikasi terakhir berhenti pada \"" + ps + "\". Laporkan tahap ini ke pengembang.",
+                                                    settingsSp, appFont, pageW
+                                                )
+                                            }
                                         }
                                         item { SettingsSectionLabel("Suara", settingsSp, appFont, pageW) }
                                         item {
