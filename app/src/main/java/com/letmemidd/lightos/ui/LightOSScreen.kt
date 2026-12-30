@@ -768,6 +768,7 @@ fun LightOSScreen() {
     var newFolderName by remember { mutableStateOf("") }
     var newFolderToolSet by remember { mutableStateOf<Set<String>>(emptySet()) }
     var editToolSet by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var editPkgLabels by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var aiReturnView by remember { mutableStateOf(LpView.Tools) }
     var detailReturnView by remember { mutableStateOf(LpView.Tools) }
     var permRefresh by remember { mutableStateOf(0) }
@@ -877,16 +878,7 @@ fun LightOSScreen() {
     }
 
     // --- AI stub state ---
-    var exchanges by remember {
-        mutableStateOf(
-            listOf(
-                Exchange(
-                    "Buatkan pengingat belajar jam 7 malam",
-                    "Siap — pengingat belajar pukul 19:00 dibuat."
-                )
-            )
-        )
-    }
+    var exchanges by remember { mutableStateOf<List<Exchange>>(emptyList()) }
     var aiBusy by remember { mutableStateOf(false) }
     var aiListening by remember { mutableStateOf(false) }
     var aiStreamingText by remember { mutableStateOf("") }
@@ -1086,7 +1078,7 @@ fun LightOSScreen() {
         if (q.isNotEmpty() && !aiBusy) {
             aiInput = ""
             val teachMatch = Regex("pelajari\\s*:\\s*(.+)", RegexOption.IGNORE_CASE).find(q)
-            val useReal = teachMatch == null && asSource != "api" && asModelReady && LocalLlm.modelFile(ctx, LocalLlm.modelById(asModelId)).exists()
+            val useReal = teachMatch == null && asSource != "api" && LocalLlm.isModelReady(ctx, LocalLlm.modelById(asModelId))
             if (useReal) {
                 startRealAnswer(q)
             } else {
@@ -1139,7 +1131,9 @@ fun LightOSScreen() {
 
     fun openEditFolderForm() {
         editToolSet = currentFolder.tools.toSet()
+        editPkgLabels = currentFolder.pkgTools
         view = LpView.FolderEdit
+        scope.launch { drawerApps = withContext(Dispatchers.IO) { loadLauncherApps(ctx) } }
     }
 
     fun saveNewFolder() {
@@ -1163,9 +1157,13 @@ fun LightOSScreen() {
     }
 
     fun saveEditFolder() {
-        val tools = orderedTools.filter { it.id in editToolSet }.map { it.id } +
-            folders.firstOrNull { it.id == currentFolderId }?.tools?.filter { it.startsWith("pkg:") }.orEmpty()
-        persistFolders(folders.map { if (it.id == currentFolderId) it.copy(tools = tools) else it })
+        val cur = folders.firstOrNull { it.id == currentFolderId }
+        val keptPkg = cur?.tools?.filter { it.startsWith("pkg:") && it in editToolSet }.orEmpty()
+        val newPkg = editToolSet.filter { it.startsWith("pkg:") && it !in keptPkg }.sorted()
+        val allPkg = keptPkg + newPkg
+        val tools = orderedTools.filter { it.id in editToolSet }.map { it.id } + allPkg
+        val finalPkgTools = editPkgLabels.filterKeys { p -> ("pkg:" + p) in allPkg }
+        persistFolders(folders.map { if (it.id == currentFolderId) it.copy(tools = tools, pkgTools = finalPkgTools) else it })
         view = LpView.Folder
     }
 
@@ -1206,7 +1204,7 @@ fun LightOSScreen() {
                             val nextIdx = ((idx + delta) % ids.size + ids.size) % ids.size
                             val next = ids[nextIdx]
                             selectedFolderId = next
-                            try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(8, 35)) } catch (e: Exception) { }
+                            try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(20, 255)) } catch (e: Exception) { }
                             if (next != "__new__") currentFolderId = next
                             scope.launch { homeListState.animateScrollToItem(nextIdx) }
                         }
@@ -1218,7 +1216,7 @@ fun LightOSScreen() {
                             val nextIdx = ((idx + delta) % ids.size + ids.size) % ids.size
                             val next = ids[nextIdx]
                             selectedId = next
-                            try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(8, 35)) } catch (e: Exception) { }
+                            try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(20, 255)) } catch (e: Exception) { }
                             if (next != "__addtool__") {
                                 scope.launch { folderListState.animateScrollToItem(nextIdx) }
                             }
@@ -1228,7 +1226,7 @@ fun LightOSScreen() {
                         val st = settingsListState
                         val dest = (st.firstVisibleItemIndex + delta).coerceAtLeast(0)
                         if (dest != st.firstVisibleItemIndex) {
-                            try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(8, 35)) } catch (e: Exception) { }
+                            try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(20, 255)) } catch (e: Exception) { }
                         }
                         scope.launch { try { st.animateScrollToItem(dest) } catch (e: Exception) { } }
                     }
@@ -1236,7 +1234,7 @@ fun LightOSScreen() {
                         val st = aiLogState
                         val dest = (st.firstVisibleItemIndex + delta).coerceAtLeast(0)
                         if (dest != st.firstVisibleItemIndex) {
-                            try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(8, 35)) } catch (e: Exception) { }
+                            try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(20, 255)) } catch (e: Exception) { }
                         }
                         scope.launch { try { st.animateScrollToItem(dest) } catch (e: Exception) { } }
                     }
@@ -1757,7 +1755,7 @@ fun LightOSScreen() {
                                             timeText,
                                             color = Color.White,
                                             fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
-                                            fontWeight = FontWeight.Light,
+                                            fontWeight = FontWeight.ExtraLight,
                                             fontFamily = appFont,
                                             lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                             textAlign = TextAlign.Center,
@@ -1768,7 +1766,7 @@ fun LightOSScreen() {
                                             dateText,
                                             color = GrayText,
                                             fontSize = (previewH.value * 0.034f * fontScaleFix).sp,
-                                            fontWeight = FontWeight.Light,
+                                            fontWeight = FontWeight.ExtraLight,
                                             fontFamily = appFont,
                                             lineHeight = (previewH.value * 0.0425f * fontScaleFix).sp,
                                             textAlign = TextAlign.Center,
@@ -1899,7 +1897,7 @@ fun LightOSScreen() {
                                         currentFolder.label,
                                         color = Color.White,
                                         fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
-                                        fontWeight = FontWeight.Light,
+                                        fontWeight = FontWeight.ExtraLight,
                                         fontFamily = appFont,
                                         lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
@@ -2057,7 +2055,7 @@ fun LightOSScreen() {
                                         "Folder Baru",
                                         color = Color.White,
                                         fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
-                                        fontWeight = FontWeight.Light,
+                                        fontWeight = FontWeight.ExtraLight,
                                         fontFamily = appFont,
                                         lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
@@ -2111,7 +2109,7 @@ fun LightOSScreen() {
                                         currentFolder.label,
                                         color = Color.White,
                                         fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
-                                        fontWeight = FontWeight.Light,
+                                        fontWeight = FontWeight.ExtraLight,
                                         fontFamily = appFont,
                                         lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
@@ -2131,6 +2129,28 @@ fun LightOSScreen() {
                                                 editToolSet = if (sel) editToolSet - tool.id else editToolSet + tool.id
                                             }
                                         }
+                                        item {
+                                            Text(
+                                                "Aplikasi perangkat",
+                                                color = GrayDim,
+                                                fontSize = (formFont.value * 0.62f).sp,
+                                                fontFamily = appFont,
+                                                modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 16.dp, bottom = 4.dp)
+                                            )
+                                        }
+                                        itemsIndexed(drawerApps, key = { _, a -> "app:" + a.packageName }) { _, app ->
+                                            val pkgId = "pkg:" + app.packageName
+                                            val sel = pkgId in editToolSet
+                                            val label = labelOverrides[app.packageName] ?: app.label
+                                            FormRow(label, formRowH, formFont, appFont, selected = sel) {
+                                                if (sel) {
+                                                    editToolSet = editToolSet - pkgId
+                                                } else {
+                                                    editToolSet = editToolSet + pkgId
+                                                    editPkgLabels = editPkgLabels + (app.packageName to label)
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -2145,7 +2165,7 @@ fun LightOSScreen() {
                                         "Aplikasi",
                                         color = Color.White,
                                         fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
-                                        fontWeight = FontWeight.Light,
+                                        fontWeight = FontWeight.ExtraLight,
                                         fontFamily = appFont,
                                         lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
@@ -2320,7 +2340,7 @@ fun LightOSScreen() {
                                         "Pengaturan",
                                         color = Color.White,
                                         fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
-                                        fontWeight = FontWeight.Light,
+                                        fontWeight = FontWeight.ExtraLight,
                                         fontFamily = appFont,
                                         lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
@@ -2410,7 +2430,7 @@ fun LightOSScreen() {
                                         "Tampilan",
                                         color = Color.White,
                                         fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
-                                        fontWeight = FontWeight.Light,
+                                        fontWeight = FontWeight.ExtraLight,
                                         fontFamily = appFont,
                                         lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
@@ -2521,7 +2541,7 @@ fun LightOSScreen() {
                                         }
                                         item {
                                             Column(Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 2.dp, bottom = 10.dp)) {
-                                                listOf("Light 300" to FontWeight.Light, "Normal 400" to FontWeight.Normal, "SemiBold 600" to FontWeight.SemiBold, "Bold 700" to FontWeight.Bold).forEach { (label, weight) ->
+                                                listOf("ExtraLight 200" to FontWeight.ExtraLight, "Light 300" to FontWeight.Light, "Normal 400" to FontWeight.Normal, "SemiBold 600" to FontWeight.SemiBold, "Bold 700" to FontWeight.Bold).forEach { (label, weight) ->
                                                     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                                                         Text(label, color = GrayDim, fontSize = (settingsSp * 0.72f).sp, fontFamily = appFont, modifier = Modifier.width(pageW * 0.20f))
                                                         Text("Aa Gg 0123", color = Color.White, fontSize = (settingsSp * 1.4f).sp, fontWeight = weight, fontFamily = appFont)
@@ -2555,7 +2575,7 @@ fun LightOSScreen() {
                                         "Perizinan",
                                         color = Color.White,
                                         fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
-                                        fontWeight = FontWeight.Light,
+                                        fontWeight = FontWeight.ExtraLight,
                                         fontFamily = appFont,
                                         lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
@@ -2614,7 +2634,7 @@ fun LightOSScreen() {
                                         "Gestur",
                                         color = Color.White,
                                         fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
-                                        fontWeight = FontWeight.Light,
+                                        fontWeight = FontWeight.ExtraLight,
                                         fontFamily = appFont,
                                         lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
@@ -2642,7 +2662,7 @@ fun LightOSScreen() {
                                         "Tools",
                                         color = Color.White,
                                         fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
-                                        fontWeight = FontWeight.Light,
+                                        fontWeight = FontWeight.ExtraLight,
                                         fontFamily = appFont,
                                         lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
@@ -2710,7 +2730,7 @@ fun LightOSScreen() {
                                         "Asisten",
                                         color = Color.White,
                                         fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
-                                        fontWeight = FontWeight.Light,
+                                        fontWeight = FontWeight.ExtraLight,
                                         fontFamily = appFont,
                                         lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
@@ -2760,6 +2780,11 @@ fun LightOSScreen() {
                                                 LocalLlm.selectModel(ctx, next.id)
                                                 asModelReady = LocalLlm.isModelReady(ctx, next)
                                                 asModelManage = false
+                                                aiJob?.cancel()
+                                                aiJob = null
+                                                aiBusy = false
+                                                aiStreamingText = ""
+                                                aiCurrentQ = ""
                                                 scope.launch(Dispatchers.IO) { LocalLlm.closeEngine() }
                                             }
                                         }
@@ -2963,7 +2988,7 @@ fun LightOSScreen() {
                                             asName,
                                             color = Color.White,
                                             fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
-                                            fontWeight = FontWeight.Light,
+                                            fontWeight = FontWeight.ExtraLight,
                                             fontFamily = appFont,
                                             lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                             textAlign = TextAlign.Center,
@@ -3010,7 +3035,7 @@ fun LightOSScreen() {
                                             tool.label,
                                             color = Color.White,
                                             fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
-                                            fontWeight = FontWeight.Light,
+                                            fontWeight = FontWeight.ExtraLight,
                                             fontFamily = appFont,
                                             lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                             textAlign = TextAlign.Center,
@@ -3022,7 +3047,7 @@ fun LightOSScreen() {
                                             tool.desc,
                                             color = GrayText,
                                             fontSize = (previewH.value * 0.034f * fontScaleFix).sp,
-                                            fontWeight = FontWeight.Light,
+                                            fontWeight = FontWeight.ExtraLight,
                                             fontFamily = appFont,
                                             lineHeight = (previewH.value * 0.0425f * fontScaleFix).sp,
                                             textAlign = TextAlign.Center,
@@ -3326,7 +3351,7 @@ fun LightOSScreen() {
                             decorationBox = { inner ->
                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                                     if (aiInput.isEmpty()) {
-                                        Text("Pesan… (ajari: ketik “pelajari: …”)", color = GrayDim, fontSize = 11.sp, fontFamily = appFont, maxLines = 1)
+                                        Text("perintah...", color = GrayDim, fontSize = 11.sp, fontFamily = appFont, maxLines = 1)
                                     }
                                     inner()
                                 }
