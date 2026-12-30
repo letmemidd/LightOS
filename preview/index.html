@@ -266,6 +266,11 @@
   #view-folder .tools-head,#view-folder-edit .tools-head,#view-settings .tools-head,#view-settings-display .tools-head,#view-settings-perizinan .tools-head,#view-settings-notif .tools-head,#view-settings-gesture .tools-head,#view-settings-tools .tools-head,#view-settings-asisten .tools-head,#view-ai .tools-head{cursor:pointer}
   #toolsHead{user-select:none; -webkit-user-select:none}
   .tools-time{font-size:clamp(30px,8vw,38px); font-size:10cqh; font-weight:300; line-height:1.1}
+  .ai-head{display:flex; align-items:center; gap:6px}
+  .ai-head>div{flex:1}
+  .ai-clear-btn{flex:0 0 auto; width:36px; height:36px; display:flex; align-items:center; justify-content:center; background:transparent; border:none; border-radius:10px; color:#d4d4d8; cursor:pointer; padding:0}
+  .ai-clear-btn svg{width:20px; height:20px}
+  .ai-clear-btn:active{background:rgba(255,255,255,.10)}
   .tools-date{font-size:13px; font-size:3.4cqh; line-height:1.25; color:#a1a1aa; margin-top:5px; margin-top:1.3cqh; text-align:center}
   .tool-scroll{overflow-y:auto; scrollbar-width:none; margin:6px -6px 0; margin-top:1.6cqh; padding:0 6px}
   .tool-scroll::-webkit-scrollbar{display:none}
@@ -732,7 +737,7 @@
 
           <!-- AI: percakapan lengkap -->
           <section class="view" id="view-ai" hidden>
-            <div class="tools-head"><div><div class="tools-time">Asisten</div></div></div>
+            <div class="tools-head ai-head"><div><div class="tools-time">Asisten</div></div><button type="button" class="ai-clear-btn" id="aiClearBtn" title="Hapus percakapan" aria-label="Hapus percakapan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 5v2"/><path d="M6.5 7l.9 12.1A1.8 1.8 0 0 0 9.2 21h5.6a1.8 1.8 0 0 0 1.8-1.9L17.5 7"/><path d="M10 11v5.5M14 11v5.5"/></svg></button></div>
             <div class="ai-full-log" id="aiFullLog">
               <p class="ai-line ai-user"><b>Kamu</b>Buatkan pengingat belajar jam 7 malam</p>
               <p class="ai-line"><b>Asisten</b>Siap — pengingat belajar pukul 19:00 dibuat.</p>
@@ -2016,6 +2021,11 @@
   const aiStrip = $('#aiStrip');
   const notifView = $('#notifView'), notifAppIcon = $('#notifAppIcon'), notifText = $('#notifText');
   const aiA = $('#aiA'), aiLatest = $('#aiLatest'), aiFullLog = $('#aiFullLog'), aiEcho = $('#aiEcho');
+  const aiClearBtn = $('#aiClearBtn');
+  if(aiClearBtn) aiClearBtn.addEventListener('click', ()=>{
+    if(aiFullLog) aiFullLog.innerHTML = '';
+    setStripTempHTML(STRIP_ICONS.mic, 'Percakapan dihapus');
+  });
   const aiMicBtn = $('#aiMicBtn'), aiTextInput = $('#aiTextInput'), aiSendBtn = $('#aiSendBtn'), aiVoiceBtn = $('#aiVoiceBtn');
   function aiRenderIdle(on){
     if(aiNotifShown){ aiSetStripHTML(STRIP_ICONS.bellOn, 'Notifikasi tampil', true); return; }
