@@ -1927,6 +1927,14 @@ fun LightOSScreen() {
                                 val permTick = permRefresh
                                 val dndOn = remember(permTick) { dndPolicyGranted(ctx) }
                                 val listenerOn = remember(permTick) { notificationListenerGranted(ctx) }
+                                val listenerVisible = remember(permTick) {
+                                    try {
+                                        ctx.packageManager.queryIntentServices(
+                                            Intent("android.service.notification.NotificationListenerService"),
+                                            PackageManager.MATCH_ALL
+                                        ).any { it.serviceInfo.packageName == ctx.packageName }
+                                    } catch (e: Exception) { false }
+                                }
                                 val postOn = remember(permTick) {
                                     Build.VERSION.SDK_INT < 33 || hasRuntimePermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
                                 }
@@ -1954,6 +1962,15 @@ fun LightOSScreen() {
                                             SettingsToggleRow("Akses Notifikasi", if (listenerOn) "Aktif" else "Belum", listenerOn, settingsSp, settingsPad, appFont, pillMinWidth = 64.dp) {
                                                 tryStart(ctx, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                                             }
+                                        }
+                                        item {
+                                            Text(
+                                                if (listenerVisible) "Sistem mendeteksi LightOS (listener terdaftar)." else "Sistem TIDAK mendeteksi LightOS — belum terdaftar di akses notifikasi.",
+                                                color = GrayDim,
+                                                fontSize = (settingsSp * 0.72f).sp,
+                                                fontFamily = appFont,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                            )
                                         }
                                         item {
                                             SettingsToggleRow("Notifikasi Aplikasi", if (postOn) "Aktif" else "Belum", postOn, settingsSp, settingsPad, appFont, pillMinWidth = 64.dp) {
