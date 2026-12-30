@@ -49,6 +49,18 @@
             </intent-filter>
         </activity>
 
+        <!-- Reads incoming notifications for the homescreen echo area.
+             Granted optionally from Pengaturan > Perizinan. -->
+        <service
+            android:name=".LightOSNotificationListenerService"
+            android:exported="true"
+            android:label="LightOS Notification Listener"
+            android:permission="android.service.notification.BindNotificationListenerService">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
     </application>
 
 </manifest>

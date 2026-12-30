@@ -9,13 +9,18 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.BatteryManager
 import android.os.Build
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.MediaStore
 import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -54,6 +59,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Brightness2
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
@@ -63,6 +69,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -294,6 +301,20 @@ private fun dndPolicyGranted(ctx: Context): Boolean {
     return nm.isNotificationPolicyAccessGranted
 }
 
+private fun dndFilter(ctx: Context): Int {
+    val nm = ctx.getSystemService(NotificationManager::class.java)
+        ?: return NotificationManager.INTERRUPTION_FILTER_ALL
+    return nm.currentInterruptionFilter
+}
+
+private fun setDndFilter(ctx: Context, on: Boolean) {
+    val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+    nm.setInterruptionFilter(
+        if (on) NotificationManager.INTERRUPTION_FILTER_PRIORITY
+        else NotificationManager.INTERRUPTION_FILTER_ALL
+    )
+}
+
 private fun notificationListenerGranted(ctx: Context): Boolean {
     val enabled = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners") ?: return false
     return enabled.split(':').any { it.contains(ctx.packageName) }
@@ -509,6 +530,13 @@ fun LightOSScreen() {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    var dndActive by remember(permRefresh) {
+        mutableStateOf(
+            dndPolicyGranted(ctx) &&
+                dndFilter(ctx) != NotificationManager.INTERRUPTION_FILTER_ALL
+        )
+    }
+    val notifText by NotificationStore.latest.collectAsState()
 
     // live clock + strip data
     var now by remember { mutableStateOf(Date()) }
@@ -618,21 +646,57 @@ fun LightOSScreen() {
         try { tts?.stop() } catch (e: Exception) { }
     }
 
+    val recognizer = remember {
+        if (SpeechRecognizer.isRecognitionAvailable(ctx)) {
+            SpeechRecognizer.createSpeechRecognizer(ctx)
+        } else {
+            null
+        }
+    }
+    DisposableEffect(recognizer) {
+        onDispose { try { recognizer?.destroy() } catch (e: Exception) { } }
+    }
+    val recogListener = remember {
+        object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) { }
+            override fun onBeginningOfSpeech() { }
+            override fun onRmsChanged(rmsdB: Float) { }
+            override fun onBufferReceived(buffer: ByteArray?) { }
+            override fun onEndOfSpeech() { }
+            override fun onError(error: Int) { aiListening = false }
+            override fun onResults(results: Bundle?) {
+                aiListening = false
+                results?.getStringArrayList(RecognizerIntent.EXTRA_RESULTS)
+                    ?.firstOrNull()?.let { aiInput = it }
+            }
+            override fun onPartialResults(partialResults: Bundle?) {
+                partialResults?.getStringArrayList(RecognizerIntent.EXTRA_RESULTS)
+                    ?.firstOrNull()?.let { aiInput = it }
+            }
+            override fun onEvent(eventType: Int, params: Bundle?) { }
+        }
+    }
+
     val onMic: () -> Unit = {
-        if (!aiBusy) {
-            aiBusy = true
-            aiListening = true
-            aiJob = scope.launch {
-                try {
-                    delay(1000)
-                    aiListening = false
-                    val smp = AI_SAMPLES[sampleIdx % AI_SAMPLES.size]
-                    sampleIdx++
-                    startAnswer(smp.first, smp.second)
-                } catch (e: CancellationException) {
-                    aiListening = false
-                    throw e
-                }
+        if (aiListening) {
+            try { recognizer?.stopListening() } catch (e: Exception) { }
+            aiListening = false
+        } else if (!hasRuntimePermission(ctx, Manifest.permission.RECORD_AUDIO)) {
+            requestRuntimePermission(ctx, Manifest.permission.RECORD_AUDIO)
+        } else if (recognizer == null) {
+            Toast.makeText(ctx, "Pengenalan suara tidak tersedia di perangkat ini", Toast.LENGTH_SHORT).show()
+        } else {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            }
+            try {
+                recognizer?.setRecognitionListener(recogListener)
+                recognizer?.startListening(intent)
+                aiListening = true
+            } catch (e: Exception) {
+                aiListening = false
             }
         }
     }
@@ -786,6 +850,7 @@ fun LightOSScreen() {
     val echoText = when {
         aiBusy && aiCurrentQ.isNotEmpty() -> aiCurrentQ
         aiBusy -> ""
+        notifText != null -> notifText ?: ""
         else -> latest?.q ?: ""
     }
     val aDisplay = if (aiBusy) aiStreamingText + " ▌" else (latest?.a ?: "")
@@ -1605,7 +1670,10 @@ fun LightOSScreen() {
                     // ---- bottom AI controls: question echo + icon-only row (wide text field) ----
                     Column(Modifier.fillMaxWidth().padding(horizontal = zonePad)) {
                         Box(
-                            Modifier.fillMaxWidth().height(18.dp),
+                            Modifier.fillMaxWidth().height(18.dp)
+                                .clickable(enabled = notifText != null && !aiBusy) {
+                                    try { NotificationStore.contentIntent?.send() } catch (e: Exception) { }
+                                },
                             contentAlignment = Alignment.CenterStart
                         ) {
                             if (echoText.isNotEmpty()) {
@@ -1672,6 +1740,25 @@ fun LightOSScreen() {
                                 }
                             },
                             dimmed = !voiceOn
+                        )
+                        CircleIconButton(
+                            icon = Icons.Default.Brightness2,
+                            desc = "Jangan ganggu",
+                            onClick = {
+                                if (!dndPolicyGranted(ctx)) {
+                                    tryStart(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                                } else {
+                                    val target = !dndActive
+                                    try {
+                                        setDndFilter(ctx, target)
+                                        dndActive = target
+                                    } catch (e: SecurityException) {
+                                        tryStart(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                                    }
+                                }
+                            },
+                            active = dndActive,
+                            dimmed = !dndPolicyGranted(ctx)
                         )
                         }
                     }
