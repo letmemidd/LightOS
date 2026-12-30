@@ -40,18 +40,14 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
-      - name: TEMP audit release APK v2
+      - name: TEMP audit v3 merged manifest
         run: |
-          ./gradlew :app:assembleRelease > /dev/null 2>&1 || true
-          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
-          NF=$(unzip -l "$APK" | grep -c '\.ttf' || true)
-          AAPT2=$ANDROID_HOME/build-tools/35.0.0/aapt2
-          if [ -x "$AAPT2" ]; then
-            MS=$($AAPT2 dump xmltree "$APK" AndroidManifest.xml 2>/dev/null | grep -c 'LightOSNotificationListenerService' || true)
-            ML=$($AAPT2 dump xmltree "$APK" AndroidManifest.xml 2>/dev/null | grep -c 'BindNotificationListenerService' || true)
-          else MS=NOAAPT2; ML=NOAAPT2; fi
-          mkdir -p /tmp/dexx2 && cd /tmp/dexx2 && unzip -o -q "$GITHUB_WORKSPACE/$APK" 'classes*.dex' && DC=$(strings classes*.dex | grep -c 'LightOSNotificationListenerService' || true)
-          echo "::error::AUDIT2 fonts=$NF manifestSvc=$MS manifestPerm=$ML dexClass=$DC"
+          ./gradlew :app:processReleaseMainManifest > /dev/null 2>&1 || true
+          MF=$(find app/build/intermediates/merged_manifests/release -name AndroidManifest.xml | head -1)
+          MS=$(grep -c 'LightOSNotificationListenerService' "$MF" 2>/dev/null || true)
+          MP=$(grep -c 'BindNotificationListenerService' "$MF" 2>/dev/null || true)
+          ML=$(grep -c 'label="LightOS"' "$MF" 2>/dev/null || true)
+          echo "::error::AUDIT3 file=$MF svc=$MS perm=$MP label=$ML"
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
