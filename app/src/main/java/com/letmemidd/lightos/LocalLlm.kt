@@ -53,6 +53,18 @@ object LocalLlm {
             "Seimbang, pintar"
         ),
         LlmModel(
+            "gemma4_e2b_unc", "Gemma 4 E2B Uncensored", "2,55 GB",
+            "gemma-4-E2B-it-Uncensored-MAX.litertlm",
+            "https://huggingface.co/PeppX/gemma-4-e2b-uncensored-litertlm/resolve/main/gemma-4-E2B-it-Uncensored-MAX.litertlm",
+            "Komunitas, tanpa penolakan"
+        ),
+        LlmModel(
+            "gemma4_e2b_abl", "Gemma 4 E2B Abliterated", "2,56 GB",
+            "Gemma-4-E2B-Abliterated.litertlm",
+            "https://huggingface.co/DuoNeural/Gemma-4-Abliterated-LiteRT/resolve/main/Gemma-4-E2B-Abliterated.litertlm",
+            "Komunitas, abliterated"
+        ),
+        LlmModel(
             "gemma4_e4b", "Gemma 4 E4B", "3,5 GB",
             "gemma-4-E4B-it.litertlm",
             "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm",
