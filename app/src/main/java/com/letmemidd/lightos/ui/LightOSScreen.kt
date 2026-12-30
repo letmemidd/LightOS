@@ -3970,6 +3970,7 @@ private fun PopLabel(
 }
 
 @Composable
+@Composable
 private fun TrashGlyph(size: Dp, color: Color) {
     Canvas(Modifier.size(size)) {
         val w = this.size.width
