@@ -2134,7 +2134,6 @@ private fun BackPill(onClick: () -> Unit) {
     }
 }
 
-@Composable
 // --- thin-stroke mini/mode icons (preview parity, 24-unit viewBox) ---
 
 private fun stroke24(width: Float = 1.6f): Stroke =
@@ -2407,6 +2406,7 @@ private fun GearIconTop(animKey: Int) {
     }
 }
 
+@Composable
 private fun CircleIconButton(
     icon: ImageVector,
     desc: String,
