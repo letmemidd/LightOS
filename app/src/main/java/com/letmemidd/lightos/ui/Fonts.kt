@@ -1,21 +1,44 @@
 package com.letmemidd.lightos.ui
 
 import android.content.Context
-import androidx.compose.ui.text.font.Font
+import android.graphics.Typeface
+import androidx.compose.ui.text.font.AndroidFont
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontLoadingStrategy
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.core.content.res.ResourcesCompat
 import com.letmemidd.lightos.R
 
 // Embedded font families from the same Fontsource latin subsets used by the
 // HTML preview (preview/fonts). Weights mirror the preview:
 // 300 Light, 400 Normal, 600 SemiBold, 700 Bold.
 //
-// Each weight file is referenced directly (R.font.*_300 etc.) so the resolver
-// always pins the exact typeface file for the requested weight. (Loading via
-// Compose's asset Font(path, assetManager) rendered every weight with the
-// heavy system face on the target device, Infinix XOS.)
+// Each weight file is loaded directly as an Android Typeface (framework
+// loader via ResourcesCompat) and wrapped in a custom AndroidFont, so the
+// resolver pins the exact typeface file for the requested weight. Compose's
+// built-in asset/resource Font loading fell back to the heavy system face
+// for every weight on the target device (Infinix XOS), which made Light
+// titles render bold in every font.
 
 private val familyCache = mutableMapOf<String, FontFamily>()
+
+private class FileFont(
+    override val weight: FontWeight,
+    private val resId: Int
+) : AndroidFont(FontLoadingStrategy.Blocking, Loader) {
+    override val style: FontStyle = FontStyle.Normal
+
+    object Loader : AndroidFont.TypefaceLoader {
+        override fun loadBlocking(context: Context, font: AndroidFont): Typeface {
+            val f = font as FileFont
+            return ResourcesCompat.getFont(context.resources, f.resId) ?: Typeface.DEFAULT
+        }
+
+        override suspend fun awaitLoad(context: Context, font: AndroidFont): Typeface =
+            loadBlocking(context, font)
+    }
+}
 
 private fun fontRes(base: String, weight: FontWeight): Int = when (base) {
     "inter" -> when (weight) {
@@ -40,10 +63,10 @@ private fun fontRes(base: String, weight: FontWeight): Int = when (base) {
 
 private fun assetFamily(base: String): FontFamily = FontFamily(
     listOf(
-        Font(fontRes(base, FontWeight.Light), FontWeight.Light),
-        Font(fontRes(base, FontWeight.Normal), FontWeight.Normal),
-        Font(fontRes(base, FontWeight.SemiBold), FontWeight.SemiBold),
-        Font(fontRes(base, FontWeight.Bold), FontWeight.Bold)
+        FileFont(FontWeight.Light, fontRes(base, FontWeight.Light)),
+        FileFont(FontWeight.Normal, fontRes(base, FontWeight.Normal)),
+        FileFont(FontWeight.SemiBold, fontRes(base, FontWeight.SemiBold)),
+        FileFont(FontWeight.Bold, fontRes(base, FontWeight.Bold))
     )
 )
 
