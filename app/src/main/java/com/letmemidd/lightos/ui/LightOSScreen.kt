@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import android.app.Activity
 import android.app.AlarmManager
 import android.app.NotificationManager
+import android.app.RemoteInput
 import android.content.SharedPreferences
 import android.Manifest
 import android.content.Context
@@ -585,6 +586,9 @@ fun LightOSScreen() {
     var brightAnimKey by remember { mutableStateOf(0) }
     var gearAnimKey by remember { mutableStateOf(0) }
     var dndAnimKey by remember { mutableStateOf(0) }
+    var sendAnimKey by remember { mutableStateOf(0) }
+    var micAnimKey by remember { mutableStateOf(0) }
+    var voiceAnimKey by remember { mutableStateOf(0) }
     var notifSampleIdx by remember { mutableStateOf(0) }
     val audioManager = remember { ctx.getSystemService(AudioManager::class.java) }
     var volLevel by remember {
@@ -970,11 +974,44 @@ fun LightOSScreen() {
     val echoText = when {
         aiBusy && aiCurrentQ.isNotEmpty() -> aiCurrentQ
         aiBusy -> ""
-        stripMsg != null -> stripMsg ?: ""
-        notifText != null && notifOn -> notifText ?: ""
         else -> latest?.q ?: ""
     }
     val aDisplay = if (aiBusy) aiStreamingText + " ▌" else (latest?.a ?: "")
+    var answerFaded by remember { mutableStateOf(false) }
+    LaunchedEffect(latest?.a, aiBusy) {
+        if (!aiBusy && latest != null) {
+            answerFaded = false
+            delay(8000)
+            answerFaded = true
+        }
+    }
+    val answerAlpha by animateFloatAsState(if (answerFaded) 0f else 1f, tween(600))
+    var replyMode by remember { mutableStateOf(false) }
+    var replyText by remember { mutableStateOf("") }
+    LaunchedEffect(notifText) {
+        replyMode = false
+        replyText = ""
+    }
+    val readNotif: () -> Unit = {
+        try { NotificationStore.contentIntent?.send() } catch (e: Exception) { }
+        NotificationStore.clear(NotificationStore.key)
+    }
+    val sendReply: () -> Unit = {
+        val input = NotificationStore.replyInput
+        val pending = NotificationStore.replyIntent
+        if (input != null && pending != null && replyText.isNotBlank()) {
+            try {
+                val intent = Intent()
+                val results = Bundle()
+                results.putCharSequence(input.resultKey, replyText.trim())
+                RemoteInput.addResultsToIntent(arrayOf(input), intent, results)
+                pending.send(ctx, 0, intent)
+            } catch (e: Exception) { }
+        }
+        replyMode = false
+        replyText = ""
+        NotificationStore.clear(NotificationStore.key)
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         Column(
@@ -987,36 +1024,149 @@ fun LightOSScreen() {
                 val pageW = maxWidth
                 val pageH = maxHeight
                 val zonePad = pageW * 0.073f
-                val aiTopH = (pageH * 0.11f).coerceAtLeast(58.dp)
+                val aiTopH = (pageH * 0.145f).coerceAtLeast(92.dp)
+                val echoH = maxOf(pageH * 0.154944f - 46.dp, 40.5.dp)
+                val showNotifTop = notifOn && notifText != null && !dndActive && !aiBusy
 
                 Column(Modifier.fillMaxSize()) {
-                    // ---- top AI panel: status strip + latest answer (tap to open full chat) ----
+                    // ---- top AI panel: status strip + latest answer / notification (preview parity) ----
                     Box(
                         Modifier
                             .fillMaxWidth()
                             .height(aiTopH)
+                            .padding(top = pageH * 0.035f)
                             .padding(horizontal = zonePad)
                             .clipToBounds()
-                            .clickable(enabled = exchanges.isNotEmpty() || aiBusy) { aiReturnView = view; view = LpView.AiFull }
+                            .clickable(enabled = !showNotifTop && (exchanges.isNotEmpty() || aiBusy)) { aiReturnView = view; view = LpView.AiFull }
                     ) {
                         Column(Modifier.fillMaxSize()) {
                             Text(
-                                stripText,
-                                color = if (aiBusy) Color.White else GrayText,
-                                fontSize = 10.sp,
-                                letterSpacing = 1.4.sp,
+                                stripMsg?.uppercase() ?: stripText,
+                                color = if (stripMsg != null || aiBusy) Color.White else GrayText,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.5.sp,
+                                fontFamily = appFont,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(Modifier.height(4.dp))
-                            if (aDisplay.isNotEmpty()) {
+                            if (showNotifTop) {
+                                if (replyMode && NotificationStore.replyInput != null) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
+                                        BasicTextField(
+                                            value = replyText,
+                                            onValueChange = { replyText = it },
+                                            singleLine = true,
+                                            textStyle = TextStyle(color = Color.White, fontSize = 10.sp, fontFamily = appFont),
+                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                            keyboardActions = KeyboardActions(onSend = { sendReply() }),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(26.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                                                .background(Color.White.copy(alpha = 0.06f))
+                                                .padding(horizontal = 12.dp),
+                                            decorationBox = { inner ->
+                                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                                    if (replyText.isEmpty()) {
+                                                        Text("Balas…", color = GrayDim, fontSize = 10.sp, fontFamily = appFont)
+                                                    }
+                                                    inner()
+                                                }
+                                            }
+                                        )
+                                        Box(
+                                            Modifier.size(24.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape).clickable { sendReply() },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            ThinIconCanvas(size = 12.dp) {
+                                                val c = Color(0xFFE4E4E7)
+                                                drawPath(path24 { moveTo(21f, 3f); lineTo(10.5f, 13.5f) }, c, style = stroke24())
+                                                drawPath(path24 { moveTo(21f, 3f); lineTo(14.5f, 21f); lineTo(10.5f, 13.5f); lineTo(3f, 9.5f); close() }, c, style = stroke24())
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(6.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            BellMiniIcon(true, 15.dp)
+                                        }
+                                        Text(
+                                            notifText ?: "",
+                                            modifier = Modifier.weight(1f).clickable { readNotif() },
+                                            color = Color(0xFFFAFAFA),
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp,
+                                            fontFamily = appFont,
+                                            maxLines = 4,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Box(
+                                                Modifier.size(24.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape).clickable { if (NotificationStore.replyInput != null) replyMode = true else readNotif() },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                ThinIconCanvas(size = 13.dp) {
+                                                    drawPath(path24 {
+                                                        moveTo(9f, 17f); lineTo(4f, 12f); lineTo(9f, 7f)
+                                                        moveTo(4f, 12f); lineTo(13f, 12f)
+                                                        quadraticBezierTo(20f, 12f, 20f, 19f); lineTo(20f, 20f)
+                                                    }, Color.White, style = stroke24())
+                                                }
+                                            }
+                                            Box(
+                                                Modifier.size(24.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape).clickable { readNotif() },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                ThinIconCanvas(size = 13.dp) {
+                                                    drawPath(path24 {
+                                                        moveTo(5f, 12.5f); lineTo(9.5f, 17f); lineTo(19f, 7.5f)
+                                                    }, Color.White, style = stroke24())
+                                                }
+                                            }
+                                            Box(
+                                                Modifier.size(24.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape).clickable { NotificationStore.cancelCurrent() },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                ThinIconCanvas(size = 13.dp) {
+                                                    val c = Color.White
+                                                    drawLine(c, Offset(4f, 7f), Offset(20f, 7f), 1.6f, StrokeCap.Round)
+                                                    drawPath(path24 {
+                                                        moveTo(9f, 7f); lineTo(9f, 5.2f)
+                                                        quadraticBezierTo(9f, 3.5f, 10.7f, 3.5f)
+                                                        quadraticBezierTo(12.4f, 3.5f, 12.4f, 5.2f)
+                                                        lineTo(12.4f, 7f)
+                                                        moveTo(6f, 7f); lineTo(7f, 20f); lineTo(17f, 20f); close()
+                                                    }, c, style = stroke24())
+                                                    drawLine(c, Offset(10f, 11f), Offset(10f, 17f), 1.6f, StrokeCap.Round)
+                                                    drawLine(c, Offset(14f, 11f), Offset(14f, 17f), 1.6f, StrokeCap.Round)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (aDisplay.isNotEmpty() && (aiBusy || !answerFaded || answerAlpha > 0.05f)) {
                                 Text(
                                     aDisplay,
+                                    modifier = Modifier.graphicsLayer { alpha = if (aiBusy) 1f else answerAlpha },
                                     color = Color(0xFFFAFAFA),
                                     fontSize = 13.sp,
-                                    lineHeight = 17.sp,
+                                    lineHeight = 18.sp,
+                                    fontFamily = appFont,
                                     maxLines = 4,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1810,7 +1960,7 @@ fun LightOSScreen() {
                             Box(
                                 Modifier
                                     .align(Alignment.TopStart)
-                                    .offset(x = (-15).dp, y = screenH * 0.209f)
+                                    .offset(x = (-6).dp, y = 12.dp)
                                     .width(30.dp)
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1937,7 +2087,7 @@ fun LightOSScreen() {
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = (-15).dp, y = screenH * 0.56f - 71.dp)
+                                .offset(x = (-6).dp, y = screenH * 0.56f - 71.dp)
                                 .size(30.dp)
                                 .pointerInput(Unit) {
                                     detectTapGestures(
@@ -1953,14 +2103,14 @@ fun LightOSScreen() {
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = (-9).dp, y = screenH * 0.56f - 31.dp)
+                                .offset(x = 0.dp, y = screenH * 0.56f - 31.dp)
                         ) {
                             WheelKnob(onStep = { d -> knobStep(d) })
                         }
                         Column(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = (-15).dp, y = screenH * 0.56f + 41.dp),
+                                .offset(x = (-6).dp, y = screenH * 0.56f + 41.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -1976,22 +2126,22 @@ fun LightOSScreen() {
                         }
                         Box(
                             Modifier
-                                .align(Alignment.TopStart)
-                                .offset(x = (-9).dp, y = screenH - 80.dp)
+                                .align(Alignment.BottomStart)
+                                .offset(x = 0.dp, y = 0.dp)
                                 .size(width = 18.dp, height = 1.dp)
                                 .background(Color.White.copy(alpha = 0.18f))
                         )
                         Box(
                             Modifier
-                                .align(Alignment.TopStart)
-                                .offset(x = (-9).dp, y = screenH - 62.dp)
+                                .align(Alignment.BottomStart)
+                                .offset(x = 0.dp, y = echoH - 1.dp)
                                 .size(width = 18.dp, height = 1.dp)
                                 .background(Color.White.copy(alpha = 0.18f))
                         )
                         Box(
                             Modifier
-                                .align(Alignment.TopStart)
-                                .offset(x = (-15).dp, y = screenH - 86.dp)
+                                .align(Alignment.BottomStart)
+                                .offset(x = (-6).dp, y = echoH / 2 - 15.dp)
                                 .size(30.dp)
                                 .clickable {
                                     gearAnimKey++
@@ -2018,81 +2168,74 @@ fun LightOSScreen() {
                         }
                     }
 
-                    // ---- bottom AI controls: question echo + icon-only row (wide text field) ----
-                    Column(Modifier.fillMaxWidth().padding(horizontal = zonePad)) {
+                    // ---- bottom AI zone (preview parity): echo outline + 26dp controls ----
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = zonePad)
+                            .padding(bottom = pageH * 0.052f)
+                    ) {
                         Box(
-                            Modifier.fillMaxWidth().height(18.dp)
-                                .clickable(enabled = notifOn && stripMsg == null && notifText != null && !aiBusy) {
-                                    try { NotificationStore.contentIntent?.send() } catch (e: Exception) { }
-                                },
+                            Modifier
+                                .fillMaxWidth()
+                                .height(echoH)
+                                .border(1.dp, Color.White.copy(alpha = 0.18f))
+                                .padding(start = 8.dp, end = 8.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             if (echoText.isNotEmpty()) {
                                 Text(
                                     echoText,
-                                    color = GrayQ,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 15.sp,
-                                    maxLines = 1,
+                                    color = Color(0xFF8B8B93),
+                                    fontSize = 10.sp,
+                                    lineHeight = 13.5.sp,
+                                    fontFamily = appFont,
+                                    maxLines = 3,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(9.dp))
                         Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp),
+                            Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                        CircleIconButton(
-                            icon = Icons.Default.Mic,
-                            desc = "Bicara",
-                            onClick = onMic,
-                            active = aiListening
-                        )
+                        MicAiButton(aiListening, micAnimKey) { micAnimKey++; onMic() }
                         BasicTextField(
                             value = aiInput,
                             onValueChange = { aiInput = it },
                             singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                            textStyle = TextStyle(color = Color.White, fontSize = 10.sp, fontFamily = appFont),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { onSendText() }),
+                            keyboardActions = KeyboardActions(onSend = { if (aiBusy) stopAi() else { sendAnimKey++; onSendText() } }),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp)
+                                .height(26.dp)
                                 .clip(RoundedCornerShape(50))
                                 .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
                                 .background(Color.White.copy(alpha = 0.06f))
-                                .padding(horizontal = 14.dp),
+                                .padding(horizontal = 12.dp),
                             decorationBox = { inner ->
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                                     if (aiInput.isEmpty()) {
-                                        Text("Pesan…", color = GrayDim, fontSize = 13.sp)
+                                        Text("Pesan…", color = GrayDim, fontSize = 10.sp, fontFamily = appFont)
                                     }
                                     inner()
                                 }
                             }
                         )
-                        CircleIconButton(
-                            icon = if (aiBusy) Icons.Default.Stop else Icons.Default.Send,
-                            desc = if (aiBusy) "Stop" else "Kirim",
-                            onClick = { if (aiBusy) stopAi() else onSendText() }
-                        )
-                        CircleIconButton(
-                            icon = if (voiceOn) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
-                            desc = "Suara jawaban",
-                            onClick = {
-                                voiceOn = !voiceOn
-                                saveVoiceOn(ctx, voiceOn)
-                                if (!voiceOn) {
-                                    try { tts?.stop() } catch (e: Exception) { }
-                                }
-                            },
-                            dimmed = !voiceOn
-                        )
+                        SendAiButton(sendAnimKey) { if (aiBusy) stopAi() else { sendAnimKey++; onSendText() } }
+                        SpeakerAiButton(voiceOn, voiceAnimKey) {
+                            voiceAnimKey++
+                            voiceOn = !voiceOn
+                            saveVoiceOn(ctx, voiceOn)
+                            if (!voiceOn) {
+                                try { tts?.stop() } catch (e: Exception) { }
+                            }
                         }
+                        }
+
                     }
                 }
             }
@@ -2247,9 +2390,9 @@ private fun BtMiniIcon(on: Boolean) {
 }
 
 @Composable
-private fun BellMiniIcon(on: Boolean) {
+private fun BellMiniIcon(on: Boolean, iconSize: Dp = 13.dp) {
     val color = if (on) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.38f)
-    ThinIconCanvas(size = 13.dp) {
+    ThinIconCanvas(size = iconSize) {
         val body = path24 {
             moveTo(18f, 9f)
             arcTo(Rect(Offset(6f, 3f), Size(12f, 12f)), 0f, -180f, true)
@@ -2403,6 +2546,121 @@ private fun GearIconTop(animKey: Int) {
         }
         drawPath(gear, color, style = stroke24())
         drawCircle(color, 2.6f, Offset(12f, 12f), style = stroke24())
+    }
+}
+
+@Composable
+private fun MicAiButton(listening: Boolean, animKey: Int, onClick: () -> Unit) {
+    val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.42f, 0f, 0.58f, 1f))
+    val rot = piecewise(progress.value, 0f to 0f, 0.22f to -7f, 0.45f to 5f, 0.68f to -3f, 1f to 0f)
+    val sx = piecewise(progress.value, 0f to 1f, 0.22f to 0.94f, 0.45f to 1.05f, 0.68f to 0.98f, 1f to 1f)
+    val sy = piecewise(progress.value, 0f to 1f, 0.22f to 1.05f, 0.45f to 0.95f, 0.68f to 1.02f, 1f to 1f)
+    val fg = if (listening) Color.Black else Color(0xFFE4E4E7)
+    Box(
+        Modifier.size(26.dp).clip(CircleShape)
+            .background(if (listening) Color(0xFFF5F5F4) else Color.Transparent)
+            .border(1.dp, if (listening) Color(0xFFF5F5F4) else Color.White.copy(alpha = 0.35f), CircleShape)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        ThinIconCanvas(
+            size = 13.dp,
+            modifier = Modifier.graphicsLayer {
+                rotationZ = rot; scaleX = sx; scaleY = sy
+                transformOrigin = TransformOrigin(0.5f, 0.8f)
+            }
+        ) {
+            drawRoundRect(fg, Offset(9f, 2.8f), Size(6f, 11f), CornerRadius(3f, 3f), style = stroke24())
+            val arc = path24 {
+                moveTo(5.5f, 10.5f)
+                arcTo(Rect(Offset(5.5f, 4f), Size(13f, 13f)), 180f, 180f, true)
+            }
+            drawPath(arc, fg, style = stroke24())
+            drawLine(fg, Offset(12f, 17f), Offset(12f, 20.5f), 1.6f, StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun SendAiButton(animKey: Int, onClick: () -> Unit) {
+    val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.5f, 0.05f, 0.75f, 0.4f))
+    val tx = piecewise(progress.value, 0f to 0f, 0.08f to 3.7f, 0.4f to 44f, 0.44f to 44f, 0.46f to -44f, 0.5f to -44f, 0.82f to -3.7f, 1f to 0f)
+    val ty = piecewise(progress.value, 0f to 0f, 0.08f to -3.7f, 0.4f to -44f, 0.44f to -44f, 0.46f to 44f, 0.5f to 44f, 0.82f to 3.7f, 1f to 0f)
+    val sc = piecewise(progress.value, 0f to 1f, 0.08f to 1.08f, 0.4f to 1.12f, 0.5f to 1.12f, 0.82f to 1.02f, 1f to 1f)
+    val al = piecewise(progress.value, 0f to 1f, 0.4f to 1f, 0.44f to 0f, 0.46f to 0f, 0.5f to 1f, 1f to 1f)
+    val fg = Color(0xFFE4E4E7)
+    Box(
+        Modifier.size(26.dp).clip(CircleShape)
+            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        ThinIconCanvas(size = 13.dp) {
+            withTransform({ translate(tx, ty); scale(sc, sc) }) {
+                val c = fg.copy(alpha = fg.alpha * al)
+                drawPath(path24 { moveTo(21f, 3f); lineTo(10.5f, 13.5f) }, c, style = stroke24())
+                drawPath(path24 {
+                    moveTo(21f, 3f); lineTo(14.5f, 21f); lineTo(10.5f, 13.5f); lineTo(3f, 9.5f); close()
+                }, c, style = stroke24())
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeakerAiButton(on: Boolean, animKey: Int, onClick: () -> Unit) {
+    val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.34f, 1.3f, 0.64f, 1f))
+    val pop = piecewise(progress.value, 0f to 1f, 0.3f to 0.9f, 0.65f to 1.06f, 1f to 1f)
+    val fg = Color(0xFFE4E4E7)
+    fun waveT(delay: Float): Float =
+        if (animKey == 0) 1f else ((progress.value - delay) / 0.56f).coerceIn(0f, 1f)
+    Box(
+        Modifier.size(26.dp).clip(CircleShape)
+            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        ThinIconCanvas(
+            size = 13.dp,
+            modifier = Modifier.graphicsLayer { scaleX = pop; scaleY = pop }
+        ) {
+            drawPath(path24 {
+                moveTo(11f, 5f); lineTo(6.5f, 9f); lineTo(3.5f, 9f)
+                lineTo(3.5f, 15f); lineTo(6.5f, 15f); lineTo(11f, 19f); close()
+            }, fg, style = stroke24())
+            if (on) {
+                val t1 = waveT(0f)
+                val t2 = waveT(0.16f)
+                withTransform({
+                    translate(-1f * (1f - t1), 0f)
+                    scale(0.5f + 0.5f * t1, 0.5f + 0.5f * t1, Offset(15f, 12f))
+                }) {
+                    drawPath(path24 {
+                        moveTo(15f, 9.5f); quadraticBezierTo(19f, 12f, 15f, 14.5f)
+                    }, fg.copy(alpha = fg.alpha * t1), style = stroke24())
+                }
+                withTransform({
+                    translate(-1f * (1f - t2), 0f)
+                    scale(0.5f + 0.5f * t2, 0.5f + 0.5f * t2, Offset(17.8f, 12f))
+                }) {
+                    drawPath(path24 {
+                        moveTo(17.8f, 7f); quadraticBezierTo(21.5f, 12f, 17.8f, 17f)
+                    }, fg.copy(alpha = fg.alpha * t2), style = stroke24())
+                }
+            } else {
+                val t = if (animKey == 0) 1f else (progress.value / 0.6f).coerceIn(0f, 1f)
+                val xr = if (animKey == 0) 0f else piecewise(progress.value, 0f to -25f, 0.42f to 0f, 1f to 0f)
+                val xs = if (animKey == 0) 1f else piecewise(progress.value, 0f to 0.4f, 0.42f to 1.08f, 0.6f to 1f, 1f to 1f)
+                withTransform({
+                    rotate(xr, Offset(17.5f, 12f))
+                    scale(xs, xs, Offset(17.5f, 12f))
+                }) {
+                    val c = fg.copy(alpha = fg.alpha * t)
+                    drawLine(c, Offset(15.9f, 10.4f), Offset(19.1f, 13.6f), 1.6f, StrokeCap.Round)
+                    drawLine(c, Offset(19.1f, 10.4f), Offset(15.9f, 13.6f), 1.6f, StrokeCap.Round)
+                }
+            }
+        }
     }
 }
 

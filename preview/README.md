@@ -49,6 +49,11 @@ Preview ini adalah dasar pembuatan aplikasi Android. Kode Android dari prototype
 | Pengaturan Tools | Layar konfigurasi lokal (tampil/sembunyi + urutan) |
 | Semua Aplikasi | Drawer teks sebagai pintu keluar ke aplikasi Android |
 
+Catatan acuan porting: tampilan default preview tetap frame GT yang disepakati.
+Untuk angka posisi Android, gunakan **Mode kalibrasi Android** di panel kontrol
+(grid dp GT 30 Pro 466×1036 + safe-area inset + anchor Android asli) dan overlay
+screenshot Android 50% bila perlu. Persentase body virtual bukan acuan porting.
+
 ## Status
 
 - [x] Preview desain dibuat & disetujui arahnya
