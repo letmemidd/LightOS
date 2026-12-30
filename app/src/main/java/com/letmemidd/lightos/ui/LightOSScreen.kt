@@ -1236,7 +1236,7 @@ fun LightOSScreen() {
                 val echoH = maxOf(pageH * 0.075f, 50.dp)
                 val bottomPad = pageH * 0.052f
                 val controlsH = pageH * 0.036f
-                val echoGap = pageH * 0.0406f
+                val echoGap = pageH * 0.0438f
                 val echoTopY = pageH - (echoH + echoGap + controlsH + bottomPad)
                 val borderTopY = maxOf(aiTopH + 51.dp, pageH * 0.2043f)
                 val screenTopY = aiTopH + 22.dp
@@ -1428,7 +1428,7 @@ fun LightOSScreen() {
                             .padding(horizontal = zonePad)
                     ) {
                         val screenH = maxHeight
-                        val previewH = pageH * 0.615f
+                        val previewH = pageH * 0.5888f
                         when (view) {
                             LpView.Tools -> {
                                 val labelSize = (previewH.value * labelFontFraction(textSizeId) * fontScaleFix).sp
