@@ -233,16 +233,32 @@ object LocalLlm {
                 }
                 conversation = null
                 conversationKey = ""
-                probe(ctx, "tahap: sebelum createConversation")
+                // Bisect probe: an empty-system conversation first. If the
+                // process dies here, session creation itself is broken on
+                // this device; if it survives, the real config is at fault.
+                probe(ctx, "tahap: probe createConversation kosong")
+                try {
+                    eng.createConversation(
+                        ConversationConfig(
+                            systemInstruction = Contents.of(""),
+                            samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.8)
+                        )
+                    ).close()
+                } catch (t: Throwable) { }
+                probe(ctx, "tahap: probe createConversation kosong selesai")
+                probe(ctx, "tahap: membuat Contents dan Sampler")
+                val sysContents = Contents.of(systemInstruction.take(12000))
+                val sampler = SamplerConfig(
+                    topK = topK.coerceIn(1, 1000),
+                    topP = topP.coerceIn(0.01, 1.0),
+                    temperature = temperature.coerceIn(0.05, 2.0)
+                )
+                probe(ctx, "tahap: sesudah Contents+Sampler, sebelum createConversation(native)")
                 try {
                     conversation = eng.createConversation(
                         ConversationConfig(
-                            systemInstruction = Contents.of(systemInstruction),
-                            samplerConfig = SamplerConfig(
-                                topK = topK,
-                                topP = topP,
-                                temperature = temperature
-                            )
+                            systemInstruction = sysContents,
+                            samplerConfig = sampler
                         )
                     )
                 } catch (t: Throwable) {
@@ -276,7 +292,7 @@ object LocalLlm {
             modelPath = file.absolutePath,
             backend = Backend.CPU(),
             cacheDir = ctx.cacheDir.absolutePath,
-            maxNumTokens = 1024
+            maxNumTokens = 4096
         )
         var eng: Engine? = null
         try {
