@@ -994,7 +994,7 @@ fun LightOSScreen() {
         val q = aiInput.trim()
         if (q.isNotEmpty() && !aiBusy) {
             aiInput = ""
-            val teachMatch = Regex("pelajari\\s*:\s*(.+)", RegexOption.IGNORE_CASE).find(q)
+            val teachMatch = Regex("pelajari\\s*:\\s*(.+)", RegexOption.IGNORE_CASE).find(q)
             val answer = if (teachMatch != null && asMemory) {
                 val fact = teachMatch.groupValues[1].trim()
                 if (lessons.none { it.equals(fact, ignoreCase = true) }) {
@@ -2224,12 +2224,12 @@ fun LightOSScreen() {
                                                 view = LpView.ConfigTools
                                             }
                                         }
-                                    }
                                         item {
                                             SettingsMenuRow("Asisten", settingsSp, settingsPad, appFont, pageW) {
                                                 view = LpView.ConfigAssistant
                                             }
                                         }
+                                    }
                                 }
                             }
 
@@ -3772,7 +3772,6 @@ private fun FormRow(text: String, rowH: Dp, fontSize: TextUnit, fontFamily: Font
     }
 }
 
-@Composable
 @Composable
 private fun SettingsSectionLabel(text: String, textSp: Int, fontFamily: FontFamily, pageW: Dp) {
     Text(
