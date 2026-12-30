@@ -543,7 +543,7 @@
           <button type="button" class="mini-control-btn" id="miniDataBtn" aria-pressed="true" aria-label="Data seluler" title="Klik: data seluler on/off • Tahan: panel data seluler"><svg id="miniDataIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 17v-2.5"/><path d="M9.3 17v-5"/><path d="M13.6 17v-7.5"/><path d="M17.9 17V7" opacity=".38"/></svg></button>
           <button type="button" class="mini-control-btn" id="miniWifiBtn" aria-pressed="true" aria-label="Wi-Fi" title="Klik: Wi-Fi on/off • Tahan: panel Wi-Fi"><svg id="miniWifiIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.7a10.5 10.5 0 0 1 14 0"/><path d="M8.4 15.9a5.5 5.5 0 0 1 7.2 0"/><circle cx="12" cy="19.2" r="1.1" fill="currentColor" stroke="none"/></svg></button>
           <button type="button" class="mini-control-btn" id="miniBtBtn" aria-pressed="true" aria-label="Bluetooth" title="Klik: Bluetooth on/off • Tahan: panel Bluetooth"><svg id="miniBtIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg></button>
-          <button type="button" class="mini-control-btn" id="miniBellBtn" aria-pressed="true" aria-label="Notifikasi di layar" title="Klik: notifikasi di layar on/off • Tahan: pengaturan notifikasi"><span class="mini-bellwrap"><svg id="miniBell" class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9Z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg><span class="mini-bell-dot" id="miniBellDot"></span></span></button>
+          <button type="button" class="mini-control-btn" id="miniBellBtn" aria-pressed="true" aria-label="Notifikasi di layar" title="Klik: tampil/sembunyi notifikasi"><span class="mini-bellwrap"><svg id="miniBell" class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9Z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg><span class="mini-bell-dot" id="miniBellDot"></span></span></button>
         </div>
                 <button type="button" class="knob-dnd-btn" id="knobDndBtn" aria-pressed="false" aria-label="Jangan ganggu" title="Jangan ganggu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g class="dnd-moon" transform="translate(-1.2,0.8) scale(.84)" stroke-width="1.9"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></g><path class="dnd-star" d="M19.2 11.5 19.9 13.3 21.8 13.4 20.3 14.6 20.8 16.4 19.2 15.3 17.6 16.4 18.1 14.6 16.6 13.4 18.5 13.3Z"/><path class="dnd-plus" d="M17.2 4.1v3.8M15.3 6h3.8"/></svg></button>
         <div class="lp-wheel" id="wheel" title="Knob: geser vertikal untuk mengatur sesuai mode, ketuk untuk satu langkah" role="button" aria-label="Knob pengatur"></div>
@@ -608,7 +608,6 @@
             <div class="tool-scroll">
               <div class="config-row settings-menu-row" data-goto="settings-display" role="button" title="Buka tampilan"><span>Tampilan</span></div>
               <div class="config-row settings-menu-row" data-goto="settings-perizinan" role="button" title="Buka perizinan"><span>Perizinan</span></div>
-              <div class="config-row settings-menu-row" data-goto="settings-notif" role="button" title="Buka pengaturan notifikasi"><span>Notifikasi</span></div>
               <div class="config-row settings-menu-row" data-goto="settings-gesture" role="button" title="Buka pengaturan gestur"><span>Gestur</span></div>
               <div class="config-row settings-menu-row" data-goto="settings-tools" role="button" title="Buka pengaturan tools"><span>Tools</span></div>
             </div>
@@ -634,15 +633,6 @@
               <div class="config-row"><span>Mikrofon</span><button type="button" class="toggle perm-btn" data-perm="mic" aria-pressed="false">Belum</button></div>
               <div class="config-row"><span>Alarm Tepat Waktu</span><button type="button" class="toggle perm-btn" data-perm="exactalarm" aria-pressed="false">Belum</button></div>
               <div class="config-row"><span>Getar</span><button type="button" class="toggle perm-btn" data-perm="vibrate" aria-pressed="true">Aktif</button></div>
-            </div>
-          </section>
-
-          <section class="view" id="view-settings-notif" hidden>
-            <div class="tools-head"><div><div class="tools-time">Notifikasi</div></div></div>
-            <div class="tool-scroll">
-              <div class="config-row"><span>Tampilkan di Layar</span><button type="button" class="toggle" id="setNotifToggle" aria-pressed="true">Tampil</button></div>
-              <div class="config-row"><span>Sembunyikan Isi</span><button type="button" class="toggle" id="setNotifHideToggle" aria-pressed="false">Nonaktif</button></div>
-              <div class="config-row"><span>Notifikasi Contoh</span><button type="button" class="toggle" id="simNotifBtn">Kirim</button></div>
             </div>
           </section>
 
@@ -1229,7 +1219,7 @@
   // Ketuk judul Pengaturan = kembali (subhalaman -> menu Pengaturan, menu -> homescreen)
   const settingsHeadEl = document.querySelector('#view-settings .tools-head');
   if(settingsHeadEl) settingsHeadEl.addEventListener('click', ()=>showView('tools'));
-  ['settings-display','settings-perizinan','settings-notif','settings-gesture','settings-tools'].forEach(v=>{
+  ['settings-display','settings-perizinan','settings-gesture','settings-tools'].forEach(v=>{
     const h = document.querySelector('#view-' + v + ' .tools-head');
     if(h) h.addEventListener('click', ()=>showView('settings'));
   });
@@ -1355,7 +1345,7 @@
   function showView(name){
     if(name === 'config') name = 'settings';
     currentView = name;
-    ['tools','folder','folder-new','folder-edit','drawer','settings','settings-display','settings-notif','settings-gesture','settings-tools','settings-perizinan','ai'].forEach(v=>{ $('#view-'+v).hidden = (v!==name); });
+    ['tools','folder','folder-new','folder-edit','drawer','settings','settings-display','settings-gesture','settings-tools','settings-perizinan','ai'].forEach(v=>{ $('#view-'+v).hidden = (v!==name); });
     $('#detail').hidden = true;
     document.querySelectorAll('#viewSeg button').forEach(b=>b.classList.toggle('active', b.dataset.view===name || (b.dataset.view==='tools' && (name==='folder' || name==='folder-new' || name==='folder-edit')) || (b.dataset.view==='config' && name.indexOf('settings')===0)));
     requestAnimationFrame(()=>{ updateScrollDots(); updateFolderDots(); });
@@ -1367,62 +1357,17 @@
     if(detail && !detail.hidden){ detail.hidden = true; return; }
     if(currentView === 'folder'){ showView('tools'); return; }
     if(currentView === 'folder-edit'){ showView('folder'); return; }
-    if(currentView === 'settings-display' || currentView === 'settings-notif' || currentView === 'settings-gesture' || currentView === 'settings-tools' || currentView === 'settings-perizinan'){ showView('settings'); return; }
+    if(currentView === 'settings-display' || currentView === 'settings-gesture' || currentView === 'settings-tools' || currentView === 'settings-perizinan'){ showView('settings'); return; }
     if(currentView !== 'tools') showView('tools');
   }
   const phoneEl = $('#gtPhone');
   let swipeStartX = null, swipeStartY = 0, swipeFired = false, swipeSuppressClickUntil = 0;
   phoneEl.addEventListener('pointerdown', e=>{
-    if(e.target.closest && e.target.closest('#wheel, .knob-modes, .knob-settings-btn, .knob-dnd-btn, .mini-control-btn, #shutter, .lp-sidebtn, #aiTextInput, input, textarea')){ swipeStartX = null; return; }
-    const sr0 = document.querySelector('.lp-screen').getBoundingClientRect();
-    const outside0 = e.clientX < sr0.left || e.clientX > sr0.right || e.clientY < sr0.top || e.clientY > sr0.bottom;
-    if(!outside0){ swipeStartX = null; return; }
-    swipeStartX = e.clientX; swipeStartY = e.clientY; swipeFired = false;
-  });
-  phoneEl.addEventListener('pointermove', e=>{
-    if(swipeStartX === null || swipeFired) return;
-    const dx = e.clientX - swipeStartX, dy = e.clientY - swipeStartY;
-    if(dx >= 64 && Math.abs(dx) > Math.abs(dy) * 1.5){
-      swipeFired = true;
-      swipeSuppressClickUntil = Date.now() + 400;
-      goBack();
-    }
-  });
-  ['pointerup','pointercancel'].forEach(ev=>phoneEl.addEventListener(ev, ()=>{ swipeStartX = null; }));
-  phoneEl.addEventListener('click', e=>{
-    if(Date.now() < swipeSuppressClickUntil){ e.preventDefault(); e.stopPropagation(); }
-  }, true);
-  // Gestur homescreen: hanya mulai dari area di luar layar; fungsi bisa diatur di Pengaturan > Gestur
-  const GESTURE_OPTIONS = [
-    ['none','Tidak ada'],['back','Kembali'],['drawer','Semua Aplikasi'],
-    ['settings','Pengaturan'],['ai','Asisten'],['notif','Notifikasi'],['tools','Tools'],['off','Matikan Layar']
-  ];
-  const gestureAssign = {atas:'notif', bawah:'drawer', kiri:'back', kanan:'none', atas2:'none', bawah2:'settings', kiri2:'none', kanan2:'none', ketuk2:'off'};
-  function gestureLabel(v){ const o = GESTURE_OPTIONS.find(o=>o[0]===v); return o ? o[1] : 'Tidak ada'; }
-  function turnOffScreen(){ phoneEl.classList.add('screen-off'); }
-  function wakeScreen(){ phoneEl.classList.remove('screen-off'); }
-  function runGestureFunction(fn){
-    if(fn === 'back') goBack();
-    else if(fn === 'drawer') showView('drawer');
-    else if(fn === 'settings') showView('settings');
-    else if(fn === 'ai') showView('ai');
-    else if(fn === 'notif'){ showView('tools'); simNotif(); }
-    else if(fn === 'tools') showView('tools');
-    else if(fn === 'off') turnOffScreen();
-  }
-  document.querySelectorAll('.gesture-btn').forEach(btn=>btn.addEventListener('click', ()=>{
-    const area = btn.dataset.area;
-    const idx = GESTURE_OPTIONS.findIndex(o=>o[0]===gestureAssign[area]);
-    const next = GESTURE_OPTIONS[(idx + 1) % GESTURE_OPTIONS.length][0];
-    gestureAssign[area] = next;
-    btn.textContent = gestureLabel(next);
-    btn.setAttribute('aria-pressed', String(next !== 'none'));
-  }));
-  let gestStart = null;
-  let gestPendingArea = null, gestPendingTimer = null, gestLastArea = null, gestLastAt = 0;
-  phoneEl.addEventListener('pointerdown', e=>{
-    if(currentView !== 'tools' || !$('#detail').hidden) return;
     if(e.target.closest && e.target.closest('#wheel, .knob-modes, .knob-settings-btn, .knob-dnd-btn, .mini-control-btn, #shutter, .lp-sidebtn, #aiTextInput, input, textarea')) return;
+    const onZonaHeader = e.target.closest && e.target.closest('#toolsHead');
+    const onZonaEcho = e.target.closest && e.target.closest('.ai-echo');
+    if(onZonaHeader || onZonaEcho){ gestStart = {zone:true, x:e.clientX, y:e.clientY, fired:false}; return; }
+    if(currentView !== 'tools' || !$('#detail').hidden) return;
     const r = document.querySelector('.lp-screen').getBoundingClientRect();
     const x = e.clientX, y = e.clientY;
     let area = null;
@@ -1432,46 +1377,54 @@
     else if(x > r.right) area = 'kanan';
     gestStart = area ? {area:area, x:x, y:y, fired:false} : null;
   });
+  function fireGestureArea(area){
+    const now = Date.now();
+    if(gestLastArea === area && now - gestLastAt <= 1100){
+      if(gestPendingTimer){ clearTimeout(gestPendingTimer); gestPendingTimer = null; }
+      gestPendingArea = null;
+      const dbl = gestureAssign[area + '2'];
+      runGestureFunction(dbl && dbl !== 'none' ? dbl : gestureAssign[area]);
+    } else {
+      if(gestPendingArea && gestPendingArea !== area){
+        if(gestPendingTimer){ clearTimeout(gestPendingTimer); gestPendingTimer = null; }
+        runGestureFunction(gestureAssign[gestPendingArea]);
+        gestPendingArea = null;
+      }
+      gestPendingArea = area;
+      gestPendingTimer = setTimeout(()=>{
+        if(gestPendingArea === area) runGestureFunction(gestureAssign[area]);
+        if(gestPendingArea === area) gestPendingArea = null;
+      }, 550);
+    }
+    gestLastArea = area; gestLastAt = now;
+  }
   phoneEl.addEventListener('pointermove', e=>{
     if(!gestStart || gestStart.fired) return;
     const dx = e.clientX - gestStart.x, dy = e.clientY - gestStart.y, T = 48;
-    let ok = false;
-    if(gestStart.area === 'atas') ok = dy > T;
-    else if(gestStart.area === 'bawah') ok = dy < -T;
-    else if(gestStart.area === 'kiri') ok = dx > T;
-    else if(gestStart.area === 'kanan') ok = dx < -T;
-    if(ok){
+    let area = null;
+    if(gestStart.zone){
+      if(Math.abs(dy) >= Math.abs(dx) && Math.abs(dy) > T) area = dy > 0 ? 'atas' : 'bawah';
+      else if(Math.abs(dx) > T) area = dx > 0 ? 'kiri' : 'kanan';
+    } else if(gestStart.area === 'atas') area = dy > T ? 'atas' : null;
+    else if(gestStart.area === 'bawah') area = dy < -T ? 'bawah' : null;
+    else if(gestStart.area === 'kiri') area = dx > T ? 'kiri' : null;
+    else if(gestStart.area === 'kanan') area = dx < -T ? 'kanan' : null;
+    if(area){
       gestStart.fired = true;
       swipeSuppressClickUntil = Date.now() + 400;
-      const area = gestStart.area, now = Date.now();
-      if(gestLastArea === area && now - gestLastAt <= 1100){
-        if(gestPendingTimer){ clearTimeout(gestPendingTimer); gestPendingTimer = null; }
-        gestPendingArea = null;
-        const dbl = gestureAssign[area + '2'];
-        runGestureFunction(dbl && dbl !== 'none' ? dbl : gestureAssign[area]);
-      } else {
-        if(gestPendingArea && gestPendingArea !== area){
-          if(gestPendingTimer){ clearTimeout(gestPendingTimer); gestPendingTimer = null; }
-          if(currentView === 'tools' && $('#detail').hidden) runGestureFunction(gestureAssign[gestPendingArea]);
-          gestPendingArea = null;
-        }
-        gestPendingArea = area;
-        gestPendingTimer = setTimeout(()=>{
-          if(gestPendingArea === area && currentView === 'tools' && $('#detail').hidden) runGestureFunction(gestureAssign[area]);
-          if(gestPendingArea === area) gestPendingArea = null;
-        }, 550);
-      }
-      gestLastArea = area; gestLastAt = now;
+      fireGestureArea(area);
     }
   });
   ['pointerup','pointercancel'].forEach(ev=>phoneEl.addEventListener(ev, ()=>{ gestStart = null; }));
   phoneEl.addEventListener('dblclick', e=>{
-    if(currentView !== 'tools' || !$('#detail').hidden) return;
     if(e.target.closest && e.target.closest('#wheel, .knob-modes, .knob-settings-btn, .knob-dnd-btn, .mini-control-btn, #shutter, .lp-sidebtn, #aiTextInput, input, textarea, #aiTop, .ai-controls')) return;
+    const onZonaHeader = e.target.closest && e.target.closest('#toolsHead');
+    const onZonaEcho = e.target.closest && e.target.closest('.ai-echo');
+    if(onZonaHeader || onZonaEcho){ runGestureFunction(gestureAssign.ketuk2); return; }
+    if(currentView !== 'tools' || !$('#detail').hidden) return;
     const r = document.querySelector('.lp-screen').getBoundingClientRect();
-    const onHeader = e.target.closest && e.target.closest('#toolsHead');
     const outside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-    if(onHeader || outside) runGestureFunction(gestureAssign.ketuk2);
+    if(outside) runGestureFunction(gestureAssign.ketuk2);
   });
   $('#screenOffLayer').addEventListener('click', wakeScreen);
   const powerBtnEl = document.querySelector('.gt-btn-power');
@@ -1631,7 +1584,7 @@
     aiAnimateDnd(dndOn);
     setStripTempHTML(stripStateIcon(STRIP_ICONS.moon, dndOn), dndOn ? 'Jangan ganggu aktif' : 'Jangan ganggu nonaktif');
     renderNotif();
-  }, ()=>showView('settings-notif'));
+  }, ()=>{});
   const wheelEl = $('#wheel');
   let wheelStartY = 0, wheelLastSteps = 0, wheelMoved = false;
   wheelEl.addEventListener('pointerdown', e=>{
@@ -1683,7 +1636,7 @@
   // tampil sementara di area jawaban AI (jawaban lama disimpan dan dikembalikan),
   // isinya bisa disembunyikan untuk privasi, dan hitungannya ikut strip atas.
   // Suara/getar nantinya mengikuti pengaturan sistem Android, bukan LightOS.
-  let notifOn = true, notifHideContent = false, hasNotif = false;
+  let notifOn = true, hasNotif = false;
   let aiNotifShown = false;
   let savedAiAnswer = 'Siap — pengingat belajar pukul 19:00 dibuat.';
   let savedAiAnswerVisible = true;
@@ -1728,7 +1681,7 @@
       notifView.hidden = false;
       notifAppIcon.innerHTML = notifAppSvg(currentNotif.app);
       notifAppIcon.title = currentNotif.app;
-      notifText.textContent = notifHideContent ? 'Pesan baru • ketuk untuk membuka' : currentNotif.text;
+      notifText.textContent = currentNotif.text;
     } else if(aiNotifShown){
       notifView.hidden = true;
       aiA.textContent = savedAiAnswer;
@@ -1795,10 +1748,9 @@
   }, ()=>openTool({label:'Bluetooth', desc: bluetoothOn ? 'Aktif • Tidak ada perangkat terhubung' : 'Nonaktif'}));
   bindHoldButton($('#miniBellBtn'), ()=>{
     notifOn = !notifOn;
-    syncToggleText($('#setNotifToggle'), notifOn, 'Tampil', 'Sembunyi');
     setStripTempHTML(stripStateIcon(STRIP_ICONS.bell, notifOn), notifOn ? 'Notifikasi di layar tampil' : 'Notifikasi di layar sembunyi');
     renderNotif();
-  }, ()=>showView('settings-notif'));
+  }, ()=>{});
   $('#setStatusToggle').addEventListener('click', ()=>{
     const on = $('#setStatusToggle').getAttribute('aria-pressed') !== 'true';
     syncToggleText($('#setStatusToggle'), on, 'Tampil', 'Sembunyi');
@@ -1852,17 +1804,6 @@
     setStripTempHTML('<span class="strip-num">' + next + '</span>', 'Font ' + next);
   });
   applyFont('Roboto');
-  $('#setNotifToggle').addEventListener('click', ()=>{
-    notifOn = $('#setNotifToggle').getAttribute('aria-pressed') !== 'true';
-    syncToggleText($('#setNotifToggle'), notifOn, 'Tampil', 'Sembunyi');
-    renderNotif();
-  });
-  $('#setNotifHideToggle').addEventListener('click', ()=>{
-    notifHideContent = $('#setNotifHideToggle').getAttribute('aria-pressed') !== 'true';
-    syncToggleText($('#setNotifHideToggle'), notifHideContent, 'Aktif', 'Nonaktif');
-    renderNotif();
-  });
-  $('#simNotifBtn').addEventListener('click', simNotif);
   $('#panelNotifBtn').addEventListener('click', simNotif);
   $('#panelNotifClear').addEventListener('click', clearNotif);
 

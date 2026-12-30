@@ -70,6 +70,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,6 +87,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -117,6 +119,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
@@ -154,7 +157,7 @@ import kotlin.math.roundToInt
 
 private data class ToolDef(val id: String, val label: String, val desc: String)
 
-private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, ConfigNotif, AiFull, Detail }
+private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, ConfigGesture, AiFull, Detail }
 
 private enum class KnobMode { Nav, Volume, Bright }
 
@@ -288,6 +291,36 @@ private fun loadFontId(ctx: Context): String {
 
 private fun saveFontId(ctx: Context, id: String) {
     lightosPrefs(ctx).edit().putString("font_id", id).apply()
+}
+
+private val GESTURE_OPTIONS = listOf(
+    "none" to "Tidak ada", "back" to "Kembali", "drawer" to "Semua Aplikasi",
+    "settings" to "Pengaturan", "ai" to "Asisten", "notif" to "Notifikasi",
+    "tools" to "Tools", "off" to "Matikan Layar"
+)
+private val GESTURE_AREAS = listOf(
+    "atas" to "Dari Atas", "bawah" to "Dari Bawah", "kiri" to "Dari Kiri", "kanan" to "Dari Kanan",
+    "atas2" to "Swipe 2× Atas", "bawah2" to "Swipe 2× Bawah",
+    "kiri2" to "Swipe 2× Kiri", "kanan2" to "Swipe 2× Kanan", "ketuk2" to "Ketuk 2×"
+)
+private val GESTURE_DEFAULTS = mapOf(
+    "atas" to "notif", "bawah" to "drawer", "kiri" to "back", "kanan" to "none",
+    "atas2" to "none", "bawah2" to "settings", "kiri2" to "none", "kanan2" to "none", "ketuk2" to "off"
+)
+
+private fun gestureLabel(value: String): String =
+    GESTURE_OPTIONS.firstOrNull { it.first == value }?.second ?: "Tidak ada"
+
+private fun loadGestureAssign(ctx: Context): Map<String, String> {
+    val prefs = lightosPrefs(ctx)
+    val valid = GESTURE_OPTIONS.map { it.first }.toSet()
+    return GESTURE_DEFAULTS.mapValues { (area, def) ->
+        prefs.getString("gesture_" + area, def)?.takeIf { it in valid } ?: def
+    }
+}
+
+private fun saveGesture(ctx: Context, area: String, value: String) {
+    lightosPrefs(ctx).edit().putString("gesture_" + area, value).apply()
 }
 
 private fun loadHeaderOn(ctx: Context): Boolean =
@@ -486,6 +519,7 @@ private val GrayQ = Color(0xFF8B8B93)
 
 @Composable
 fun LightOSScreen() {
+    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1f)) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -504,6 +538,7 @@ fun LightOSScreen() {
     var headerOn by remember { mutableStateOf(loadHeaderOn(ctx)) }
     var statusOn by remember { mutableStateOf(loadStatusOn(ctx)) }
     val appFont = fontFamilyFor(fontId)
+    val fontScaleFix = 1f / LocalDensity.current.fontScale
     val reduced = remember(ctx) { reducedMotion(ctx) }
     val settingsSp = settingsTextSp(textSizeId)
     val settingsPad = settingsPaddingDp(textSizeId)
@@ -564,6 +599,12 @@ fun LightOSScreen() {
     }
     val notifText by NotificationStore.latest.collectAsState()
     var notifOn by remember { mutableStateOf(true) }
+    var screenOff by remember { mutableStateOf(false) }
+    var gestureAssign by remember { mutableStateOf(loadGestureAssign(ctx)) }
+    val gestPendingArea = remember { mutableStateOf<String?>(null) }
+    val gestLastArea = remember { mutableStateOf<String?>(null) }
+    val gestLastAt = remember { mutableStateOf(0L) }
+    val gestPendingJob = remember { mutableStateOf<Job?>(null) }
     var battPctOn by remember { mutableStateOf(true) }
     var miniDataOn by remember { mutableStateOf(true) }
     var miniWifiOn by remember { mutableStateOf(true) }
@@ -956,20 +997,113 @@ fun LightOSScreen() {
     BackHandler(enabled = view != LpView.Tools) {
         view = when (view) {
             LpView.FolderEdit -> LpView.Folder
-            LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigNotif -> LpView.Config
+            LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture -> LpView.Config
             LpView.AiFull -> aiReturnView
             LpView.Detail -> detailReturnView
             else -> LpView.Tools
         }
     }
+    BackHandler(enabled = screenOff) { screenOff = false }
+
+    fun runGestureAction(action: String) {
+        when (action) {
+            "back" -> view = when (view) {
+                LpView.FolderEdit -> LpView.Folder
+                LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture -> LpView.Config
+                LpView.AiFull -> aiReturnView
+                LpView.Detail -> detailReturnView
+                else -> LpView.Tools
+            }
+            "drawer" -> view = LpView.Drawer
+            "settings" -> view = LpView.Config
+            "ai" -> { aiReturnView = view; view = LpView.AiFull }
+            "notif" -> {
+                view = LpView.Tools
+                if (NotificationStore.latest.value == null) {
+                    val samples = listOf(
+                        "WhatsApp: Ibu: jangan lupa bawa charger ya",
+                        "Telepon: Panggilan tidak terjawab",
+                        "Pesan: Kode verifikasi masuk"
+                    )
+                    val sample = samples[notifSampleIdx % samples.size]
+                    notifSampleIdx++
+                    NotificationStore.key = "gesture-" + notifSampleIdx
+                    NotificationStore.contentIntent = null
+                    NotificationStore.replyIntent = null
+                    NotificationStore.replyInput = null
+                    NotificationStore.latest.value = sample
+                }
+            }
+            "tools" -> view = LpView.Tools
+            "off" -> screenOff = true
+        }
+    }
+
+    fun fireGestureArea(area: String) {
+        val now = System.currentTimeMillis()
+        if (gestLastArea.value == area && now - gestLastAt.value <= 1100L) {
+            gestPendingJob.value?.cancel()
+            gestPendingArea.value = null
+            val dbl = gestureAssign[area + "2"] ?: "none"
+            runGestureAction(if (dbl != "none") dbl else gestureAssign[area] ?: "none")
+        } else {
+            val pending = gestPendingArea.value
+            if (pending != null && pending != area) {
+                gestPendingJob.value?.cancel()
+                runGestureAction(gestureAssign[pending] ?: "none")
+                gestPendingArea.value = null
+            }
+            gestPendingArea.value = area
+            gestPendingJob.value?.cancel()
+            gestPendingJob.value = scope.launch {
+                delay(550)
+                if (gestPendingArea.value == area) {
+                    gestPendingArea.value = null
+                    runGestureAction(gestureAssign[area] ?: "none")
+                }
+            }
+        }
+        gestLastArea.value = area
+        gestLastAt.value = now
+    }
+
+    val gestureZoneModifier = Modifier
+        .pointerInput(Unit) {
+            var accX = 0f
+            var accY = 0f
+            var fired = false
+            detectDragGestures(
+                onDragStart = { accX = 0f; accY = 0f; fired = false },
+                onDrag = { change, dragAmount ->
+                    change.consume()
+                    accX += dragAmount.x
+                    accY += dragAmount.y
+                    if (!fired) {
+                        val t = 48.dp.toPx()
+                        val area = when {
+                            kotlin.math.abs(accY) >= kotlin.math.abs(accX) && kotlin.math.abs(accY) > t -> if (accY > 0) "atas" else "bawah"
+                            kotlin.math.abs(accX) > t -> if (accX > 0) "kiri" else "kanan"
+                            else -> null
+                        }
+                        if (area != null) {
+                            fired = true
+                            fireGestureArea(area)
+                        }
+                    }
+                },
+                onDragEnd = { fired = false },
+                onDragCancel = { fired = false }
+            )
+        }
+        .pointerInput(Unit) {
+            detectTapGestures(onDoubleTap = { runGestureAction(gestureAssign["ketuk2"] ?: "none") })
+        }
 
     val latest = exchanges.lastOrNull()
     val stripText = when {
         aiListening -> "Mendengarkan…"
         aiBusy -> "Menjawab…"
-        else -> listOfNotNull(alarmLabel, if (battery >= 0) "Baterai $battery%" else null)
-            .joinToString(" • ")
-            .ifEmpty { "LightOS" }
+        else -> alarmLabel ?: "LightOS"
     }
     val echoText = when {
         aiBusy && aiCurrentQ.isNotEmpty() -> aiCurrentQ
@@ -1040,17 +1174,45 @@ fun LightOSScreen() {
                             .clickable(enabled = !showNotifTop && (exchanges.isNotEmpty() || aiBusy)) { aiReturnView = view; view = LpView.AiFull }
                     ) {
                         Column(Modifier.fillMaxSize()) {
-                            Text(
-                                stripMsg?.uppercase() ?: stripText,
-                                color = if (stripMsg != null || aiBusy) Color.White else GrayText,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.5.sp,
-                                fontFamily = appFont,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            if (stripMsg == null && !aiBusy && !aiListening && alarmLabel != null) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    ThinIconCanvas(size = 13.dp) {
+                                        val c = GrayText
+                                        drawLine(c, Offset(7.3f, 3.8f), Offset(5.2f, 5.9f), 1.6f, StrokeCap.Round)
+                                        drawLine(c, Offset(16.7f, 3.8f), Offset(18.8f, 5.9f), 1.6f, StrokeCap.Round)
+                                        drawCircle(c, radius = 7.2f, center = Offset(12f, 13.2f), style = stroke24())
+                                        drawPath(path24 { moveTo(12f, 9.8f); lineTo(12f, 13.2f); lineTo(14.4f, 14.9f) }, c, style = stroke24())
+                                        drawLine(c, Offset(5.2f, 19.8f), Offset(3.7f, 21.7f), 1.6f, StrokeCap.Round)
+                                        drawLine(c, Offset(18.8f, 19.8f), Offset(20.3f, 21.7f), 1.6f, StrokeCap.Round)
+                                    }
+                                    Spacer(Modifier.width(7.dp))
+                                    Text(
+                                        alarmLabel.removePrefix("Alarm "),
+                                        color = GrayText,
+                                        fontSize = 11.sp,
+                                        letterSpacing = 1.5.sp,
+                                        fontFamily = appFont,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    stripMsg?.uppercase() ?: stripText,
+                                    color = if (stripMsg != null || aiBusy) Color.White else GrayText,
+                                    fontSize = 11.sp,
+                                    letterSpacing = 1.5.sp,
+                                    fontFamily = appFont,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             Spacer(Modifier.height(4.dp))
                             if (showNotifTop) {
                                 if (replyMode && NotificationStore.replyInput != null) {
@@ -1174,20 +1336,9 @@ fun LightOSScreen() {
                         }
                     }
 
-                    // ---- earpiece line ----
-                    Box(
-                        Modifier.fillMaxWidth().height(22.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            Modifier
-                                .width(pageW * 0.28f)
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(Color(0xFF0A0A0A))
-                                .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50))
-                        )
-                    }
+                    // earpiece line dihilangkan di Android: di preview ia berada di bezel/topbar virtual,
+                    // di layar fisik hanya terlihat melayang. Tinggi layout dipertahankan 22dp.
+                    Spacer(Modifier.height(22.dp))
 
                     // ---- main screen area ----
                     BoxWithConstraints(
@@ -1200,7 +1351,7 @@ fun LightOSScreen() {
                         val previewH = pageH * 0.615f
                         when (view) {
                             LpView.Tools -> {
-                                val labelSize = (previewH.value * labelFontFraction(textSizeId)).sp
+                                val labelSize = (previewH.value * labelFontFraction(textSizeId) * fontScaleFix).sp
                                 val rowH = previewH * rowHeightFraction(textSizeId, folderInner = false)
                                 val rowPx = with(LocalDensity.current) { rowH.toPx() }
                                 var dragIndex by remember { mutableStateOf<Int?>(null) }
@@ -1209,26 +1360,29 @@ fun LightOSScreen() {
                                 val textWidths = remember { mutableMapOf<String, Int>() }
                                 Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
                                     if (headerOn) {
+                                      Column(Modifier.then(gestureZoneModifier).fillMaxWidth()) {
                                         Text(
                                             timeText,
                                             color = Color.White,
-                                            fontSize = (previewH.value * 0.10f).sp,
+                                            fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                             fontWeight = FontWeight.Light,
                                             fontFamily = appFont,
-                                            lineHeight = (previewH.value * 0.11f).sp,
+                                            lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                             textAlign = TextAlign.Center,
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                         Text(
                                             dateText,
                                             color = GrayText,
-                                            fontSize = (previewH.value * 0.034f).sp,
+                                            fontSize = (previewH.value * 0.034f * fontScaleFix).sp,
+                                            fontWeight = FontWeight.Light,
                                             fontFamily = appFont,
-                                            lineHeight = (previewH.value * 0.0425f).sp,
+                                            lineHeight = (previewH.value * 0.0425f * fontScaleFix).sp,
                                             textAlign = TextAlign.Center,
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                         Spacer(Modifier.height(previewH * 0.042f))
+                                      }
                                     }
                                     Box(
                                         Modifier.fillMaxSize()
@@ -1339,7 +1493,7 @@ fun LightOSScreen() {
                             }
 
                             LpView.Folder -> {
-                                val labelSize = (previewH.value * labelFontFraction(textSizeId)).sp
+                                val labelSize = (previewH.value * labelFontFraction(textSizeId) * fontScaleFix).sp
                                 val rowH = previewH * rowHeightFraction(textSizeId, folderInner = true)
                                 val rowPx = with(LocalDensity.current) { rowH.toPx() }
                                 var dragIndex by remember { mutableStateOf<Int?>(null) }
@@ -1351,10 +1505,10 @@ fun LightOSScreen() {
                                     Text(
                                         currentFolder.label,
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f).sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f).sp,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Tools }
                                     )
@@ -1503,16 +1657,16 @@ fun LightOSScreen() {
                             }
 
                             LpView.FolderNew -> {
-                                val formFont = (previewH.value * 0.072f).sp
+                                val formFont = (previewH.value * 0.072f * fontScaleFix).sp
                                 val formRowH = previewH * 0.17484f
                                 Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
                                     Text(
                                         "Folder Baru",
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f).sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f).sp,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -1557,16 +1711,16 @@ fun LightOSScreen() {
                             }
 
                             LpView.FolderEdit -> {
-                                val formFont = (previewH.value * 0.072f).sp
+                                val formFont = (previewH.value * 0.072f * fontScaleFix).sp
                                 val formRowH = previewH * 0.17484f
                                 Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
                                     Text(
                                         currentFolder.label,
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f).sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f).sp,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Folder }
                                     )
@@ -1641,10 +1795,10 @@ fun LightOSScreen() {
                                     Text(
                                         "Pengaturan",
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f).sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f).sp,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Tools }
                                     )
@@ -1661,8 +1815,8 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
-                                            SettingsMenuRow("Notifikasi", settingsSp, settingsPad, appFont) {
-                                                view = LpView.ConfigNotif
+                                            SettingsMenuRow("Gestur", settingsSp, settingsPad, appFont) {
+                                                view = LpView.ConfigGesture
                                             }
                                         }
                                         item {
@@ -1679,10 +1833,10 @@ fun LightOSScreen() {
                                     Text(
                                         "Tampilan",
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f).sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f).sp,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
@@ -1782,10 +1936,10 @@ fun LightOSScreen() {
                                     Text(
                                         "Perizinan",
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f).sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f).sp,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
@@ -1827,37 +1981,28 @@ fun LightOSScreen() {
                                 }
                             }
 
-                            LpView.ConfigNotif -> {
+                            LpView.ConfigGesture -> {
                                 Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
                                     Text(
-                                        "Notifikasi",
+                                        "Gestur",
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f).sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f).sp,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
                                     LazyColumn(Modifier.fillMaxSize()) {
-                                        item {
-                                            SettingsToggleRow("Tampilkan di Layar", if (notifOn) "Tampil" else "Sembunyi", notifOn, settingsSp, settingsPad, appFont) {
-                                                notifOn = !notifOn
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Notifikasi Contoh", "Kirim", false, settingsSp, settingsPad, appFont) {
-                                                val samples = listOf(
-                                                    "WhatsApp: Ibu: jangan lupa bawa charger ya",
-                                                    "Telepon: Panggilan tidak terjawab",
-                                                    "Pesan: Kode verifikasi masuk"
-                                                )
-                                                val sample = samples[notifSampleIdx % samples.size]
-                                                notifSampleIdx++
-                                                NotificationStore.key = "contoh-" + notifSampleIdx
-                                                NotificationStore.contentIntent = null
-                                                NotificationStore.latest.value = sample
+                                        items(GESTURE_AREAS) { (area, label) ->
+                                            val current = gestureAssign[area] ?: "none"
+                                            SettingsToggleRow(label, gestureLabel(current), current != "none", settingsSp, settingsPad, appFont, pillMinWidth = 112.dp) {
+                                                val options = GESTURE_OPTIONS.map { it.first }
+                                                val idx = options.indexOf(current)
+                                                val next = options[(idx + 1) % options.size]
+                                                gestureAssign = gestureAssign + (area to next)
+                                                saveGesture(ctx, area, next)
                                             }
                                         }
                                     }
@@ -1869,10 +2014,10 @@ fun LightOSScreen() {
                                     Text(
                                         "Tools",
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f).sp,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.Light,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f).sp,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
@@ -1961,7 +2106,7 @@ fun LightOSScreen() {
                             Box(
                                 Modifier
                                     .align(Alignment.TopStart)
-                                    .offset(x = -(zonePad + 1.dp), y = 29.dp)
+                                    .offset(x = -(zonePad - 3.dp), y = 21.dp)
                                     .width(30.dp)
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1992,7 +2137,7 @@ fun LightOSScreen() {
                                     ) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             if (battPctOn) {
-                                                Text("$battLevelNow", color = Color.White.copy(alpha = 0.65f), fontSize = 8.sp, lineHeight = 8.sp)
+                                                Text("$battLevelNow", modifier = Modifier.offset(x = (-5).dp), color = Color.White.copy(alpha = 0.65f), fontSize = 8.sp, lineHeight = 8.sp)
                                                 Spacer(Modifier.height(2.dp))
                                             }
                                             BatteryMiniIcon(battLevelNow, battChargingNow, Color.White.copy(alpha = 0.88f))
@@ -2059,7 +2204,7 @@ fun LightOSScreen() {
                                                         notifOn = !notifOn
                                                         setStrip(if (notifOn) "Notifikasi di layar tampil" else "Notifikasi di layar sembunyi")
                                                     },
-                                                    onLongPress = { view = LpView.ConfigNotif }
+                                                    onLongPress = { }
                                                 )
                                             },
                                         contentAlignment = Alignment.Center
@@ -2088,12 +2233,12 @@ fun LightOSScreen() {
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = -(zonePad + 1.dp), y = screenH * 0.56f - 71.dp)
+                                .offset(x = -(zonePad - 3.dp), y = screenH * 0.56f - 71.dp)
                                 .size(30.dp)
                                 .pointerInput(Unit) {
                                     detectTapGestures(
                                         onTap = { toggleDnd() },
-                                        onLongPress = { view = LpView.ConfigNotif }
+                                        onLongPress = { }
                                     )
                                 },
                             contentAlignment = Alignment.Center
@@ -2104,14 +2249,14 @@ fun LightOSScreen() {
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = -(zonePad + 2.dp), y = screenH * 0.56f - 31.dp)
+                                .offset(x = -(zonePad - 2.dp), y = screenH * 0.56f - 31.dp)
                         ) {
                             WheelKnob(onStep = { d -> knobStep(d) })
                         }
                         Column(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = -(zonePad + 1.dp), y = screenH * 0.56f + 41.dp),
+                                .offset(x = -(zonePad - 3.dp), y = screenH * 0.56f + 41.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -2153,6 +2298,7 @@ fun LightOSScreen() {
                             Box(
                                 Modifier
                                     .fillMaxSize()
+                                    .then(gestureZoneModifier)
                                     .border(1.dp, Color.White.copy(alpha = 0.18f))
                                     .padding(start = 8.dp, end = 8.dp),
                                 contentAlignment = Alignment.CenterStart
@@ -2172,21 +2318,21 @@ fun LightOSScreen() {
                             Box(
                                 Modifier
                                     .align(Alignment.TopStart)
-                                    .offset(x = -(zonePad - 5.dp), y = 0.dp)
+                                    .offset(x = -(zonePad - 9.dp), y = 0.dp)
                                     .size(width = 18.dp, height = 1.dp)
                                     .background(Color.White.copy(alpha = 0.18f))
                             )
                             Box(
                                 Modifier
                                     .align(Alignment.BottomStart)
-                                    .offset(x = -(zonePad - 5.dp), y = 0.dp)
+                                    .offset(x = -(zonePad - 9.dp), y = 0.dp)
                                     .size(width = 18.dp, height = 1.dp)
                                     .background(Color.White.copy(alpha = 0.18f))
                             )
                             Box(
                                 Modifier
                                     .align(Alignment.CenterStart)
-                                    .offset(x = -(zonePad + 1.dp))
+                                    .offset(x = -(zonePad - 4.dp), y = 5.dp)
                                     .size(30.dp)
                                     .clickable {
                                         gearAnimKey++
@@ -2240,8 +2386,25 @@ fun LightOSScreen() {
 
                     }
                 }
+                // garis area layar: border lp-screen persis preview (inset zonePad, tinggi lp-screen)
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .offset(x = zonePad, y = aiTopH + 51.dp)
+                        .size(width = pageW - zonePad * 2, height = pageH * 0.615f)
+                        .border(1.dp, Color.White.copy(alpha = 0.22f))
+                )
+                if (screenOff) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                            .clickable { screenOff = false }
+                    )
+                }
             }
         }
+    }
     }
 }
 

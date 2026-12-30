@@ -36,7 +36,7 @@ fun fontFamilyFor(id: String): FontFamily = when (id) {
     "inter" -> InterFamily
     "opensans" -> OpenSansFamily
     "roboto" -> RobotoFamily
-    else -> FontFamily.Default
+    else -> RobotoFamily // "sistem": font sistem Android adalah Roboto; pakai Roboto tertanam agar bobot Light tersedia persis seperti preview
 }
 
 fun fontDisplayName(id: String): String = when (id) {
