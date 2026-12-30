@@ -2203,30 +2203,77 @@ fun LightOSScreen() {
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Tools }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
+                                    val defaultMenuOrder = listOf("Tampilan", "Perizinan", "Gestur", "Tools", "Asisten")
+                                    var menuOrder by remember { mutableStateOf(run {
+                                        val savedIds = loadAsString(ctx, "config_menu_order", "").split(",").filter { it in defaultMenuOrder }
+                                        if (savedIds.size == defaultMenuOrder.size) savedIds else defaultMenuOrder
+                                    }) }
+                                    var menuDragIndex by remember { mutableStateOf<Int?>(null) }
+                                    var menuDragOffsetY by remember { mutableStateOf(0f) }
+                                    var menuSuppressUntil by remember { mutableStateOf(0L) }
+                                    var menuRowPx by remember { mutableStateOf(0f) }
                                     LazyColumn(Modifier.fillMaxSize()) {
-                                        item {
-                                            SettingsMenuRow("Tampilan", settingsSp, settingsPad, appFont, pageW) {
-                                                view = LpView.ConfigDisplay
+                                        items(menuOrder, key = { it }) { label ->
+                                            val index = menuOrder.indexOf(label)
+                                            val dragging = menuDragIndex == index
+                                            val rowPx = menuRowPx
+                                            val target = menuDragIndex?.let { di ->
+                                                if (rowPx > 0f) (di + (menuDragOffsetY / rowPx).roundToInt()).coerceIn(0, menuOrder.lastIndex) else di
                                             }
-                                        }
-                                        item {
-                                            SettingsMenuRow("Perizinan", settingsSp, settingsPad, appFont, pageW) {
-                                                view = LpView.ConfigPermission
+                                            val shiftY = when {
+                                                menuDragIndex == null || target == null -> 0f
+                                                index == menuDragIndex -> menuDragOffsetY
+                                                menuDragIndex!! < index && index <= target -> -rowPx
+                                                menuDragIndex!! > index && index >= target -> rowPx
+                                                else -> 0f
                                             }
-                                        }
-                                        item {
-                                            SettingsMenuRow("Gestur", settingsSp, settingsPad, appFont, pageW) {
-                                                view = LpView.ConfigGesture
-                                            }
-                                        }
-                                        item {
-                                            SettingsMenuRow("Tools", settingsSp, settingsPad, appFont, pageW) {
-                                                view = LpView.ConfigTools
-                                            }
-                                        }
-                                        item {
-                                            SettingsMenuRow("Asisten", settingsSp, settingsPad, appFont, pageW) {
-                                                view = LpView.ConfigAssistant
+                                            Box(
+                                                Modifier.fillMaxWidth()
+                                                    .onGloballyPositioned { menuRowPx = it.size.height.toFloat() }
+                                                    .graphicsLayer { translationY = shiftY }
+                                                    .background(if (dragging) Color.White.copy(alpha = 0.10f) else Color.Transparent)
+                                                    .then(if (dragging) Modifier.border(1.dp, Color.White.copy(alpha = 0.45f)) else Modifier)
+                                                    .pointerInput(label, index) {
+                                                        detectDragGesturesAfterLongPress(
+                                                            onDragStart = {
+                                                                menuDragIndex = index
+                                                                menuDragOffsetY = 0f
+                                                            },
+                                                            onDrag = { change, amount ->
+                                                                change.consume()
+                                                                menuDragOffsetY += amount.y
+                                                            },
+                                                            onDragEnd = {
+                                                                val to = if (menuRowPx > 0f) (index + (menuDragOffsetY / menuRowPx).roundToInt()).coerceIn(0, menuOrder.lastIndex) else index
+                                                                if (to != index) {
+                                                                    val m = menuOrder.toMutableList()
+                                                                    val moved = m.removeAt(index)
+                                                                    m.add(to, moved)
+                                                                    menuOrder = m
+                                                                    saveAsString(ctx, "config_menu_order", menuOrder.joinToString(","))
+                                                                }
+                                                                menuSuppressUntil = System.currentTimeMillis() + 300
+                                                                menuDragIndex = null
+                                                                menuDragOffsetY = 0f
+                                                            },
+                                                            onDragCancel = {
+                                                                menuDragIndex = null
+                                                                menuDragOffsetY = 0f
+                                                            }
+                                                        )
+                                                    }
+                                            ) {
+                                                SettingsMenuRow(label, settingsSp, settingsPad, appFont, pageW) {
+                                                    if (System.currentTimeMillis() >= menuSuppressUntil) {
+                                                        view = when (label) {
+                                                            "Tampilan" -> LpView.ConfigDisplay
+                                                            "Perizinan" -> LpView.ConfigPermission
+                                                            "Gestur" -> LpView.ConfigGesture
+                                                            "Tools" -> LpView.ConfigTools
+                                                            else -> LpView.ConfigAssistant
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -2495,6 +2542,7 @@ fun LightOSScreen() {
                             LpView.ConfigAssistant -> {
                                 var asDownloading by remember { mutableStateOf(false) }
                                 var asDownloadPct by remember { mutableStateOf(0) }
+                                var asModelManage by remember { mutableStateOf(false) }
                                 LaunchedEffect(asDownloading) {
                                     if (asDownloading) {
                                         while (asDownloadPct < 100) {
@@ -2571,16 +2619,30 @@ fun LightOSScreen() {
                                             SettingsToggleRow("Sumber", if (asSource == "api") "API Eksternal" else "Model Lokal", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 asSource = if (asSource == "api") "lokal" else "api"
                                                 saveAsString(ctx, "as_source", asSource)
+                                                asModelManage = false
                                             }
                                         }
                                         if (asSource != "api") {
                                             item {
                                                 SettingsToggleRow(
                                                     "Model Lokal",
-                                                    when { asModelReady -> "Siap · 2,4 GB"; asDownloading -> "Mengunduh $asDownloadPct%"; else -> "Belum Diunduh" },
+                                                    when { asModelReady -> "Siap · 2,4 GB"; asDownloading -> "Mengunduh… $asDownloadPct%"; else -> "Unduh" },
                                                     asModelReady, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f
                                                 ) {
-                                                    if (!asModelReady && !asDownloading) { asDownloadPct = 0; asDownloading = true }
+                                                    when {
+                                                        asDownloading -> Unit
+                                                        asModelReady -> asModelManage = !asModelManage
+                                                        else -> { asDownloadPct = 0; asDownloading = true }
+                                                    }
+                                                }
+                                            }
+                                            if (asModelReady && asModelManage) {
+                                                item {
+                                                    SettingsSegRow("Kelola Model", listOf("Unduh Ulang", "Hapus"), "", settingsSp, settingsPad, appFont, pageW) { opt ->
+                                                        asModelReady = false; saveAsBool(ctx, "as_model_ready", false)
+                                                        asModelManage = false
+                                                        if (opt == "Unduh Ulang") { asDownloadPct = 0; asDownloading = true }
+                                                    }
                                                 }
                                             }
                                         } else {
@@ -2604,8 +2666,8 @@ fun LightOSScreen() {
                                         item {
                                             SettingsNoteRow(
                                                 if (asSource == "api") "Lengkapi kunci API provider-mu. Jawaban diambil dari API eksternal — butuh internet."
-                                                else if (asModelReady) "Model lokal siap di perangkat."
-                                                else "Model lokal belum terpasang — asisten masih memakai jawaban contoh. Unduh model (±2,4 GB) untuk menjalankan AI sepenuhnya di perangkat.",
+                                                else if (asModelReady) "Model lokal siap dipakai sepenuhnya di perangkat. Ketuk “Siap · 2,4 GB” untuk mengunduh ulang atau menghapusnya."
+                                                else "Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,4 GB) untuk memasangnya; setelah siap, AI berjalan sepenuhnya di perangkat.",
                                                 settingsSp, appFont, pageW
                                             )
                                         }
@@ -2666,7 +2728,7 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
-                                            SettingsNoteRow("Ajari dengan mengetik “pelajari: …” di percakapan, atau tambahkan di sini. Kalau ditanya yang belum tahu, asisten menjawab jujur — lalu penjelasanmu bisa disimpan jadi pelajaran.", settingsSp, appFont, pageW)
+                                            SettingsNoteRow("Cara mengajari asisten: ketik “pelajari: …” di percakapan — misalnya “pelajari: ibu kota Indonesia adalah Jakarta” — atau isi “Ajari Baru” di bawah ini. Kalau ditanya hal yang belum tahu, asisten akan menjawab jujur, lalu penjelasanmu bisa disimpan sebagai pelajaran.", settingsSp, appFont, pageW)
                                         }
                                         if (lessons.isEmpty()) {
                                             item {
@@ -3096,7 +3158,7 @@ fun LightOSScreen() {
                             decorationBox = { inner ->
                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                                     if (aiInput.isEmpty()) {
-                                        Text("Pesan…", color = GrayDim, fontSize = 11.sp, fontFamily = appFont)
+                                        Text("Pesan… (ajari: ketik “pelajari: …”)", color = GrayDim, fontSize = 11.sp, fontFamily = appFont, maxLines = 1)
                                     }
                                     inner()
                                 }

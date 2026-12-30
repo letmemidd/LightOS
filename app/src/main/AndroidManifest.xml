@@ -55,6 +55,7 @@
              Granted optionally from Pengaturan > Perizinan. -->
         <service
             android:name=".LightOSNotificationListenerService"
+            android:directBootAware="true"
             android:enabled="true"
             android:exported="true"
             android:label="LightOS"
@@ -64,7 +65,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.service.notification.icon"
-                android:resource="@drawable/ic_launcher_foreground" />
+                android:resource="@drawable/ic_stat_lightos" />
         </service>
 
     </application>

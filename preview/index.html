@@ -400,7 +400,9 @@
   .label-size-btn .a-small{font-size:12px}
   .label-size-btn .a-standard{font-size:17px}
   .label-size-btn .a-large{font-size:23px}
-  .settings-menu-row{cursor:pointer}
+  .settings-menu-row{cursor:pointer; user-select:none; -webkit-user-select:none}
+  #view-settings.reordering .settings-menu-row{touch-action:none}
+  #view-settings .settings-menu-row.dragging{background:rgba(255,255,255,.10); position:relative; z-index:5}
   #view-tools.label-small .tool-row,#view-folder.label-small .tool-row{font-size:6.2cqh; padding-top:3.7cqh; padding-bottom:3.7cqh}
   #view-tools.label-large .tool-row,#view-folder.label-large .tool-row{font-size:8.2cqh; padding-top:5.1cqh; padding-bottom:5.1cqh}
   #view-folder .tool-row{padding-top:3.4cqh; padding-bottom:3.4cqh}
@@ -687,11 +689,12 @@
 
               <div class="settings-label">Model</div>
               <div class="config-row"><span>Sumber</span><button type="button" class="toggle" id="asSourceBtn" title="Ketuk untuk berganti sumber">Model Lokal</button></div>
-              <div class="config-row" id="asLocalRow"><span>Model Lokal</span><button type="button" class="toggle" id="asDownloadBtn">Belum Diunduh</button></div>
+              <div class="config-row" id="asLocalRow"><span>Model Lokal</span><button type="button" class="toggle" id="asDownloadBtn" title="Ketuk untuk mengunduh (±2,4 GB). Setelah siap, ketuk lagi untuk mengunduh ulang / menghapus.">Unduh</button></div>
+              <div class="config-row" id="asModelManageRow" hidden><span>Kelola Model</span><span class="seg-dark"><button type="button" class="toggle" id="asRedownloadBtn">Unduh Ulang</button><button type="button" class="toggle" id="asModelDeleteBtn">Hapus</button></span></div>
               <div class="config-row" id="asApiRow" hidden><span>Kunci API</span><input type="password" class="as-input" id="asApiKeyInput" placeholder="sk-…" aria-label="Kunci API"></div>
               <div class="config-row"><span>Kreativitas</span><span class="seg-dark" id="asTempSeg"><button type="button" class="toggle" data-temp="rendah" aria-pressed="false">Rendah</button><button type="button" class="toggle" data-temp="sedang" aria-pressed="true">Sedang</button><button type="button" class="toggle" data-temp="tinggi" aria-pressed="false">Tinggi</button></span></div>
               <div class="config-row"><span>Panjang Jawaban</span><span class="seg-dark" id="asLenSeg"><button type="button" class="toggle" data-len="singkat" aria-pressed="false">Singkat</button><button type="button" class="toggle" data-len="sedang" aria-pressed="true">Sedang</button><button type="button" class="toggle" data-len="panjang" aria-pressed="false">Panjang</button></span></div>
-              <p class="as-note" id="asModelNote">Model lokal belum terpasang — asisten masih memakai jawaban contoh. Unduh model (±2,4 GB) untuk menjalankan AI sepenuhnya di perangkat.</p>
+              <p class="as-note" id="asModelNote">Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,4 GB) untuk memasangnya; setelah siap, AI berjalan sepenuhnya di perangkat.</p>
 
               <div class="settings-label">Suara</div>
               <div class="config-row"><span>Output Suara</span><button type="button" class="toggle" id="asVoiceToggle" aria-pressed="true">Aktif</button></div>
@@ -704,7 +707,7 @@
               <div class="config-row"><span>Ingatan Aktif</span><button type="button" class="toggle" id="asMemoryToggle" aria-pressed="true">Aktif</button></div>
               <div class="config-row"><span>Tawarkan Belajar</span><button type="button" class="toggle" id="asOfferToggle" aria-pressed="true">Aktif</button></div>
               <div class="config-row"><span>Jujur Tidak Tahu</span><button type="button" class="toggle" id="asHonestToggle" aria-pressed="true">Aktif</button></div>
-              <p class="as-note">Ajari dengan mengetik “pelajari: …” di percakapan, atau tambahkan di sini. Kalau ditanya yang belum tahu, asisten menjawab jujur — lalu penjelasanmu bisa disimpan jadi pelajaran.</p>
+              <p class="as-note">Cara mengajari asisten: ketik “pelajari: …” di percakapan — misalnya “pelajari: ibu kota Indonesia adalah Jakarta” — atau isi “Ajari Baru” di bawah ini. Kalau ditanya hal yang belum tahu, asisten akan menjawab jujur, lalu penjelasanmu bisa disimpan sebagai pelajaran.</p>
               <div id="asLessons"><div class="as-empty">Belum ada pelajaran.</div></div>
               <div class="config-row"><span>Ajari Baru</span><input type="text" class="as-input left" id="asTeachInput" placeholder="Tulis pelajaran…" maxlength="160" aria-label="Pelajaran baru"></div>
               <div class="config-row"><span>Simpan Pelajaran</span><button type="button" class="toggle" id="asTeachBtn">Simpan</button></div>
@@ -756,7 +759,7 @@
         <p class="ai-echo"><span id="aiEcho">Buatkan pengingat belajar jam 7 malam</span></p>
         <div class="ai-controls">
           <button type="button" id="aiMicBtn" class="ai-icon-btn" aria-label="Bicara"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.8" width="6" height="11" rx="3"/><path d="M5.5 10.5a6.5 6.5 0 0 0 13 0"/><path d="M12 17v3.5"/></svg></button>
-          <input id="aiTextInput" type="text" placeholder="Pesan…" aria-label="Tulis pesan untuk asisten (mockup)">
+          <input id="aiTextInput" type="text" placeholder="Pesan… (ajari: ketik “pelajari: …”)" aria-label="Tulis pesan untuk asisten. Ketik pelajari: diikuti fakta untuk mengajari asisten.">
           <button type="button" id="aiSendBtn" class="ai-icon-btn" aria-label="Kirim"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g class="send-plane"><path d="M21 3 10.5 13.5"/><path d="M21 3 14.5 21l-4-7.5L3 9.5Z"/></g></svg></button>
           <button type="button" id="aiVoiceBtn" class="ai-icon-btn" aria-pressed="true" aria-label="Suara jawaban"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g class="voice-body"><path d="M11 5 6.5 9H3.5v6h3L11 19z"/></g><g class="voice-waves"><path class="voice-wave-1" d="M15 9.5a4 4 0 0 1 0 5"/><path class="voice-wave-2" d="M17.8 7a8 8 0 0 1 0 10"/></g><g class="voice-x"><path d="M15.9 10.4 19.1 13.6"/><path d="M19.1 10.4 15.9 13.6"/></g></svg></button>
         </div>
@@ -1282,6 +1285,89 @@
     const h = document.querySelector('#view-' + v + ' .tools-head');
     if(h) h.addEventListener('click', ()=>showView('settings'));
   });
+  // Urutkan ulang item menu Pengaturan: tekan-tahan lalu seret (seperti folder).
+  (function(){
+    const box = document.querySelector('#view-settings .tool-scroll');
+    if(!box) return;
+    const rows0 = ()=>[...box.querySelectorAll('.settings-menu-row')];
+    let savedOrder = null;
+    try{ savedOrder = JSON.parse(localStorage.getItem('lightos.settingsOrder') || 'null'); }catch(e){}
+    if(Array.isArray(savedOrder) && savedOrder.length){
+      const byKey = {};
+      rows0().forEach(r=>{ byKey[r.dataset.goto] = r; });
+      savedOrder.forEach(k=>{ if(byKey[k]) box.appendChild(byKey[k]); });
+    }
+    let drag = null, suppressUntil = 0;
+    box.addEventListener('click', e=>{ if(Date.now() < suppressUntil){ e.stopPropagation(); e.preventDefault(); } }, true);
+    box.addEventListener('pointerdown', e=>{
+      const row = e.target.closest ? e.target.closest('.settings-menu-row') : null;
+      if(!row) return;
+      drag = {row:row, startY:e.clientY, active:false, holdTimer:null, from:-1, to:-1};
+      try{ row.setPointerCapture(e.pointerId); }catch(err){}
+      drag.holdTimer = setTimeout(()=>{
+        if(!drag) return;
+        drag.active = true;
+        drag.from = rows0().indexOf(row);
+        drag.to = drag.from;
+        row.classList.add('dragging');
+        box.closest('.view').classList.add('reordering');
+        if(navigator.vibrate){ try{ navigator.vibrate(10); }catch(err){} }
+      }, 400);
+    });
+    function settingsTargetIdx(clientY){
+      const rows = rows0();
+      const rect = box.getBoundingClientRect();
+      const relY = clientY - rect.top + box.scrollTop;
+      let idx = rows.length - 1;
+      for(let i = 0; i < rows.length; i++){
+        const centre = (rows[i].offsetTop - box.offsetTop) + rows[i].offsetHeight / 2;
+        if(relY < centre){ idx = i; break; }
+      }
+      return idx;
+    }
+    function settingsApplyGap(){
+      const rows = rows0();
+      const rowH = drag.row.offsetHeight;
+      rows.forEach((r, i)=>{
+        if(r === drag.row) return;
+        let shift = 0;
+        if(drag.from < drag.to){ if(i > drag.from && i <= drag.to) shift = -rowH; }
+        else if(drag.from > drag.to){ if(i < drag.from && i >= drag.to) shift = rowH; }
+        r.style.transform = shift ? 'translateY(' + shift + 'px)' : '';
+      });
+    }
+    box.addEventListener('pointermove', e=>{
+      if(!drag) return;
+      const dy = e.clientY - drag.startY;
+      if(!drag.active){
+        if(Math.abs(dy) > 8 && drag.holdTimer){ clearTimeout(drag.holdTimer); drag.holdTimer = null; drag = null; }
+        return;
+      }
+      e.preventDefault();
+      drag.row.style.transform = 'translateY(' + dy + 'px)';
+      drag.to = settingsTargetIdx(e.clientY);
+      settingsApplyGap();
+    });
+    ['pointerup','pointercancel'].forEach(ev=>box.addEventListener(ev, ()=>{
+      if(!drag) return;
+      const wasActive = drag.active;
+      const row = drag.row, from = drag.from;
+      const to = Math.max(0, Math.min(rows0().length - 1, drag.to < 0 ? from : drag.to));
+      if(drag.holdTimer){ clearTimeout(drag.holdTimer); drag.holdTimer = null; }
+      if(wasActive){
+        suppressUntil = Date.now() + 450;
+        if(to !== from && from >= 0){
+          const ref = rows0()[to];
+          if(to > from) box.insertBefore(row, ref.nextSibling);
+          else box.insertBefore(row, ref);
+        }
+        rows0().forEach(r=>{ r.style.transform = ''; r.classList.remove('dragging'); });
+        const vw = box.closest('.view'); if(vw) vw.classList.remove('reordering');
+        try{ localStorage.setItem('lightos.settingsOrder', JSON.stringify(rows0().map(r=>r.dataset.goto))); }catch(e){}
+      }
+      drag = null;
+    }));
+  })();
   // Ketuk judul Asisten = kembali ke halaman sebelumnya
   const aiHeadEl = document.querySelector('#view-ai .tools-head');
   if(aiHeadEl) aiHeadEl.addEventListener('click', ()=>goBack());
@@ -2048,10 +2134,11 @@
     name:'Asisten', role:'', style:'netral', humor:false, emoji:false,
     source:'lokal', temp:'sedang', len:'sedang',
     voiceName:'', voiceOn:true, rate:1, pitch:1,
-    memory:true, offer:true, honest:true, localOnly:true, apiKey:'', lessons:[]
+    memory:true, offer:true, honest:true, localOnly:true, apiKey:'', lessons:[], modelReady:false
   };
   try{ const savedAs = JSON.parse(localStorage.getItem(AS_KEY) || 'null'); if(savedAs) asState = Object.assign(asState, savedAs); }catch(e){}
   function asSave(){ try{ localStorage.setItem(AS_KEY, JSON.stringify(asState)); }catch(e){} }
+  let asDownloading = false;
   function asTone(kind){
     const s = asState.style;
     if(kind === 'teach') return s === 'formal' ? 'Baik, saya pelajari: ' : s === 'santai' ? 'Oke, sudah saya hafal: ' : 'Siap, saya pelajari: ';
@@ -2147,6 +2234,14 @@
     if(localRow) localRow.hidden = asState.source !== 'lokal';
     if(apiRow) apiRow.hidden = asState.source !== 'api';
     const apiInput = $('#asApiKeyInput'); if(apiInput) apiInput.value = asState.apiKey || '';
+    const dlBtn = $('#asDownloadBtn');
+    if(dlBtn && !asDownloading) dlBtn.textContent = asState.modelReady ? 'Siap · 2,4 GB' : 'Unduh';
+    const manageRow = $('#asModelManageRow');
+    if(manageRow) manageRow.hidden = true;
+    const modelNote = $('#asModelNote');
+    if(modelNote && asState.source === 'lokal') modelNote.textContent = asState.modelReady
+      ? 'Model lokal siap dipakai sepenuhnya di perangkat. Ketuk “Siap · 2,4 GB” untuk mengunduh ulang atau menghapusnya.'
+      : 'Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,4 GB) untuk memasangnya; setelah siap, AI berjalan sepenuhnya di perangkat.';
     const voiceBtn = $('#asVoiceBtn'); if(voiceBtn) voiceBtn.textContent = asState.voiceName || 'Sistem';
     asRenderLessons();
   }
@@ -2178,26 +2273,54 @@
     const localRow = $('#asLocalRow'), apiRow = $('#asApiRow'), note = $('#asModelNote');
     if(localRow) localRow.hidden = asState.source !== 'lokal';
     if(apiRow) apiRow.hidden = asState.source !== 'api';
+    const manageRow = $('#asModelManageRow');
+    if(manageRow) manageRow.hidden = true;
     if(note) note.textContent = asState.source === 'api'
       ? 'Lengkapi kunci API provider-mu. Jawaban diambil dari API eksternal — butuh internet.'
-      : 'Model lokal belum terpasang — asisten masih memakai jawaban contoh. Unduh model (±2,4 GB) untuk menjalankan AI sepenuhnya di perangkat.';
+      : asState.modelReady
+        ? 'Model lokal siap dipakai sepenuhnya di perangkat. Ketuk “Siap · 2,4 GB” untuk mengunduh ulang atau menghapusnya.'
+        : 'Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,4 GB) untuk memasangnya; setelah siap, AI berjalan sepenuhnya di perangkat.';
   });
   const asApiKeyInput = $('#asApiKeyInput');
   if(asApiKeyInput) asApiKeyInput.addEventListener('input', ()=>{ asState.apiKey = asApiKeyInput.value; asSave(); });
   const asDownloadBtn = $('#asDownloadBtn');
-  if(asDownloadBtn) asDownloadBtn.addEventListener('click', ()=>{
-    if(asDownloadBtn.getAttribute('aria-pressed') === 'true') return;
+  const asModelManageRow = $('#asModelManageRow');
+  function asStartDownload(){
+    if(asDownloading || !asDownloadBtn) return;
+    asDownloading = true;
+    asState.modelReady = false; asSave();
+    if(asModelManageRow) asModelManageRow.hidden = true;
     let p = 0;
     const iv = setInterval(()=>{
       p += 20;
-      asDownloadBtn.textContent = p >= 100 ? 'Siap · 2,4 GB' : 'Mengunduh ' + p + '%';
+      asDownloadBtn.textContent = p >= 100 ? 'Siap · 2,4 GB' : 'Mengunduh… ' + p + '%';
       if(p >= 100){
         clearInterval(iv);
-        asDownloadBtn.setAttribute('aria-pressed', 'true');
+        asDownloading = false;
+        asState.modelReady = true; asSave();
         const note = $('#asModelNote');
-        if(note) note.textContent = 'Model lokal siap (simulasi preview — di Android unduhan sungguhan akan tersimpan di perangkat).';
+        if(note) note.textContent = 'Model lokal siap dipakai sepenuhnya di perangkat. Ketuk “Siap · 2,4 GB” untuk mengunduh ulang atau menghapusnya.';
       }
     }, 250);
+  }
+  if(asDownloadBtn) asDownloadBtn.addEventListener('click', ()=>{
+    if(asDownloading) return;
+    if(asState.modelReady){
+      if(asModelManageRow) asModelManageRow.hidden = !asModelManageRow.hidden;
+    } else {
+      asStartDownload();
+    }
+  });
+  const asRedownloadBtn = $('#asRedownloadBtn');
+  if(asRedownloadBtn) asRedownloadBtn.addEventListener('click', asStartDownload);
+  const asModelDeleteBtn = $('#asModelDeleteBtn');
+  if(asModelDeleteBtn) asModelDeleteBtn.addEventListener('click', ()=>{
+    if(asDownloading) return;
+    asState.modelReady = false; asSave();
+    if(asDownloadBtn) asDownloadBtn.textContent = 'Unduh';
+    if(asModelManageRow) asModelManageRow.hidden = true;
+    const note = $('#asModelNote');
+    if(note) note.textContent = 'Belum ada model lokal — asisten masih memakai jawaban contoh. Ketuk “Unduh” (±2,4 GB) untuk memasangnya; setelah siap, AI berjalan sepenuhnya di perangkat.';
   });
   const asVoiceBtn = $('#asVoiceBtn');
   if(asVoiceBtn) asVoiceBtn.addEventListener('click', ()=>{
