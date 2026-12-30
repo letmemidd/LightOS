@@ -86,6 +86,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -117,6 +118,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
@@ -486,6 +488,7 @@ private val GrayQ = Color(0xFF8B8B93)
 
 @Composable
 fun LightOSScreen() {
+    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1f)) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -1979,7 +1982,7 @@ fun LightOSScreen() {
                             Box(
                                 Modifier
                                     .align(Alignment.TopStart)
-                                    .offset(x = -(zonePad + 1.dp), y = 21.dp)
+                                    .offset(x = -(zonePad - 3.dp), y = 21.dp)
                                     .width(30.dp)
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -2010,7 +2013,7 @@ fun LightOSScreen() {
                                     ) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             if (battPctOn) {
-                                                Text("$battLevelNow", color = Color.White.copy(alpha = 0.65f), fontSize = 8.sp, lineHeight = 8.sp)
+                                                Text("$battLevelNow", modifier = Modifier.offset(x = (-5).dp), color = Color.White.copy(alpha = 0.65f), fontSize = 8.sp, lineHeight = 8.sp)
                                                 Spacer(Modifier.height(2.dp))
                                             }
                                             BatteryMiniIcon(battLevelNow, battChargingNow, Color.White.copy(alpha = 0.88f))
@@ -2106,7 +2109,7 @@ fun LightOSScreen() {
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = -(zonePad + 1.dp), y = screenH * 0.56f - 71.dp)
+                                .offset(x = -(zonePad - 3.dp), y = screenH * 0.56f - 71.dp)
                                 .size(30.dp)
                                 .pointerInput(Unit) {
                                     detectTapGestures(
@@ -2122,14 +2125,14 @@ fun LightOSScreen() {
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = -(zonePad + 2.dp), y = screenH * 0.56f - 31.dp)
+                                .offset(x = -(zonePad - 2.dp), y = screenH * 0.56f - 31.dp)
                         ) {
                             WheelKnob(onStep = { d -> knobStep(d) })
                         }
                         Column(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = -(zonePad + 1.dp), y = screenH * 0.56f + 41.dp),
+                                .offset(x = -(zonePad - 3.dp), y = screenH * 0.56f + 41.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -2190,21 +2193,21 @@ fun LightOSScreen() {
                             Box(
                                 Modifier
                                     .align(Alignment.TopStart)
-                                    .offset(x = -(zonePad - 5.dp), y = 0.dp)
+                                    .offset(x = -(zonePad - 9.dp), y = 0.dp)
                                     .size(width = 18.dp, height = 1.dp)
                                     .background(Color.White.copy(alpha = 0.18f))
                             )
                             Box(
                                 Modifier
                                     .align(Alignment.BottomStart)
-                                    .offset(x = -(zonePad - 5.dp), y = 0.dp)
+                                    .offset(x = -(zonePad - 9.dp), y = 0.dp)
                                     .size(width = 18.dp, height = 1.dp)
                                     .background(Color.White.copy(alpha = 0.18f))
                             )
                             Box(
                                 Modifier
                                     .align(Alignment.CenterStart)
-                                    .offset(x = -(zonePad + 1.dp), y = 5.dp)
+                                    .offset(x = -(zonePad - 4.dp), y = 5.dp)
                                     .size(30.dp)
                                     .clickable {
                                         gearAnimKey++
@@ -2258,8 +2261,17 @@ fun LightOSScreen() {
 
                     }
                 }
+                // garis area layar: border lp-screen persis preview (inset zonePad, tinggi lp-screen)
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .offset(x = zonePad, y = aiTopH + 51.dp)
+                        .size(width = pageW - zonePad * 2, height = pageH * 0.615f)
+                        .border(1.dp, Color.White.copy(alpha = 0.22f))
+                )
             }
         }
+    }
     }
 }
 
