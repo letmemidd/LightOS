@@ -162,6 +162,7 @@ private data class ToolDef(val id: String, val label: String, val desc: String)
 private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, ConfigGesture, AiFull, Detail }
 
 private enum class KnobMode { Nav, Volume, Bright }
+private enum class VolSub { Normal, Vibrate, Silent }
 
 private data class Exchange(val q: String, val a: String)
 
@@ -699,6 +700,8 @@ fun LightOSScreen() {
                 .takeIf { it >= 0 } ?: 60
         )
     }
+    var volSub by remember { mutableStateOf(VolSub.Normal) }
+    var brightAuto by remember { mutableStateOf(false) }
     val battLevelNow = remember(permRefresh) { batteryPct(ctx).coerceAtLeast(0) }
     val battChargingNow = remember(permRefresh) { batteryCharging(ctx) }
 
@@ -1007,25 +1010,35 @@ fun LightOSScreen() {
                 }
             }
             KnobMode.Volume -> {
-                val am = audioManager
-                if (am != null) {
-                    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                    val next = (volLevel + delta).coerceIn(0, max)
-                    volLevel = next
-                    try { am.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0) } catch (e: Exception) { }
-                    setStrip("Volume $next")
+                when (volSub) {
+                    VolSub.Vibrate -> setStrip("Getar")
+                    VolSub.Silent -> setStrip("Hening")
+                    VolSub.Normal -> {
+                        val am = audioManager
+                        if (am != null) {
+                            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                            val next = (volLevel + delta).coerceIn(0, max)
+                            volLevel = next
+                            try { am.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0) } catch (e: Exception) { }
+                            setStrip("Volume $next")
+                        }
+                    }
                 }
             }
             KnobMode.Bright -> {
-                val next = (brightLevel + delta * 3).coerceIn(5, 100)
-                brightLevel = next
-                val activity = ctx as? Activity
-                activity?.window?.let { w ->
-                    val attrs = w.attributes
-                    attrs.screenBrightness = next / 100f
-                    w.attributes = attrs
+                if (brightAuto) {
+                    setStrip("Cahaya otomatis")
+                } else {
+                    val next = (brightLevel + delta * 3).coerceIn(5, 100)
+                    brightLevel = next
+                    val activity = ctx as? Activity
+                    activity?.window?.let { w ->
+                        val attrs = w.attributes
+                        attrs.screenBrightness = next / 100f
+                        w.attributes = attrs
+                    }
+                    setStrip("Cahaya $next persen")
                 }
-                setStrip("Cahaya $next persen")
             }
         }
     }
@@ -1046,19 +1059,74 @@ fun LightOSScreen() {
         }
     }
 
+    fun applyRingerMode(next: VolSub): Boolean {
+        val am = audioManager ?: return false
+        val target = when (next) {
+            VolSub.Normal -> AudioManager.RINGER_MODE_NORMAL
+            VolSub.Vibrate -> AudioManager.RINGER_MODE_VIBRATE
+            VolSub.Silent -> AudioManager.RINGER_MODE_SILENT
+        }
+        return try {
+            am.setRingerMode(target)
+            true
+        } catch (e: SecurityException) {
+            tryStart(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            false
+        }
+    }
+
     fun selectMode(mode: KnobMode) {
-        knobMode = mode
         when (mode) {
             KnobMode.Nav -> navAnimKey++
             KnobMode.Volume -> {
+                if (knobMode == KnobMode.Volume) {
+                    val next = when (volSub) {
+                        VolSub.Normal -> VolSub.Vibrate
+                        VolSub.Vibrate -> VolSub.Silent
+                        VolSub.Silent -> VolSub.Normal
+                    }
+                    if (applyRingerMode(next)) {
+                        volSub = next
+                        setStrip(when (next) {
+                            VolSub.Normal -> "Volume $volLevel"
+                            VolSub.Vibrate -> "Getar"
+                            VolSub.Silent -> "Hening"
+                        })
+                    } else {
+                        setStrip("Izin notifikasi diperlukan")
+                    }
+                } else {
+                    volSub = when (audioManager?.ringerMode) {
+                        AudioManager.RINGER_MODE_VIBRATE -> VolSub.Vibrate
+                        AudioManager.RINGER_MODE_SILENT -> VolSub.Silent
+                        else -> VolSub.Normal
+                    }
+                    setStrip(when (volSub) {
+                        VolSub.Normal -> "Volume $volLevel"
+                        VolSub.Vibrate -> "Getar"
+                        VolSub.Silent -> "Hening"
+                    })
+                }
                 volAnimKey++
-                setStrip("Volume $volLevel")
             }
             KnobMode.Bright -> {
+                if (knobMode == KnobMode.Bright) {
+                    brightAuto = !brightAuto
+                    val activity = ctx as? Activity
+                    activity?.window?.let { w ->
+                        val attrs = w.attributes
+                        attrs.screenBrightness = if (brightAuto) -1f else brightLevel / 100f
+                        w.attributes = attrs
+                    }
+                    setStrip(if (brightAuto) "Cahaya otomatis" else "Cahaya $brightLevel persen")
+                } else {
+                    brightAuto = false
+                    setStrip("Cahaya $brightLevel persen")
+                }
                 brightAnimKey++
-                setStrip("Cahaya $brightLevel persen")
             }
         }
+        knobMode = mode
     }
 
     val onShutter: () -> Unit = {
@@ -1236,7 +1304,7 @@ fun LightOSScreen() {
                 val echoH = maxOf(pageH * 0.075f, 50.dp)
                 val bottomPad = pageH * 0.052f
                 val controlsH = pageH * 0.036f
-                val echoGap = pageH * 0.0406f
+                val echoGap = pageH * 0.0438f
                 val echoTopY = pageH - (echoH + echoGap + controlsH + bottomPad)
                 val borderTopY = maxOf(aiTopH + 51.dp, pageH * 0.2043f)
                 val screenTopY = aiTopH + 22.dp
@@ -1428,7 +1496,7 @@ fun LightOSScreen() {
                             .padding(horizontal = zonePad)
                     ) {
                         val screenH = maxHeight
-                        val previewH = pageH * 0.615f
+                        val previewH = pageH * 0.5888f
                         when (view) {
                             LpView.Tools -> {
                                 val labelSize = (previewH.value * labelFontFraction(textSizeId) * fontScaleFix).sp
@@ -2308,7 +2376,7 @@ fun LightOSScreen() {
                                         fontFamily = appFont,
                                         lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth().clickable { view = aiReturnView }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
                                     val chatSp = previewH.value * 0.0248f * fontScaleFix
@@ -2416,12 +2484,12 @@ fun LightOSScreen() {
                                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                                             if (battPctOn) {
                                                 Text("$battLevelNow", color = Color.White.copy(alpha = 0.65f), fontSize = (pageW.value * 0.0225f * fontScaleFix).sp, lineHeight = (pageW.value * 0.0225f * fontScaleFix).sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                                                Spacer(Modifier.height(pageW * 0.0053f))
+                                                Spacer(Modifier.height(pageW * 0.0397f))
                                             }
                                             BatteryMiniIcon(battLevelNow, battChargingNow, Color.White.copy(alpha = 0.88f), pageW)
                                         }
                                     }
-                                    Spacer(Modifier.height(pageW * 0.0106f))
+                                    Spacer(Modifier.height(pageW * 0.0265f))
                                     Box(
                                         Modifier
                                             .size(width = pageW * 0.0789f, height = pageH * 0.0214f)
@@ -2438,7 +2506,7 @@ fun LightOSScreen() {
                                     ) {
                                         DataMiniIcon(miniDataOn, pageW)
                                     }
-                                    Spacer(Modifier.height(pageW * 0.0106f))
+                                    Spacer(Modifier.height(pageW * 0.0265f))
                                     Box(
                                         Modifier
                                             .size(width = pageW * 0.0789f, height = pageH * 0.0214f)
@@ -2455,7 +2523,7 @@ fun LightOSScreen() {
                                     ) {
                                         WifiMiniIcon(miniWifiOn, pageW)
                                     }
-                                    Spacer(Modifier.height(pageW * 0.0106f))
+                                    Spacer(Modifier.height(pageW * 0.0265f))
                                     Box(
                                         Modifier
                                             .size(width = pageW * 0.0789f, height = pageH * 0.0214f)
@@ -2472,7 +2540,7 @@ fun LightOSScreen() {
                                     ) {
                                         BtMiniIcon(miniBtOn, pageW)
                                     }
-                                    Spacer(Modifier.height(pageW * 0.0106f))
+                                    Spacer(Modifier.height(pageW * 0.0265f))
                                     Box(
                                         Modifier
                                             .size(width = pageW * 0.0789f, height = pageH * 0.0214f)
@@ -2511,7 +2579,7 @@ fun LightOSScreen() {
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = -zonePad - pageW * 0.00945f, y = pageH * 0.4575f - screenTopY - pageH * 0.0179f)
+                                .offset(x = -zonePad - pageW * 0.00945f, y = pageH * 0.4289f - screenTopY - pageH * 0.0179f)
                                 .size(width = pageW * 0.0789f, height = pageH * 0.0357f)
                                 .pointerInput(Unit) {
                                     detectTapGestures(
@@ -2527,25 +2595,30 @@ fun LightOSScreen() {
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = pageW * 0.0103f - zonePad, y = pageH * 0.5242f - screenTopY - pageH * 0.0739f / 2f)
+                                .offset(x = pageW * 0.0103f - zonePad, y = pageH * 0.5242f - screenTopY - pageH * 0.1048f / 2f)
                         ) {
                             WheelKnob(onStep = { d -> knobStep(d) }, pageW = pageW, pageH = pageH)
                         }
                         Column(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = -zonePad - pageW * 0.00945f, y = pageH * 0.573f - screenTopY),
+                                .offset(x = -zonePad - pageW * 0.00945f, y = pageH * 0.6017f - screenTopY),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(pageH * 0.0119f)
+                            verticalArrangement = Arrangement.spacedBy(pageH * 0.031f)
                         ) {
                             Box(Modifier.size(width = pageW * 0.0789f, height = pageH * 0.0357f).clickable { selectMode(KnobMode.Nav) }, contentAlignment = Alignment.Center) {
                                 NavModeIcon(knobMode == KnobMode.Nav, navAnimKey, pageW)
                             }
                             Box(Modifier.size(width = pageW * 0.0789f, height = pageH * 0.0357f).clickable { selectMode(KnobMode.Volume) }, contentAlignment = Alignment.Center) {
-                                NoteModeIcon(knobMode == KnobMode.Volume, volAnimKey, pageW)
+                                when (volSub) {
+                                    VolSub.Normal -> NoteModeIcon(knobMode == KnobMode.Volume, volAnimKey, pageW)
+                                    VolSub.Vibrate -> VibrateModeIcon(knobMode == KnobMode.Volume, volAnimKey, pageW)
+                                    VolSub.Silent -> SilentNoteModeIcon(knobMode == KnobMode.Volume, volAnimKey, pageW)
+                                }
                             }
                             Box(Modifier.size(width = pageW * 0.0789f, height = pageH * 0.0357f).clickable { selectMode(KnobMode.Bright) }, contentAlignment = Alignment.Center) {
-                                SunModeIcon(knobMode == KnobMode.Bright, brightAnimKey, pageW)
+                                if (brightAuto) SunAutoModeIcon(knobMode == KnobMode.Bright, brightAnimKey, pageW)
+                                else SunModeIcon(knobMode == KnobMode.Bright, brightAnimKey, pageW)
                             }
                         }
                         // shutter (right side)
@@ -2965,6 +3038,85 @@ private fun SunModeIcon(active: Boolean, animKey: Int, pageW: Dp) {
 }
 
 @Composable
+private fun VibrateModeIcon(active: Boolean, animKey: Int, pageW: Dp) {
+    val color = if (active) Color.White else Color.White.copy(alpha = 0.42f)
+    val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+    val rot = piecewise(progress.value, 0f to 0f, 0.25f to -6f, 0.55f to 4f, 0.8f to -2f, 1f to 0f)
+    val sx = piecewise(progress.value, 0f to 1f, 0.25f to 0.96f, 0.55f to 1.04f, 0.8f to 0.99f, 1f to 1f)
+    val sy = piecewise(progress.value, 0f to 1f, 0.25f to 1.05f, 0.55f to 0.95f, 0.8f to 1.01f, 1f to 1f)
+    ThinIconCanvas(
+        size = pageW * 0.0342f,
+        modifier = Modifier.graphicsLayer {
+            rotationZ = rot; scaleX = sx; scaleY = sy
+            transformOrigin = TransformOrigin(0.5f, 0.85f)
+        }
+    ) {
+        drawRoundRect(color, topLeft = Offset(8.6f, 3.2f), size = Size(6.8f, 17.6f), cornerRadius = CornerRadius(1.8f, 1.8f), style = stroke24())
+        drawArc(color, 90f, 180f, false, topLeft = Offset(2.2f, 9.4f), size = Size(5.2f, 5.2f), style = stroke24())
+        drawArc(color, -90f, 180f, false, topLeft = Offset(16.6f, 9.4f), size = Size(5.2f, 5.2f), style = stroke24())
+        drawArc(color, 139f, 82f, false, topLeft = Offset(0.5f, 4.4f), size = Size(15.2f, 15.2f), style = stroke24())
+        drawArc(color, -41f, 82f, false, topLeft = Offset(8.3f, 4.4f), size = Size(15.2f, 15.2f), style = stroke24())
+    }
+}
+
+@Composable
+private fun SilentNoteModeIcon(active: Boolean, animKey: Int, pageW: Dp) {
+    val color = if (active) Color.White else Color.White.copy(alpha = 0.42f)
+    val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+    val rot = piecewise(progress.value, 0f to 0f, 0.25f to -6f, 0.55f to 4f, 0.8f to -2f, 1f to 0f)
+    val sx = piecewise(progress.value, 0f to 1f, 0.25f to 0.96f, 0.55f to 1.04f, 0.8f to 0.99f, 1f to 1f)
+    val sy = piecewise(progress.value, 0f to 1f, 0.25f to 1.05f, 0.55f to 0.95f, 0.8f to 1.01f, 1f to 1f)
+    ThinIconCanvas(
+        size = pageW * 0.0342f,
+        modifier = Modifier.graphicsLayer {
+            rotationZ = rot; scaleX = sx; scaleY = sy
+            transformOrigin = TransformOrigin(0.5f, 0.85f)
+        }
+    ) {
+        drawPath(path24 {
+            moveTo(9.5f, 18f); lineTo(9.5f, 6.5f); lineTo(19f, 4.5f); lineTo(19f, 16f)
+        }, color, style = stroke24())
+        drawCircle(color, 2.6f, Offset(7f, 18f), style = stroke24())
+        drawCircle(color, 2.6f, Offset(16.5f, 16f), style = stroke24())
+        drawLine(color, Offset(3.8f, 3.8f), Offset(20.2f, 20.2f), 1.6f, StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun SunAutoModeIcon(active: Boolean, animKey: Int, pageW: Dp) {
+    val color = if (active) Color.White else Color.White.copy(alpha = 0.42f)
+    val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+    val raysRot = piecewise(progress.value, 0f to 0f, 0.4f to 18f, 1f to 45f)
+    val raysScale = piecewise(progress.value, 0f to 1f, 0.4f to 1.18f, 1f to 1f)
+    ThinIconCanvas(size = pageW * 0.0342f) {
+        withTransform({ scale(raysScale, raysScale, Offset(12f, 12f)) }) {
+            drawCircle(color, 4f, Offset(12f, 12f), style = stroke24())
+            drawPath(path24 {
+                moveTo(12f, 8.6f); lineTo(9.6f, 15.4f)
+                moveTo(12f, 8.6f); lineTo(14.4f, 15.4f)
+                moveTo(10.4f, 13.2f); lineTo(13.6f, 13.2f)
+            }, color, style = stroke24())
+        }
+        withTransform({
+            rotate(raysRot, Offset(12f, 12f))
+            scale(raysScale, raysScale, Offset(12f, 12f))
+        }) {
+            val rays = listOf(
+                Offset(12f, 3.6f) to Offset(12f, 5.4f),
+                Offset(12f, 18.6f) to Offset(12f, 20.4f),
+                Offset(3.6f, 12f) to Offset(5.4f, 12f),
+                Offset(18.6f, 12f) to Offset(20.4f, 12f),
+                Offset(6f, 6f) to Offset(7.3f, 7.3f),
+                Offset(18f, 6f) to Offset(16.7f, 7.3f),
+                Offset(6f, 18f) to Offset(7.3f, 16.7f),
+                Offset(18f, 18f) to Offset(16.7f, 16.7f)
+            )
+            rays.forEach { (a, b) -> drawLine(color, a, b, 1.6f, StrokeCap.Round) }
+        }
+    }
+}
+
+@Composable
 private fun GearIconTop(animKey: Int, pageW: Dp) {
     val color = Color.White.copy(alpha = 0.88f)
     val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
@@ -3318,7 +3470,7 @@ private fun ScrollDots(pages: Int, active: Int, pageW: Dp) {
 private fun WheelKnob(onStep: (Int) -> Unit, pageW: Dp, pageH: Dp) {
     Box(
         Modifier
-            .size(width = pageW * 0.10f, height = pageH * 0.0739f)
+            .size(width = pageW * 0.10f, height = pageH * 0.1048f)
             .pointerInput(Unit) {
                 detectTapGestures(onTap = { onStep(1) })
             }
@@ -3347,13 +3499,13 @@ private fun WheelKnob(onStep: (Int) -> Unit, pageW: Dp, pageH: Dp) {
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .size(width = pageW * 0.0395f, height = pageH * 0.0739f)
+                .size(width = pageW * 0.0395f, height = pageH * 0.1048f)
                 .clip(shape)
                 .background(Color(0xFF050505))
                 .border(1.dp, Color.Black, shape)
         ) {
             Column(Modifier.fillMaxSize()) {
-                repeat(21) { idx ->
+                repeat(29) { idx ->
                     Box(
                         Modifier
                             .fillMaxWidth()

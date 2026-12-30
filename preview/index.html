@@ -141,9 +141,9 @@
     border-radius:0;
   }
   .gt-phone.fullbleed .lp-topbar,.gt-phone.fullbleed .lp-screen{top:0}
-  .gt-phone.fullbleed .lp-wheel{top:25%}
+  .gt-phone.fullbleed .lp-wheel{top:calc(25% - 44px)}
   .lp-wheel{
-    position:absolute; left:-9px; top:calc(48.28% - 31px); width:15px; height:62px; z-index:12;
+    position:absolute; left:-9px; top:calc(48.28% - 44px); width:15px; height:88px; z-index:12;
     background:repeating-linear-gradient(180deg,#3a3a3e 0 3px,#050505 3px 6px);
     border:1px solid #000; border-radius:8px 3px 3px 8px;
     box-shadow:-2px 2px 6px rgba(0,0,0,.6); cursor:grab; touch-action:none;
@@ -151,8 +151,8 @@
   .lp-wheel:hover{filter:brightness(1.5)}
   .lp-wheel:active{cursor:grabbing}
   .knob-modes{
-    position:absolute; left:-15px; top:calc(48.28% + 41px); z-index:12;
-    display:flex; flex-direction:column; gap:10px; align-items:center;
+    position:absolute; left:-15px; top:calc(48.28% + 65px); z-index:12;
+    display:flex; flex-direction:column; gap:26px; align-items:center;
   }
   .knob-mode-btn,.knob-settings-btn{
     width:30px; height:30px; padding:0; cursor:pointer;
@@ -188,7 +188,7 @@
   .gear-bottom-line{top:calc(112.97% - 41px)}
   .gt-phone.fullbleed .gear-top-line,.gt-phone.fullbleed .gear-bottom-line{display:none}
   .knob-dnd-btn{
-    position:absolute; left:-15px; top:calc(48.28% - 71px); z-index:12;
+    position:absolute; left:-15px; top:calc(48.28% - 95px); z-index:12;
     width:30px; height:30px; padding:0; cursor:pointer;
     border:none; background:transparent;
     color:rgba(255,255,255,.42); display:flex; align-items:center; justify-content:center;
@@ -200,12 +200,12 @@
   .knob-dnd-btn.on .dnd-star,.knob-dnd-btn.on .dnd-plus{opacity:1}
   .mini-status{
     position:absolute; left:-15px; top:calc(-3.24% + 6px); z-index:12;
-    width:30px; display:flex; flex-direction:column; align-items:center; gap:4px;
+    width:30px; display:flex; flex-direction:column; align-items:center; gap:10px;
     color:rgba(255,255,255,.88);
   }
   .mini-status svg{width:13px; height:13px; display:block}
   .mini-status .batt-icon{width:16px}
-  .mini-batt{display:flex; flex-direction:column; align-items:center; gap:2px}
+  .mini-batt{display:flex; flex-direction:column; align-items:center; gap:15px}
   .mini-batt-pct{font-size:8px; line-height:1; color:rgba(255,255,255,.65)}
   .mini-status .off{color:rgba(255,255,255,.38)}
   .mini-bellwrap{position:relative; display:block; width:13px; height:13px}
@@ -263,7 +263,7 @@
   .view[hidden]{display:none !important}
 
   .tools-head{display:block; text-align:center; padding-bottom:16px; padding-bottom:4.2cqh}
-  #view-folder .tools-head,#view-folder-edit .tools-head,#view-settings .tools-head,#view-settings-display .tools-head,#view-settings-perizinan .tools-head,#view-settings-notif .tools-head,#view-settings-gesture .tools-head,#view-settings-tools .tools-head{cursor:pointer}
+  #view-folder .tools-head,#view-folder-edit .tools-head,#view-settings .tools-head,#view-settings-display .tools-head,#view-settings-perizinan .tools-head,#view-settings-notif .tools-head,#view-settings-gesture .tools-head,#view-settings-tools .tools-head,#view-ai .tools-head{cursor:pointer}
   #toolsHead{user-select:none; -webkit-user-select:none}
   .tools-time{font-size:clamp(30px,8vw,38px); font-size:10cqh; font-weight:300; line-height:1.1}
   .tools-date{font-size:13px; font-size:3.4cqh; line-height:1.25; color:#a1a1aa; margin-top:5px; margin-top:1.3cqh; text-align:center}
@@ -1223,6 +1223,9 @@
     const h = document.querySelector('#view-' + v + ' .tools-head');
     if(h) h.addEventListener('click', ()=>showView('settings'));
   });
+  // Ketuk judul Asisten = kembali ke halaman sebelumnya
+  const aiHeadEl = document.querySelector('#view-ai .tools-head');
+  if(aiHeadEl) aiHeadEl.addEventListener('click', ()=>goBack());
   // Perizinan (simulasi preview; di Android status izin asli + membuka Pengaturan Android terkait)
   document.querySelectorAll('.perm-btn').forEach(btn=>{
     btn.addEventListener('click', ()=>{
@@ -1479,6 +1482,15 @@
   let knobMode = 'nav';
   let volLevel = 8; const VOL_MAX = 15;
   let brightLevel = 60;
+  let volSub = 'normal'; // normal | vibrate | silent
+  let brightAuto = false;
+  const VOL_BTN_ICONS = {
+    normal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 18V6.5L19 4.5v11.5"/><circle cx="7" cy="18" r="2.6"/><circle cx="16.5" cy="16" r="2.6"/></svg>',
+    vibrate: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="8.6" y="3.2" width="6.8" height="17.6" rx="1.8"/><path d="M4.8 9.4a4 4 0 0 0 0 5.2M19.2 9.4a4 4 0 0 1 0 5.2M2.4 7a7.6 7.6 0 0 0 0 10M21.6 7a7.6 7.6 0 0 1 0 10"/></svg>',
+    silent: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 18V6.5L19 4.5v11.5"/><circle cx="7" cy="18" r="2.6"/><circle cx="16.5" cy="16" r="2.6"/><path d="M3.8 3.8 20.2 20.2"/></svg>'
+  };
+  const SUN_MANUAL_BTN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g class="sun-core"><circle cx="12" cy="12" r="3.2"/></g><g class="sun-rays"><path d="M12 4.4v2M12 17.6v2M4.4 12h2M17.6 12h2M8.1 8.1l-1.4-1.4M15.9 8.1l-1.4-1.4M8.1 15.9l-1.4 1.4M15.9 15.9l1.4 1.4"/></g></svg>';
+  const SUN_AUTO_BTN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g class="sun-core"><circle cx="12" cy="12" r="4"/><text x="12" y="14.6" font-size="7" text-anchor="middle" fill="currentColor" stroke="none" font-weight="700">A</text></g><g class="sun-rays"><path d="M12 3.6v1.8M12 18.6v1.8M3.6 12h1.8M18.6 12h1.8M6 6l1.3 1.3M16.7 16.7 18 18M18 6l-1.3 1.3M7.3 16.7 6 18"/></g></svg>';
   let stripRestoreTimer = null;
   const STRIP_ICONS = {
     alarm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m7.3 3.8-2.1 2.1M16.7 3.8l2.1 2.1"/><circle cx="12" cy="13.2" r="7.2"/><path d="M12 9.8v3.4l2.4 1.7"/><path d="m5.2 19.8-1.5 1.9M18.8 19.8l1.5 1.9"/></svg>',
@@ -1488,6 +1500,9 @@
     mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.8" width="6" height="11" rx="3"/><path d="M5.5 10.5a6.5 6.5 0 0 0 13 0"/><path d="M12 17v3.5"/></svg>',
     speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.5 9H3.5v6h3L11 19z"/><path d="M15 9.5a4 4 0 0 1 0 5"/><path d="M17.8 7a8 8 0 0 1 0 10"/></svg>',
     sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 4.4v2M12 17.6v2M4.4 12h2M17.6 12h2M8.1 8.1l-1.4-1.4M15.9 8.1l1.4-1.4M8.1 15.9l-1.4 1.4M15.9 15.9l1.4 1.4"/></svg>',
+    vibrate: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="8.6" y="3.2" width="6.8" height="17.6" rx="1.8"/><path d="M4.8 9.4a4 4 0 0 0 0 5.2M19.2 9.4a4 4 0 0 1 0 5.2M2.4 7a7.6 7.6 0 0 0 0 10M21.6 7a7.6 7.6 0 0 1 0 10"/></svg>',
+    silentNote: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 18V6.5L19 4.5v11.5"/><circle cx="7" cy="18" r="2.6"/><circle cx="16.5" cy="16" r="2.6"/><path d="M3.8 3.8 20.2 20.2"/></svg>',
+    sunAuto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 3.6v1.8M12 18.6v1.8M3.6 12h1.8M18.6 12h1.8M6 6l1.3 1.3M16.7 16.7 18 18M18 6l-1.3 1.3M7.3 16.7 6 18"/><text x="12" y="14.6" font-size="7" text-anchor="middle" fill="currentColor" stroke="none" font-weight="700">A</text></svg>',
     battery: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="8" width="16" height="8" rx="2.5"/><path d="M21.5 10.5v3"/><rect x="5" y="10.3" width="10" height="3.4" rx="1" fill="currentColor" stroke="none"/></svg>',
     batteryLow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="8" width="16" height="8" rx="2.5"/><path d="M21.5 10.5v3"/><rect x="5" y="10.3" width="2.5" height="3.4" rx="1" fill="currentColor" stroke="none"/></svg>',
     batteryEmpty: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="8" width="16" height="8" rx="2.5"/><path d="M21.5 10.5v3"/></svg>',
@@ -1528,16 +1543,42 @@
         if(el) el.scrollIntoView({block:'nearest'});
       }
     } else if(knobMode === 'volume'){
-      volLevel = Math.min(VOL_MAX, Math.max(0, volLevel + delta));
-      setStripTempHTML(STRIP_ICONS.speaker + '<span class="strip-num">' + volLevel + '</span>', 'Volume ' + volLevel);
+      if(volSub === 'vibrate'){
+        setStripTempHTML(STRIP_ICONS.vibrate, 'Getar');
+      } else if(volSub === 'silent'){
+        setStripTempHTML(STRIP_ICONS.silentNote, 'Hening');
+      } else {
+        volLevel = Math.min(VOL_MAX, Math.max(0, volLevel + delta));
+        setStripTempHTML(STRIP_ICONS.speaker + '<span class="strip-num">' + volLevel + '</span>', 'Volume ' + volLevel);
+      }
     } else {
-      brightLevel = Math.min(100, Math.max(5, brightLevel + delta * 3));
-      setStripTempHTML(STRIP_ICONS.sun + '<span class="strip-num">' + brightLevel + '</span>', 'Cahaya ' + brightLevel + ' persen');
+      if(brightAuto){
+        setStripTempHTML(STRIP_ICONS.sunAuto, 'Cahaya otomatis');
+      } else {
+        brightLevel = Math.min(100, Math.max(5, brightLevel + delta * 3));
+        setStripTempHTML(STRIP_ICONS.sun + '<span class="strip-num">' + brightLevel + '</span>', 'Cahaya ' + brightLevel + ' persen');
+      }
     }
   }
   document.querySelectorAll('.knob-mode-btn').forEach(btn=>{
     btn.addEventListener('click', ()=>{
-      knobMode = btn.dataset.mode;
+      const mode = btn.dataset.mode;
+      if(mode === 'volume'){
+        volSub = knobMode === 'volume'
+          ? (volSub === 'normal' ? 'vibrate' : volSub === 'vibrate' ? 'silent' : 'normal')
+          : 'normal';
+        btn.innerHTML = VOL_BTN_ICONS[volSub];
+        const lbl = volSub === 'vibrate' ? 'Mode getar' : volSub === 'silent' ? 'Mode hening' : 'Mode volume';
+        btn.setAttribute('aria-label', lbl);
+        btn.title = lbl + (volSub === 'normal' ? ' — klik lagi: getar' : volSub === 'vibrate' ? ' — klik lagi: hening' : ' — klik lagi: volume');
+      } else if(mode === 'bright'){
+        brightAuto = knobMode === 'bright' ? !brightAuto : false;
+        btn.innerHTML = brightAuto ? SUN_AUTO_BTN : SUN_MANUAL_BTN;
+        const lbl = brightAuto ? 'Mode cahaya otomatis' : 'Mode cahaya';
+        btn.setAttribute('aria-label', lbl);
+        btn.title = lbl + (brightAuto ? ' — klik lagi: manual' : ' — klik lagi: otomatis');
+      }
+      knobMode = mode;
       document.querySelectorAll('.knob-mode-btn').forEach(b=>{
         const on = (b === btn);
         b.classList.toggle('on', on);
@@ -1546,8 +1587,15 @@
       if(knobMode === 'nav') aiAnimateNav();
       if(knobMode === 'volume') aiAnimateVolume();
       else if(knobMode === 'bright') aiAnimateBrightness();
-      if(knobMode === 'volume') setStripTempHTML(STRIP_ICONS.speaker + '<span class="strip-num">' + volLevel + '</span>', 'Volume ' + volLevel);
-      else if(knobMode === 'bright') setStripTempHTML(STRIP_ICONS.sun + '<span class="strip-num">' + brightLevel + '</span>', 'Cahaya ' + brightLevel + ' persen');
+      if(knobMode === 'volume'){
+        if(volSub === 'vibrate') setStripTempHTML(STRIP_ICONS.vibrate, 'Getar');
+        else if(volSub === 'silent') setStripTempHTML(STRIP_ICONS.silentNote, 'Hening');
+        else setStripTempHTML(STRIP_ICONS.speaker + '<span class="strip-num">' + volLevel + '</span>', 'Volume ' + volLevel);
+      }
+      else if(knobMode === 'bright'){
+        if(brightAuto) setStripTempHTML(STRIP_ICONS.sunAuto, 'Cahaya otomatis');
+        else setStripTempHTML(STRIP_ICONS.sun + '<span class="strip-num">' + brightLevel + '</span>', 'Cahaya ' + brightLevel + ' persen');
+      }
     });
   });
   $('#knobSettingsBtn').addEventListener('click', ()=>{ aiAnimateGear(); showView('config'); });
@@ -2166,3 +2214,4 @@
 </script>
 </body>
 </html>
+
