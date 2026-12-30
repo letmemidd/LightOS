@@ -38,7 +38,17 @@ jobs:
       - name: Build debug APK and run unit tests
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace 2>&1 | tee /tmp/build.log; STATUS=${PIPESTATUS[0]}
+          grep -E "^e: |error:" /tmp/build.log | head -40 | while IFS= read -r line; do echo "::error::$line"; done || true
+          exit $STATUS
+      - name: TEMP dump AndroidFont classes and merged manifest
+        if: always()
+        run: |
+          AAR=$(find ~/.gradle/caches -name "ui-text-android-*.aar" | head -1); echo "::error::AAR=$AAR"
+          if [ -n "$AAR" ]; then unzip -p "$AAR" classes.jar > /tmp/ui.jar; unzip -l /tmp/ui.jar | grep -i "font/AndroidFont" | while read line; do echo "::error::CLS $line"; done; fi
+          MF=$(find app/build -name "AndroidManifest.xml" -path "*merged_manifests*" | head -1); echo "::error::MF=$MF"
+          if [ -n "$MF" ]; then grep -A9 "LightOSNotificationListenerService" "$MF" | while read line; do echo "::error::MANIFEST $line"; done; fi
+          true
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
