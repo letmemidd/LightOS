@@ -233,19 +233,22 @@ object LocalLlm {
                 }
                 conversation = null
                 conversationKey = ""
-                // Bisect probe: an empty-system conversation first. If the
-                // process dies here, session creation itself is broken on
-                // this device; if it survives, the real config is at fault.
-                probe(ctx, "tahap: probe createConversation kosong")
+                // Bisect ladder: plain defaults -> +system -> +sampler.
+                // The rung whose "before" marker is last in the probe log is
+                // the poisoned ingredient; native death stops the ladder.
+                probe(ctx, "tahap: probe A createConversation polos")
+                try { eng.createConversation(ConversationConfig()).close() } catch (t: Throwable) { }
+                probe(ctx, "tahap: probe A selesai")
+                probe(ctx, "tahap: probe B +system kosong")
+                try { eng.createConversation(ConversationConfig(systemInstruction = Contents.of(""))).close() } catch (t: Throwable) { }
+                probe(ctx, "tahap: probe B selesai")
+                probe(ctx, "tahap: probe C +sampler")
                 try {
                     eng.createConversation(
-                        ConversationConfig(
-                            systemInstruction = Contents.of(""),
-                            samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.8)
-                        )
+                        ConversationConfig(samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.8))
                     ).close()
                 } catch (t: Throwable) { }
-                probe(ctx, "tahap: probe createConversation kosong selesai")
+                probe(ctx, "tahap: probe C selesai")
                 probe(ctx, "tahap: membuat Contents dan Sampler")
                 val sysContents = Contents.of(systemInstruction.take(12000))
                 val sampler = SamplerConfig(
