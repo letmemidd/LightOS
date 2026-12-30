@@ -2153,6 +2153,8 @@
     {id:'qwen3_dyn', name:'Qwen3 0,6B Dinamis', size:'0,34 GB'},
     {id:'qwen3_06', name:'Qwen3 0,6B', size:'0,6 GB'},
     {id:'gemma4_e2b', name:'Gemma 4 E2B', size:'2,6 GB'},
+    {id:'gemma4_e2b_unc', name:'Gemma 4 E2B Uncensored', size:'2,55 GB'},
+    {id:'gemma4_e2b_abl', name:'Gemma 4 E2B Abliterated', size:'2,56 GB'},
     {id:'gemma4_e4b', name:'Gemma 4 E4B', size:'3,5 GB'}
   ];
   function asModel(){ return AS_MODELS.find(m=>m.id===asState.modelId) || AS_MODELS[2]; }
