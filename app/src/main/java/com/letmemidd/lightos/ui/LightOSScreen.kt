@@ -2527,7 +2527,7 @@ fun LightOSScreen() {
                         Box(
                             Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = pageW * 0.0103f - zonePad, y = pageH * 0.5242f - screenTopY - pageH * 0.0739f / 2f)
+                                .offset(x = pageW * 0.0103f - zonePad, y = pageH * 0.5242f - screenTopY - pageH * 0.0953f / 2f)
                         ) {
                             WheelKnob(onStep = { d -> knobStep(d) }, pageW = pageW, pageH = pageH)
                         }
@@ -3318,7 +3318,7 @@ private fun ScrollDots(pages: Int, active: Int, pageW: Dp) {
 private fun WheelKnob(onStep: (Int) -> Unit, pageW: Dp, pageH: Dp) {
     Box(
         Modifier
-            .size(width = pageW * 0.10f, height = pageH * 0.0739f)
+            .size(width = pageW * 0.10f, height = pageH * 0.0953f)
             .pointerInput(Unit) {
                 detectTapGestures(onTap = { onStep(1) })
             }
@@ -3347,13 +3347,13 @@ private fun WheelKnob(onStep: (Int) -> Unit, pageW: Dp, pageH: Dp) {
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .size(width = pageW * 0.0395f, height = pageH * 0.0739f)
+                .size(width = pageW * 0.0395f, height = pageH * 0.0953f)
                 .clip(shape)
                 .background(Color(0xFF050505))
                 .border(1.dp, Color.Black, shape)
         ) {
             Column(Modifier.fillMaxSize()) {
-                repeat(21) { idx ->
+                repeat(27) { idx ->
                     Box(
                         Modifier
                             .fillMaxWidth()
