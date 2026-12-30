@@ -1,5 +1,9 @@
 package com.letmemidd.lightos.ui
 
+import com.letmemidd.lightos.NotificationStore
+
+import androidx.compose.ui.graphics.drawscope.DrawScope
+
 import androidx.compose.animation.core.AnimationVector1D
 
 import android.content.IntentFilter
