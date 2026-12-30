@@ -1003,7 +1003,7 @@ fun LightOSScreen() {
                 val intent = Intent()
                 val results = Bundle()
                 results.putCharSequence(input.resultKey, replyText.trim())
-                input.addResultsToIntent(results, intent)
+                RemoteInput.addResultsToIntent(arrayOf(input), intent, results)
                 pending.send(ctx, 0, intent)
             } catch (e: Exception) { }
         }
