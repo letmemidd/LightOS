@@ -1171,9 +1171,11 @@ fun LightOSScreen() {
                 val pageH = frozenPageH
                 val zonePad = pageW * 0.073f
                 val aiTopH = (pageH * 0.145f).coerceAtLeast(92.dp)
-                val echoH = maxOf(pageH * 0.0993f, 50.dp)
+                val echoH = maxOf(pageH * 0.075f, 50.dp)
                 val bottomPad = pageH * 0.052f
-                val echoTopY = pageH - (echoH + pageH * 0.0207f + pageH * 0.0316f + bottomPad)
+                val controlsH = pageH * 0.036f
+                val echoGap = pageH * 0.0406f
+                val echoTopY = pageH - (echoH + echoGap + controlsH + bottomPad)
                 val borderTopY = maxOf(aiTopH + 51.dp, pageH * 0.2043f)
                 val screenTopY = aiTopH + 22.dp
                 val showNotifTop = notifOn && notifText != null && !dndActive && !aiBusy
@@ -1246,7 +1248,7 @@ fun LightOSScreen() {
                                             keyboardActions = KeyboardActions(onSend = { sendReply() }),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(pageH * 0.0316f)
+                                                .height(controlsH)
                                                 .clip(RoundedCornerShape(50))
                                                 .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
                                                 .background(Color.White.copy(alpha = 0.06f))
@@ -2405,13 +2407,13 @@ fun LightOSScreen() {
                                 GearIconTop(gearAnimKey, pageW)
                             }
                         }
-                        Spacer(Modifier.height(pageH * 0.0207f))
+                        Spacer(Modifier.height(echoGap))
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
-                        MicAiButton(aiListening, micAnimKey, pageW * 0.0685f) { micAnimKey++; onMic() }
+                        MicAiButton(aiListening, micAnimKey, controlsH) { micAnimKey++; onMic() }
                         BasicTextField(
                             value = aiInput,
                             onValueChange = { aiInput = it },
@@ -2421,7 +2423,7 @@ fun LightOSScreen() {
                             keyboardActions = KeyboardActions(onSend = { if (aiBusy) stopAi() else { sendAnimKey++; onSendText() } }),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(pageH * 0.0316f)
+                                .height(controlsH)
                                 .clip(RoundedCornerShape(50))
                                 .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
                                 .background(Color.White.copy(alpha = 0.06f))
@@ -2435,8 +2437,8 @@ fun LightOSScreen() {
                                 }
                             }
                         )
-                        SendAiButton(sendAnimKey, pageW * 0.0685f) { if (aiBusy) stopAi() else { sendAnimKey++; onSendText() } }
-                        SpeakerAiButton(voiceOn, voiceAnimKey, pageW * 0.0685f) {
+                        SendAiButton(sendAnimKey, controlsH) { if (aiBusy) stopAi() else { sendAnimKey++; onSendText() } }
+                        SpeakerAiButton(voiceOn, voiceAnimKey, controlsH) {
                             voiceAnimKey++
                             voiceOn = !voiceOn
                             saveVoiceOn(ctx, voiceOn)
@@ -2541,7 +2543,9 @@ private fun rememberAnimProgress(animKey: Int, easing: CubicBezierEasing): Anima
 private fun ThinIconCanvas(size: Dp, modifier: Modifier = Modifier, content: DrawScope.() -> Unit) {
     Canvas(modifier.size(size)) {
         val s = this.size.minDimension / 24f
-        withTransform({ scale(s, s) }) { content() }
+        // pivot must be origin: DrawTransform.scale defaults pivot=center, which
+        // shifted every glyph toward the top-left by C*(1-s)
+        withTransform({ scale(s, s, Offset.Zero) }) { content() }
     }
 }
 
@@ -2599,12 +2603,9 @@ private fun WifiMiniIcon(on: Boolean, pageW: Dp) {
     val color = if (on) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.38f)
     ThinIconCanvas(size = pageW * 0.0342f) {
         // preview parity: M5 12.7a10.5 10.5 0 0 1 14 0 / M8.4 15.9a5.5 5.5 0 0 1 7.2 0 / dot r1.1 filled
-        drawPath(path24 {
-            moveTo(5f, 12.7f)
-            arcTo(Rect(Offset(1.5f, 2.2f), Size(21f, 21f)), 180f, 180f, true)
-            moveTo(8.4f, 15.9f)
-            arcTo(Rect(Offset(6.5f, 10.4f), Size(11f, 11f)), 180f, 180f, true)
-        }, color, style = stroke24())
+        // SVG arcs: centres below the chords -> shallow caps, not semicircles
+        drawArc(color, 228.2f, 83.6f, false, Offset(1.5f, 10.03f), Size(21f, 21f), style = stroke24())
+        drawArc(color, 229.1f, 81.7f, false, Offset(6.5f, 14.56f), Size(11f, 11f), style = stroke24())
         drawCircle(color, 1.1f, Offset(12f, 19.2f))
     }
 }
