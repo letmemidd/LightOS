@@ -263,6 +263,7 @@
   .view[hidden]{display:none !important}
 
   .tools-head{display:block; text-align:center; padding-bottom:16px; padding-bottom:4.2cqh}
+  #view-folder .tools-head,#view-folder-edit .tools-head,#view-settings .tools-head,#view-settings-display .tools-head,#view-settings-perizinan .tools-head,#view-settings-notif .tools-head,#view-settings-gesture .tools-head,#view-settings-tools .tools-head{cursor:pointer}
   #toolsHead{user-select:none; -webkit-user-select:none}
   .tools-time{font-size:clamp(30px,8vw,38px); font-size:10cqh; font-weight:300; line-height:1.1}
   .tools-date{font-size:13px; font-size:3.4cqh; line-height:1.25; color:#a1a1aa; margin-top:5px; margin-top:1.3cqh; text-align:center}
@@ -405,14 +406,15 @@
   #view-folder .tool-row{padding-top:3.4cqh; padding-bottom:3.4cqh}
   #view-folder.label-small .tool-row{padding-top:2.9cqh; padding-bottom:2.9cqh}
   #view-folder.label-large .tool-row{padding-top:4cqh; padding-bottom:4cqh}
-  #view-settings.label-small .config-row,#view-settings-display.label-small .config-row,#view-settings-notif.label-small .config-row,#view-settings-gesture.label-small .config-row,#view-settings-tools.label-small .config-row{font-size:10px;padding-top:9px;padding-bottom:9px}
-  #view-settings.label-large .config-row,#view-settings-display.label-large .config-row,#view-settings-notif.label-large .config-row,#view-settings-gesture.label-large .config-row,#view-settings-tools.label-large .config-row{font-size:14px;padding-top:12px;padding-bottom:12px}
-  #view-settings.label-small .settings-label,#view-settings-display.label-small .settings-label,#view-settings-notif.label-small .settings-label,#view-settings-gesture.label-small .settings-label,#view-settings-tools.label-small .settings-label{font-size:10px}
-  #view-settings.label-large .settings-label,#view-settings-display.label-large .settings-label,#view-settings-notif.label-large .settings-label,#view-settings-gesture.label-large .settings-label,#view-settings-tools.label-large .settings-label{font-size:14px}
-  #view-settings .config-row,#view-settings-display .config-row,#view-settings-notif .config-row,#view-settings-gesture .config-row,#view-settings-tools .config-row{font-size:12px}
-  #view-settings .toggle,#view-settings-display .toggle,#view-settings-notif .toggle,#view-settings-gesture .toggle,#view-settings-tools .toggle{font-size:12px}
-  #view-settings.label-small .toggle,#view-settings-display.label-small .toggle,#view-settings-notif.label-small .toggle,#view-settings-gesture.label-small .toggle,#view-settings-tools.label-small .toggle{font-size:10px}
-  #view-settings.label-large .toggle,#view-settings-display.label-large .toggle,#view-settings-notif.label-large .toggle,#view-settings-gesture.label-large .toggle,#view-settings-tools.label-large .toggle{font-size:14px}
+  #view-settings.label-small .config-row,#view-settings-display.label-small .config-row,#view-settings-notif.label-small .config-row,#view-settings-gesture.label-small .config-row,#view-settings-tools.label-small .config-row,#view-settings-perizinan.label-small .config-row{font-size:10px;padding-top:9px;padding-bottom:9px}
+  #view-settings.label-large .config-row,#view-settings-display.label-large .config-row,#view-settings-notif.label-large .config-row,#view-settings-gesture.label-large .config-row,#view-settings-tools.label-large .config-row,#view-settings-perizinan.label-large .config-row{font-size:14px;padding-top:12px;padding-bottom:12px}
+  #view-settings.label-small .settings-label,#view-settings-display.label-small .settings-label,#view-settings-notif.label-small .settings-label,#view-settings-gesture.label-small .settings-label,#view-settings-tools.label-small .settings-label,#view-settings-perizinan.label-small .settings-label{font-size:10px}
+  #view-settings.label-large .settings-label,#view-settings-display.label-large .settings-label,#view-settings-notif.label-large .settings-label,#view-settings-gesture.label-large .settings-label,#view-settings-tools.label-large .settings-label,#view-settings-perizinan.label-large .settings-label{font-size:14px}
+  #view-settings .config-row,#view-settings-display .config-row,#view-settings-notif .config-row,#view-settings-gesture .config-row,#view-settings-tools .config-row,#view-settings-perizinan .config-row{font-size:12px}
+  #view-settings .toggle,#view-settings-display .toggle,#view-settings-notif .toggle,#view-settings-gesture .toggle,#view-settings-tools .toggle,#view-settings-perizinan .toggle{font-size:12px}
+  #view-settings.label-small .toggle,#view-settings-display.label-small .toggle,#view-settings-notif.label-small .toggle,#view-settings-gesture.label-small .toggle,#view-settings-tools.label-small .toggle,#view-settings-perizinan.label-small .toggle{font-size:10px}
+  #view-settings.label-large .toggle,#view-settings-display.label-large .toggle,#view-settings-notif.label-large .toggle,#view-settings-gesture.label-large .toggle,#view-settings-tools.label-large .toggle,#view-settings-perizinan.label-large .toggle{font-size:14px}
+  #view-settings-perizinan .toggle{min-width:64px}
   .detail{position:absolute; inset:0; background:#050505; padding:22px 20px; display:flex; flex-direction:column; z-index:5}
   .detail[hidden]{display:none !important}
   .detail h3{margin:34px 0 10px; font-size:30px; font-weight:400}
@@ -533,6 +535,7 @@
             <div class="tools-head"><div><div class="tools-time">Pengaturan</div></div></div>
             <div class="tool-scroll">
               <div class="config-row settings-menu-row" data-goto="settings-display" role="button" title="Buka tampilan"><span>Tampilan</span></div>
+              <div class="config-row settings-menu-row" data-goto="settings-perizinan" role="button" title="Buka perizinan"><span>Perizinan</span></div>
               <div class="config-row settings-menu-row" data-goto="settings-notif" role="button" title="Buka pengaturan notifikasi"><span>Notifikasi</span></div>
               <div class="config-row settings-menu-row" data-goto="settings-gesture" role="button" title="Buka pengaturan gestur"><span>Gestur</span></div>
               <div class="config-row settings-menu-row" data-goto="settings-tools" role="button" title="Buka pengaturan tools"><span>Tools</span></div>
@@ -547,6 +550,18 @@
               <div class="config-row"><span>Jam &amp; Tanggal</span><button type="button" class="toggle" id="setHeaderToggle" aria-pressed="true">Tampil</button></div>
               <div class="config-row"><span>Ukuran Teks</span><span class="seg-dark"><button type="button" class="toggle label-size-btn" data-size="small" aria-pressed="false" aria-label="Ukuran teks kecil" title="Kecil"><span class="a a-small">A</span></button><button type="button" class="toggle label-size-btn" data-size="standard" aria-pressed="true" aria-label="Ukuran teks standar" title="Standar"><span class="a a-standard">A</span></button><button type="button" class="toggle label-size-btn" data-size="large" aria-pressed="false" aria-label="Ukuran teks besar" title="Besar"><span class="a a-large">A</span></button></span></div>
             <div class="config-row"><span>Font</span><button type="button" class="toggle" id="setFontBtn">Roboto</button></div>
+            </div>
+          </section>
+
+          <section class="view" id="view-settings-perizinan" hidden>
+            <div class="tools-head"><div><div class="tools-time">Perizinan</div></div></div>
+            <div class="tool-scroll">
+              <div class="config-row"><span>Jangan Ganggu Sistem</span><button type="button" class="toggle perm-btn" data-perm="dnd" aria-pressed="false">Belum</button></div>
+              <div class="config-row"><span>Akses Notifikasi</span><button type="button" class="toggle perm-btn" data-perm="listener" aria-pressed="false">Belum</button></div>
+              <div class="config-row"><span>Notifikasi Aplikasi</span><button type="button" class="toggle perm-btn" data-perm="postnotif" aria-pressed="false">Belum</button></div>
+              <div class="config-row"><span>Mikrofon</span><button type="button" class="toggle perm-btn" data-perm="mic" aria-pressed="false">Belum</button></div>
+              <div class="config-row"><span>Alarm Tepat Waktu</span><button type="button" class="toggle perm-btn" data-perm="exactalarm" aria-pressed="false">Belum</button></div>
+              <div class="config-row"><span>Getar</span><button type="button" class="toggle perm-btn" data-perm="vibrate" aria-pressed="true">Aktif</button></div>
             </div>
           </section>
 
@@ -1072,6 +1087,30 @@
       if(Date.now() < holdFolderEmptySuppressUntil){ e.preventDefault(); e.stopPropagation(); }
     }, true);
   }
+  // Ketuk judul folder = kembali (folder -> homescreen, edit folder -> isi folder)
+  const folderHeadEl = document.querySelector('#view-folder .tools-head');
+  if(folderHeadEl) folderHeadEl.addEventListener('click', ()=>{
+    if(Date.now() < holdFolderEmptySuppressUntil) return;
+    goBack();
+  });
+  const editHeadEl = document.querySelector('#view-folder-edit .tools-head');
+  if(editHeadEl) editHeadEl.addEventListener('click', ()=>goBack());
+  // Ketuk judul Pengaturan = kembali (subhalaman -> menu Pengaturan, menu -> homescreen)
+  const settingsHeadEl = document.querySelector('#view-settings .tools-head');
+  if(settingsHeadEl) settingsHeadEl.addEventListener('click', ()=>showView('tools'));
+  ['settings-display','settings-perizinan','settings-notif','settings-gesture','settings-tools'].forEach(v=>{
+    const h = document.querySelector('#view-' + v + ' .tools-head');
+    if(h) h.addEventListener('click', ()=>showView('settings'));
+  });
+  // Perizinan (simulasi preview; di Android status izin asli + membuka Pengaturan Android terkait)
+  document.querySelectorAll('.perm-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      if(btn.dataset.perm === 'vibrate') return;
+      const on = btn.getAttribute('aria-pressed') !== 'true';
+      btn.setAttribute('aria-pressed', String(on));
+      btn.textContent = on ? 'Aktif' : 'Belum';
+    });
+  });
   // --- Hold-drag label tool di dalam folder untuk menggeser urutan (klik biasa tetap membuka) ---
   (function initToolReorder(){
     let drag = null;
@@ -1185,7 +1224,7 @@
   function showView(name){
     if(name === 'config') name = 'settings';
     currentView = name;
-    ['tools','folder','folder-new','folder-edit','drawer','settings','settings-display','settings-notif','settings-gesture','settings-tools','ai'].forEach(v=>{ $('#view-'+v).hidden = (v!==name); });
+    ['tools','folder','folder-new','folder-edit','drawer','settings','settings-display','settings-notif','settings-gesture','settings-tools','settings-perizinan','ai'].forEach(v=>{ $('#view-'+v).hidden = (v!==name); });
     $('#detail').hidden = true;
     document.querySelectorAll('#viewSeg button').forEach(b=>b.classList.toggle('active', b.dataset.view===name || (b.dataset.view==='tools' && (name==='folder' || name==='folder-new' || name==='folder-edit')) || (b.dataset.view==='config' && name.indexOf('settings')===0)));
     requestAnimationFrame(()=>{ updateScrollDots(); updateFolderDots(); });
@@ -1197,7 +1236,7 @@
     if(detail && !detail.hidden){ detail.hidden = true; return; }
     if(currentView === 'folder'){ showView('tools'); return; }
     if(currentView === 'folder-edit'){ showView('folder'); return; }
-    if(currentView === 'settings-display' || currentView === 'settings-notif' || currentView === 'settings-gesture' || currentView === 'settings-tools'){ showView('settings'); return; }
+    if(currentView === 'settings-display' || currentView === 'settings-notif' || currentView === 'settings-gesture' || currentView === 'settings-tools' || currentView === 'settings-perizinan'){ showView('settings'); return; }
     if(currentView !== 'tools') showView('tools');
   }
   const phoneEl = $('#gtPhone');
@@ -1644,7 +1683,7 @@
         b.classList.toggle('on', on);
         b.setAttribute('aria-pressed', String(on));
       });
-      ['#view-tools','#view-folder','#view-settings','#view-settings-display','#view-settings-notif','#view-settings-gesture','#view-settings-tools'].forEach(sel=>{
+      ['#view-tools','#view-folder','#view-settings','#view-settings-display','#view-settings-notif','#view-settings-gesture','#view-settings-tools','#view-settings-perizinan'].forEach(sel=>{
         const vt = $(sel);
         if(!vt) return;
         vt.classList.remove('label-small','label-large');

@@ -2,11 +2,15 @@ package com.letmemidd.lightos.ui
 
 import android.app.Activity
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.content.SharedPreferences
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.Build
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.MediaStore
@@ -39,6 +43,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -94,8 +99,13 @@ import androidx.compose.ui.unit.sp
 import com.letmemidd.lightos.launcher.LauncherApp
 import com.letmemidd.lightos.launcher.launchLauncherApp
 import com.letmemidd.lightos.launcher.loadLauncherApps
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -120,7 +130,7 @@ import kotlin.math.roundToInt
 
 private data class ToolDef(val id: String, val label: String, val desc: String)
 
-private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, AiFull, Detail }
+private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, AiFull, Detail }
 
 private data class Exchange(val q: String, val a: String)
 
@@ -272,6 +282,32 @@ private fun reducedMotion(ctx: Context): Boolean = try {
     Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 } catch (e: Exception) {
     false
+}
+
+// --- permission status helpers (Pengaturan > Perizinan) ---
+
+private fun hasRuntimePermission(ctx: Context, perm: String): Boolean =
+    ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED
+
+private fun dndPolicyGranted(ctx: Context): Boolean {
+    val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
+    return nm.isNotificationPolicyAccessGranted
+}
+
+private fun notificationListenerGranted(ctx: Context): Boolean {
+    val enabled = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners") ?: return false
+    return enabled.split(':').any { it.contains(ctx.packageName) }
+}
+
+private fun exactAlarmGranted(ctx: Context): Boolean {
+    if (Build.VERSION.SDK_INT < 31) return true
+    val am = ctx.getSystemService(AlarmManager::class.java) ?: return false
+    return am.canScheduleExactAlarms()
+}
+
+private fun requestRuntimePermission(ctx: Context, perm: String) {
+    val activity = ctx as? Activity ?: return
+    ActivityCompat.requestPermissions(activity, arrayOf(perm), 4101)
 }
 
 // Preview geometry: label sizes and paddings as fractions of screen height.
@@ -464,6 +500,15 @@ fun LightOSScreen() {
     var editToolSet by remember { mutableStateOf<Set<String>>(emptySet()) }
     var aiReturnView by remember { mutableStateOf(LpView.Tools) }
     var detailReturnView by remember { mutableStateOf(LpView.Tools) }
+    var permRefresh by remember { mutableStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) permRefresh++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // live clock + strip data
     var now by remember { mutableStateOf(Date()) }
@@ -723,7 +768,7 @@ fun LightOSScreen() {
     BackHandler(enabled = view != LpView.Tools) {
         view = when (view) {
             LpView.FolderEdit -> LpView.Folder
-            LpView.ConfigDisplay, LpView.ConfigTools -> LpView.Config
+            LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission -> LpView.Config
             LpView.AiFull -> aiReturnView
             LpView.Detail -> detailReturnView
             else -> LpView.Tools
@@ -974,7 +1019,7 @@ fun LightOSScreen() {
                                         fontFamily = appFont,
                                         lineHeight = (screenH.value * 0.11f).sp,
                                         textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth().clickable { view = LpView.Tools }
                                     )
                                     Spacer(Modifier.height(screenH * 0.042f))
                                     Box(
@@ -1186,7 +1231,7 @@ fun LightOSScreen() {
                                         fontFamily = appFont,
                                         lineHeight = (screenH.value * 0.11f).sp,
                                         textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth().clickable { view = LpView.Folder }
                                     )
                                     Spacer(Modifier.height(screenH * 0.042f))
                                     LazyColumn(state = editFolderListState, modifier = Modifier.fillMaxSize()) {
@@ -1264,13 +1309,18 @@ fun LightOSScreen() {
                                         fontFamily = appFont,
                                         lineHeight = (screenH.value * 0.11f).sp,
                                         textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth().clickable { view = LpView.Tools }
                                     )
                                     Spacer(Modifier.height(screenH * 0.042f))
                                     LazyColumn(Modifier.fillMaxSize()) {
                                         item {
                                             SettingsMenuRow("Tampilan", settingsSp, settingsPad, appFont) {
                                                 view = LpView.ConfigDisplay
+                                            }
+                                        }
+                                        item {
+                                            SettingsMenuRow("Perizinan", settingsSp, settingsPad, appFont) {
+                                                view = LpView.ConfigPermission
                                             }
                                         }
                                         item {
@@ -1292,7 +1342,7 @@ fun LightOSScreen() {
                                         fontFamily = appFont,
                                         lineHeight = (screenH.value * 0.11f).sp,
                                         textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
                                     Spacer(Modifier.height(screenH * 0.042f))
                                     LazyColumn(Modifier.fillMaxSize()) {
@@ -1377,6 +1427,64 @@ fun LightOSScreen() {
                                 }
                             }
 
+                            LpView.ConfigPermission -> {
+                                val permTick = permRefresh
+                                val dndOn = remember(permTick) { dndPolicyGranted(ctx) }
+                                val listenerOn = remember(permTick) { notificationListenerGranted(ctx) }
+                                val postOn = remember(permTick) {
+                                    Build.VERSION.SDK_INT < 33 || hasRuntimePermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                val micOn = remember(permTick) { hasRuntimePermission(ctx, Manifest.permission.RECORD_AUDIO) }
+                                val exactOn = remember(permTick) { exactAlarmGranted(ctx) }
+                                Column(Modifier.fillMaxSize().padding(top = screenH * 0.04f)) {
+                                    Text(
+                                        "Perizinan",
+                                        color = Color.White,
+                                        fontSize = (screenH.value * 0.10f).sp,
+                                        fontWeight = FontWeight.Light,
+                                        fontFamily = appFont,
+                                        lineHeight = (screenH.value * 0.11f).sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
+                                    )
+                                    Spacer(Modifier.height(screenH * 0.042f))
+                                    LazyColumn(Modifier.fillMaxSize()) {
+                                        item {
+                                            SettingsToggleRow("Jangan Ganggu Sistem", if (dndOn) "Aktif" else "Belum", dndOn, settingsSp, settingsPad, appFont, pillMinWidth = 64.dp) {
+                                                tryStart(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Akses Notifikasi", if (listenerOn) "Aktif" else "Belum", listenerOn, settingsSp, settingsPad, appFont, pillMinWidth = 64.dp) {
+                                                tryStart(ctx, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Notifikasi Aplikasi", if (postOn) "Aktif" else "Belum", postOn, settingsSp, settingsPad, appFont, pillMinWidth = 64.dp) {
+                                                if (Build.VERSION.SDK_INT >= 33) {
+                                                    requestRuntimePermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Mikrofon", if (micOn) "Aktif" else "Belum", micOn, settingsSp, settingsPad, appFont, pillMinWidth = 64.dp) {
+                                                requestRuntimePermission(ctx, Manifest.permission.RECORD_AUDIO)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Alarm Tepat Waktu", if (exactOn) "Aktif" else "Belum", exactOn, settingsSp, settingsPad, appFont, pillMinWidth = 64.dp) {
+                                                if (Build.VERSION.SDK_INT >= 31) {
+                                                    tryStart(ctx, Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + ctx.packageName)))
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Getar", "Aktif", true, settingsSp, settingsPad, appFont, pillMinWidth = 64.dp) { }
+                                        }
+                                    }
+                                }
+                            }
+
                             LpView.ConfigTools -> {
                                 Column(Modifier.fillMaxSize().padding(top = screenH * 0.04f)) {
                                     Text(
@@ -1387,7 +1495,7 @@ fun LightOSScreen() {
                                         fontFamily = appFont,
                                         lineHeight = (screenH.value * 0.11f).sp,
                                         textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
                                     )
                                     Spacer(Modifier.height(screenH * 0.042f))
                                     LazyColumn(Modifier.fillMaxSize()) {
@@ -1763,6 +1871,7 @@ private fun SettingsToggleRow(
     textSp: Int,
     pad: Dp,
     fontFamily: FontFamily,
+    pillMinWidth: Dp = 0.dp,
     onClick: () -> Unit
 ) {
     Row(
@@ -1776,7 +1885,9 @@ private fun SettingsToggleRow(
                 .background(if (on) Color.White else Color.Transparent)
                 .border(1.dp, if (on) Color.White else Color.White.copy(alpha = 0.4f), RoundedCornerShape(50))
                 .clickable { onClick() }
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .widthIn(min = pillMinWidth)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center
         ) {
             Text(
                 pillText,

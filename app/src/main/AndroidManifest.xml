@@ -4,6 +4,13 @@
     <!-- Only used by the manual "Check for updates" feature (GitHub Releases API). -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Optional permissions managed from Pengaturan > Perizinan.
+         LightOS works fully without any of them. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!--
       Android 11+ package visibility: allows LightOS to query installed
       launcher apps without requesting broad QUERY_ALL_PACKAGES permission.
