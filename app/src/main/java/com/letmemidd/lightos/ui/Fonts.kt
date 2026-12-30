@@ -12,7 +12,7 @@ import com.letmemidd.lightos.R
 
 // Embedded font families from the same Fontsource latin subsets used by the
 // HTML preview (preview/fonts). Weights mirror the preview:
-// 300 Light, 400 Normal, 600 SemiBold, 700 Bold.
+// 200 ExtraLight, 300 Light, 400 Normal, 600 SemiBold, 700 Bold.
 //
 // Each weight file is loaded directly as an Android Typeface (framework
 // loader via ResourcesCompat) and wrapped in a custom AndroidFont, so the
@@ -46,18 +46,21 @@ private class FileFont(
 
 private fun fontRes(base: String, weight: FontWeight): Int = when (base) {
     "inter" -> when (weight) {
+        FontWeight.ExtraLight -> R.font.inter_200
         FontWeight.Light -> R.font.inter_300
         FontWeight.SemiBold -> R.font.inter_600
         FontWeight.Bold -> R.font.inter_700
         else -> R.font.inter_400
     }
     "open_sans" -> when (weight) {
+        FontWeight.ExtraLight -> R.font.open_sans_200
         FontWeight.Light -> R.font.open_sans_300
         FontWeight.SemiBold -> R.font.open_sans_600
         FontWeight.Bold -> R.font.open_sans_700
         else -> R.font.open_sans_400
     }
     else -> when (weight) {
+        FontWeight.ExtraLight -> R.font.roboto_200
         FontWeight.Light -> R.font.roboto_300
         FontWeight.SemiBold -> R.font.roboto_600
         FontWeight.Bold -> R.font.roboto_700
@@ -67,6 +70,7 @@ private fun fontRes(base: String, weight: FontWeight): Int = when (base) {
 
 private fun assetFamily(base: String): FontFamily = FontFamily(
     listOf(
+        FileFont(FontWeight.ExtraLight, fontRes(base, FontWeight.ExtraLight)),
         FileFont(FontWeight.Light, fontRes(base, FontWeight.Light)),
         FileFont(FontWeight.Normal, fontRes(base, FontWeight.Normal)),
         FileFont(FontWeight.SemiBold, fontRes(base, FontWeight.SemiBold)),
