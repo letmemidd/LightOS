@@ -38,16 +38,7 @@ jobs:
       - name: Build debug APK and run unit tests
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace 2>&1 | tee /tmp/build.log; STATUS=${PIPESTATUS[0]}
-          grep -E "^e: |error:" /tmp/build.log | head -40 | while IFS= read -r line; do echo "::error::$line"; done || true
-          exit $STATUS
-      - name: TEMP dump AndroidFont classes and merged manifest
-        if: always()
-        run: |
-          AAR=$(find ~/.gradle/caches/modules-2 -name "*.aar" | grep ui-text | head -1)
-          unzip -p "$AAR" classes.jar > /tmp/ui.jar 2>/dev/null
-          for C in 'androidx.compose.ui.text.font.AndroidFont$TypefaceLoader' androidx.compose.ui.text.font.AndroidFontKt; do OUT=$(javap -classpath /tmp/ui.jar "$C" 2>&1 | tr '\n' '|'); echo "::error::CLS $C :: $OUT"; done
-          true
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
