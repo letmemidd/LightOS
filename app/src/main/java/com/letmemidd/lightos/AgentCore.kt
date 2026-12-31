@@ -39,6 +39,15 @@ sealed class AgentAction {
     data class DraftReply(val target: String, val message: String) : AgentAction()
     object ConfirmPending : AgentAction()
     object CancelPending : AgentAction()
+    object ReadScreen : AgentAction()
+    data class TapTarget(val query: String) : AgentAction()
+    data class TypeText(val text: String) : AgentAction()
+    object BackKey : AgentAction()
+    object HomeKey : AgentAction()
+    object A11ySettings : AgentAction()
+    object StartMonitoring : AgentAction()
+    object EmergencyStop : AgentAction()
+    object ConfirmTap : AgentAction()
 }
 
 object AgentCore {
@@ -51,6 +60,16 @@ object AgentCore {
     )
 
     private var pendingReply: PendingReply? = null
+
+    private data class PendingTap(val query: String, val appLabel: String)
+
+    private var pendingTap: PendingTap? = null
+
+    /** Clears every confirmation-gated pending action (reply + tap). */
+    fun clearPendings() {
+        pendingReply = null
+        pendingTap = null
+    }
 
     fun parse(raw: String): AgentAction? {
         val q = raw.trim()
@@ -66,6 +85,21 @@ object AgentCore {
                 return AgentAction.CancelPending
             }
         }
+
+        // Pending tap confirmation takes precedence over commands.
+        if (pendingTap != null) {
+            if (s == "ya" || s == "lanjut" || s == "ok" || s == "kerjakan" || s == "laksanakan") {
+                return AgentAction.ConfirmTap
+            }
+            if (s == "batal" || s == "batalkan" || s == "tidak" || s == "tidak jadi" || s == "jangan") {
+                return AgentAction.CancelPending
+            }
+        }
+
+        // Emergency stop: always wins over other commands
+        if (s == "berhenti" || s == "berhenti sekarang" || s == "stop" ||
+            s == "stop sekarang" || s == "hentikan" || s == "darurat"
+        ) return AgentAction.EmergencyStop
 
         // Torch
         if (s.contains("senter")) {
@@ -157,6 +191,44 @@ object AgentCore {
             (s.contains("baca") || s.contains("lihat") || s.contains("tampilkan") ||
                 s.contains("daftar") || s.contains("apa saja") || s.contains("ringkas"))
         ) return AgentAction.NotifList
+
+        // ---- Fase 4: accessibility screen agent ----
+        // Open accessibility settings
+        if (s.contains("aksesibilitas") &&
+            (s.contains("aktif") || s.contains("atur") || s.contains("izin") ||
+                s.contains("buka") || s.contains("pengaturan"))
+        ) return AgentAction.A11ySettings
+
+        // Resume screen monitoring after an emergency stop
+        if ((s.contains("pantau layar") || s.contains("pemantauan")) &&
+            (s.contains("mulai") || s.contains("aktif") || s.contains("lanjut") || s.contains("nyala"))
+        ) return AgentAction.StartMonitoring
+
+        // Read the current screen
+        if (s.contains("baca layar") || s.contains("isi layar") ||
+            (s.contains("layar") && s.contains("apa")) || s == "layar sekarang"
+        ) return AgentAction.ReadScreen
+
+        // Back / home navigation
+        if (s == "kembali" || s == "tekan kembali" || s == "tombol kembali") return AgentAction.BackKey
+        if (s == "ke beranda" || s == "kembali ke beranda" || s == "tombol beranda" || s == "ke home") {
+            return AgentAction.HomeKey
+        }
+
+        // Tap by visible text: "ketuk Kirim" (confirmation required)
+        val tapMatch = Regex("""^(?:tolong\s+)?(?:ketuk|klik|tekan|pencet|tap)\s+(.+)$""", RegexOption.IGNORE_CASE).find(q)
+        if (tapMatch != null) {
+            var query = tapMatch.groupValues[1].trim().trimEnd('.', '!')
+            query = query.removeSuffix(" dong").trim()
+            if (query.isNotEmpty()) return AgentAction.TapTarget(query)
+        }
+
+        // Type into the focused field: "ketik halo semuanya"
+        val typeMatch = Regex("""^(?:tolong\s+)?(?:ketik|tuliskan|tulis|masukkan)\s+(.+)$""", RegexOption.IGNORE_CASE).find(q)
+        if (typeMatch != null) {
+            val text = typeMatch.groupValues[1].trim()
+            if (text.isNotEmpty()) return AgentAction.TypeText(text)
+        }
 
         // Calculator: "hitung 12*8+3", "12 kali 8", "berapa 100 bagi 4"
         val calcExpr = extractCalc(s)
@@ -309,6 +381,7 @@ object AgentCore {
             else "Tidak ada notifikasi dari \u201c$target\u201d yang saya lihat. Periksa apakah Akses Notifikasi sudah aktif, atau minta pengirimnya mengirim pesan lagi."
         }
         val label = match.title.ifBlank { match.pkg }
+        pendingTap = null
         pendingReply = PendingReply(label, message, match.replyIntent!!, match.replyKey!!)
         return "Siap membalas ke $label:\n\u201c$message\u201d\nKetik \u201ckirim\u201d untuk mengirim, atau \u201cbatal\u201d untuk membatalkan."
     }
@@ -325,6 +398,111 @@ object AgentCore {
         } catch (e: Exception) {
             "Gagal mengirim balasan: " + (e.message ?: "notifikasi sudah hilang") + "."
         }
+    }
+
+    private fun cancelPending(): String {
+        val hadTap = pendingTap != null
+        clearPendings()
+        return if (hadTap) "Aksi ketuk dibatalkan." else "Balasan dibatalkan."
+    }
+
+    // ---- Fase 4: accessibility screen agent ----
+
+    private fun a11yDisabledMsg(): String =
+        "Layanan Aksesibilitas LightOS belum aktif, jadi saya belum bisa membaca layar atau mengetuk. " +
+            "Ketik “aktifkan aksesibilitas” untuk membuka pengaturannya, lalu aktifkan LightOS di sana."
+
+    private fun a11yStoppedMsg(): String =
+        "Pemantauan layar sedang berhenti. Ketik “aktifkan pemantauan layar” untuk mengaktifkan lagi."
+
+    /** Returns an error string when the screen agent cannot act, else null. */
+    private fun a11yGuard(): String? {
+        if (!AccessibilityStore.connected()) return a11yDisabledMsg()
+        if (!AccessibilityStore.monitoringEnabled) return a11yStoppedMsg()
+        return null
+    }
+
+    private fun appLabelOf(ctx: Context, pkg: String): String {
+        if (pkg.isEmpty()) return "layar ini"
+        return try {
+            val pm = ctx.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+        } catch (e: Exception) { pkg }
+    }
+
+    private fun readScreen(ctx: Context): String {
+        a11yGuard()?.let { return it }
+        val svc = AccessibilityStore.service ?: return a11yDisabledMsg()
+        val (pkg, text) = svc.readScreenLive()
+        val label = appLabelOf(ctx, pkg)
+        if (text.isBlank()) return "Layar $label terlihat kosong atau tidak terbaca."
+        val shown = if (text.length > 1500) text.take(1500) + "…" else text
+        return "Di layar $label saat ini:\n$shown"
+    }
+
+    private fun proposeTap(ctx: Context, query: String): String {
+        a11yGuard()?.let { return it }
+        val svc = AccessibilityStore.service ?: return a11yDisabledMsg()
+        if (!svc.hasTarget(query)) {
+            return "Saya tidak menemukan “$query” di layar saat ini. Coba “baca layar” dulu untuk melihat isi layar."
+        }
+        val (pkgNow, _) = svc.readScreenLive()
+        val label = appLabelOf(ctx, pkgNow)
+        pendingReply = null
+        pendingTap = PendingTap(query, label)
+        return "Saya akan mengetuk “$query” di $label.\nKetik “ya” untuk melanjutkan, atau “batal” untuk membatalkan."
+    }
+
+    private fun confirmTap(ctx: Context): String {
+        val p = pendingTap ?: return "Tidak ada ketukan yang menunggu."
+        pendingTap = null
+        a11yGuard()?.let { return it }
+        val svc = AccessibilityStore.service ?: return a11yDisabledMsg()
+        return if (svc.tapByText(p.query)) "Sudah saya ketuk “${p.query}” di ${p.appLabel}."
+        else "Gagal mengetuk “${p.query}” — mungkin layar sudah berubah. Coba “baca layar” lagi."
+    }
+
+    private fun typeTextNow(ctx: Context, text: String): String {
+        a11yGuard()?.let { return it }
+        val svc = AccessibilityStore.service ?: return a11yDisabledMsg()
+        return if (svc.typeText(text)) "Sudah saya ketik: “$text”"
+        else "Tidak ada kolom isian yang bisa saya isi di layar ini. Ketuk kolomnya dulu, lalu minta saya mengetik lagi."
+    }
+
+    private fun backNow(ctx: Context): String {
+        a11yGuard()?.let { return it }
+        val svc = AccessibilityStore.service ?: return a11yDisabledMsg()
+        return if (svc.goBack()) "Kembali." else "Tidak bisa kembali dari layar ini."
+    }
+
+    private fun homeNow(ctx: Context): String {
+        a11yGuard()?.let { return it }
+        val svc = AccessibilityStore.service ?: return a11yDisabledMsg()
+        return if (svc.goHome()) "Ke beranda." else "Tidak bisa ke beranda."
+    }
+
+    private fun a11ySettings(ctx: Context): String {
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            ctx.startActivity(intent)
+            "Membuka pengaturan Aksesibilitas. Aktifkan LightOS di sana, lalu kembali ke sini."
+        } catch (e: Exception) {
+            "Tidak bisa membuka pengaturan aksesibilitas."
+        }
+    }
+
+    private fun startMonitoring(ctx: Context): String {
+        val svc = AccessibilityStore.service ?: return a11yDisabledMsg()
+        AccessibilityStore.monitoringEnabled = true
+        try { svc.showIndicator() } catch (e: Exception) {}
+        return "Pemantauan layar aktif lagi."
+    }
+
+    private fun emergencyStopExec(ctx: Context): String {
+        AccessibilityStore.emergencyStop(ctx)
+        return "Berhenti. Pemantauan layar saya matikan, dan semua aksi yang tertunda dibatalkan."
     }
 
     // ---- execution ----
@@ -353,10 +531,16 @@ object AgentCore {
             AgentAction.NotifSettings -> notifSettings(ctx)
             is AgentAction.DraftReply -> draftReply(ctx, action.target, action.message)
             AgentAction.ConfirmPending -> confirmPending(ctx)
-            AgentAction.CancelPending -> {
-                pendingReply = null
-                "Balasan dibatalkan."
-            }
+            AgentAction.CancelPending -> cancelPending()
+            AgentAction.ReadScreen -> readScreen(ctx)
+            is AgentAction.TapTarget -> proposeTap(ctx, action.query)
+            AgentAction.ConfirmTap -> confirmTap(ctx)
+            is AgentAction.TypeText -> typeTextNow(ctx, action.text)
+            AgentAction.BackKey -> backNow(ctx)
+            AgentAction.HomeKey -> homeNow(ctx)
+            AgentAction.A11ySettings -> a11ySettings(ctx)
+            AgentAction.StartMonitoring -> startMonitoring(ctx)
+            AgentAction.EmergencyStop -> emergencyStopExec(ctx)
         }
     }
 
