@@ -225,7 +225,7 @@ object LocalLlm {
             probe(ctx, "tahap: generate mulai")
             val model = selectedModel(ctx)
             val eng = ensureEngine(ctx, model)
-            val key = systemInstruction + "|" + topK + "|" + topP + "|" + temperature
+            val key = systemInstruction
             if (conversation == null || conversationKey != key) {
                 try {
                     conversation?.close()
@@ -233,35 +233,19 @@ object LocalLlm {
                 }
                 conversation = null
                 conversationKey = ""
-                // Bisect ladder: plain defaults -> +system -> +sampler.
-                // The rung whose "before" marker is last in the probe log is
-                // the poisoned ingredient; native death stops the ladder.
-                probe(ctx, "tahap: probe A createConversation polos")
-                try { eng.createConversation(ConversationConfig()).close() } catch (t: Throwable) { }
-                probe(ctx, "tahap: probe A selesai")
-                probe(ctx, "tahap: probe B +system kosong")
-                try { eng.createConversation(ConversationConfig(systemInstruction = Contents.of(""))).close() } catch (t: Throwable) { }
-                probe(ctx, "tahap: probe B selesai")
-                probe(ctx, "tahap: probe C +sampler")
-                try {
-                    eng.createConversation(
-                        ConversationConfig(samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.8))
-                    ).close()
-                } catch (t: Throwable) { }
-                probe(ctx, "tahap: probe C selesai")
                 probe(ctx, "tahap: membuat Contents dan Sampler")
                 val sysContents = Contents.of(systemInstruction.take(12000))
-                val sampler = SamplerConfig(
-                    topK = topK.coerceIn(1, 1000),
-                    topP = topP.coerceIn(0.01, 1.0),
-                    temperature = temperature.coerceIn(0.05, 2.0)
-                )
-                probe(ctx, "tahap: sesudah Contents+Sampler, sebelum createConversation(native)")
+                // NOTE: no explicit SamplerConfig. On the target device
+                // (MediaTek, LiteRT-LM 0.20/0.21 CPU) createConversation
+                // with an explicit sampler dies natively, while defaults
+                // succeed (bisect ladder, v1.2.18). The model file's own
+                // default sampling is used; the Kreativitas setting does
+                // not alter it anymore.
+                probe(ctx, "tahap: sebelum createConversation(native)")
                 try {
                     conversation = eng.createConversation(
                         ConversationConfig(
-                            systemInstruction = sysContents,
-                            samplerConfig = sampler
+                            systemInstruction = sysContents
                         )
                     )
                 } catch (t: Throwable) {
