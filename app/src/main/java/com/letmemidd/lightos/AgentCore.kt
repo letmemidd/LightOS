@@ -50,6 +50,7 @@ sealed class AgentAction {
     object ConfirmTap : AgentAction()
     object FloatShow : AgentAction()
     object FloatHide : AgentAction()
+    data class ForceCloud(val question: String) : AgentAction()
 }
 
 object AgentCore {
@@ -102,6 +103,13 @@ object AgentCore {
         if (s == "berhenti" || s == "berhenti sekarang" || s == "stop" ||
             s == "stop sekarang" || s == "hentikan" || s == "darurat"
         ) return AgentAction.EmergencyStop
+
+        // Force cloud AI: "tanya cloud: ...", "pakai cloud ..."
+        val cloudMatch = Regex("""^(?:tanya cloud|pakai cloud|tanya ai cloud)\s*[:\-]?\s+(.+)$""", RegexOption.IGNORE_CASE).find(q)
+        if (cloudMatch != null) {
+            val cq = cloudMatch.groupValues[1].trim()
+            if (cq.isNotEmpty()) return AgentAction.ForceCloud(cq)
+        }
 
         // Torch
         if (s.contains("senter")) {
@@ -578,6 +586,7 @@ object AgentCore {
             AgentAction.EmergencyStop -> emergencyStopExec(ctx)
             AgentAction.FloatShow -> floatShow(ctx)
             AgentAction.FloatHide -> floatHide(ctx)
+            is AgentAction.ForceCloud -> "" // handled by the UI before execute (needs a network call)
         }
     }
 
