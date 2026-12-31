@@ -780,6 +780,16 @@ fun LightOSScreen() {
     var editToolSet by remember { mutableStateOf<Set<String>>(emptySet()) }
     var editPkgLabels by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var aiReturnView by remember { mutableStateOf(LpView.Tools) }
+    val openAiReq by com.letmemidd.lightos.AiPanelRequest.pending.collectAsState()
+    LaunchedEffect(openAiReq) {
+        if (openAiReq) {
+            if (view != LpView.AiFull) {
+                aiReturnView = view
+                view = LpView.AiFull
+            }
+            com.letmemidd.lightos.AiPanelRequest.pending.value = false
+        }
+    }
     var detailReturnView by remember { mutableStateOf(LpView.Tools) }
     var permRefresh by remember { mutableStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -911,6 +921,7 @@ fun LightOSScreen() {
     var asPitch by remember { mutableStateOf(loadAsFloat(ctx, "as_pitch", 1f)) }
     var asMemory by remember { mutableStateOf(loadAsBool(ctx, "as_memory", true)) }
     var asAutoLearn by remember { mutableStateOf(loadAsBool(ctx, "as_auto_learn", true)) }
+    var floatBubble by remember { mutableStateOf(loadAsBool(ctx, "as_float_bubble", false)) }
     var asOffer by remember { mutableStateOf(loadAsBool(ctx, "as_offer", true)) }
     var asHonest by remember { mutableStateOf(loadAsBool(ctx, "as_honest", true)) }
     var asLocalOnly by remember { mutableStateOf(loadAsBool(ctx, "as_local_only", true)) }
@@ -3221,6 +3232,32 @@ fun LightOSScreen() {
                                                     }
                                                 } catch (e: Exception) { }
                                             }
+                                        }
+                                        item { SettingsSectionLabel("Bola Melayang", settingsSp, appFont, pageW) }
+                                        item {
+                                            SettingsToggleRow("Bola AI Melayang", if (floatBubble) "Aktif" else "Mati", floatBubble, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                val wantOn = !floatBubble
+                                                if (wantOn && !Settings.canDrawOverlays(ctx)) {
+                                                    try {
+                                                        val pi = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        ctx.startActivity(pi)
+                                                        setStrip("Izinkan tampil di atas aplikasi lain, lalu aktifkan lagi")
+                                                    } catch (e: Exception) { setStrip("Tidak bisa membuka pengaturan izin") }
+                                                } else {
+                                                    floatBubble = wantOn
+                                                    saveAsBool(ctx, "as_float_bubble", wantOn)
+                                                    if (wantOn) {
+                                                        com.letmemidd.lightos.FloatingAi.start(ctx)
+                                                        setStrip("Bola AI melayang aktif")
+                                                    } else {
+                                                        com.letmemidd.lightos.FloatingAi.stop(ctx)
+                                                        setStrip("Bola AI melayang mati")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow("Bola AI adalah tombol AI yang melayang di atas aplikasi lain. Tahan lalu seret untuk memindahkan; sekali ketuk membuka panel AI LightOS. Membutuhkan izin “Tampilkan di atas aplikasi lain”.", settingsSp, appFont, pageW)
                                         }
                                         item { SettingsSectionLabel("Memori & Pelajaran", settingsSp, appFont, pageW) }
                                         item {

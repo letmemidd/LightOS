@@ -48,6 +48,8 @@ sealed class AgentAction {
     object StartMonitoring : AgentAction()
     object EmergencyStop : AgentAction()
     object ConfirmTap : AgentAction()
+    object FloatShow : AgentAction()
+    object FloatHide : AgentAction()
 }
 
 object AgentCore {
@@ -213,6 +215,13 @@ object AgentCore {
         if (s == "kembali" || s == "tekan kembali" || s == "tombol kembali") return AgentAction.BackKey
         if (s == "ke beranda" || s == "kembali ke beranda" || s == "tombol beranda" || s == "ke home") {
             return AgentAction.HomeKey
+        }
+
+        // Floating AI bubble show/hide
+        if (s.contains("bola ai") || s.contains("bola melayang") || s.contains("tombol melayang")) {
+            return if (s.contains("matikan") || s.contains("sembunyi") ||
+                s.contains("hilangkan") || s.contains("tutup")
+            ) AgentAction.FloatHide else AgentAction.FloatShow
         }
 
         // Tap by visible text: "ketuk Kirim" (confirmation required)
@@ -505,6 +514,32 @@ object AgentCore {
         return "Berhenti. Pemantauan layar saya matikan, dan semua aksi yang tertunda dibatalkan."
     }
 
+    // ---- Fase 5: floating AI bubble ----
+
+    private fun floatShow(ctx: Context): String {
+        if (!FloatingAi.canShow(ctx)) {
+            openOverlayPermission(ctx)
+            return "Bola AI butuh izin tampil di atas aplikasi lain. Saya buka pengaturannya — izinkan LightOS di sana, lalu minta lagi “tampilkan bola ai”."
+        }
+        FloatingAi.start(ctx)
+        return "Bola AI melayang sudah aktif. Seret untuk memindahkan, ketuk untuk membuka panel AI."
+    }
+
+    private fun floatHide(ctx: Context): String {
+        FloatingAi.stop(ctx)
+        return "Bola AI melayang dimatikan."
+    }
+
+    private fun openOverlayPermission(ctx: Context) {
+        try {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:" + ctx.packageName)
+            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            ctx.startActivity(intent)
+        } catch (e: Exception) {}
+    }
+
     // ---- execution ----
 
     fun execute(ctx: Context, action: AgentAction, navigate: (String) -> Unit): String {
@@ -541,6 +576,8 @@ object AgentCore {
             AgentAction.A11ySettings -> a11ySettings(ctx)
             AgentAction.StartMonitoring -> startMonitoring(ctx)
             AgentAction.EmergencyStop -> emergencyStopExec(ctx)
+            AgentAction.FloatShow -> floatShow(ctx)
+            AgentAction.FloatHide -> floatHide(ctx)
         }
     }
 

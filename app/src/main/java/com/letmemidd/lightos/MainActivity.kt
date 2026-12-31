@@ -1,5 +1,6 @@
 package com.letmemidd.lightos
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -11,10 +12,21 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (intent?.getBooleanExtra(AiPanelRequest.EXTRA_OPEN_AI, false) == true) {
+            AiPanelRequest.request()
+        }
         setContent {
             LightOSTheme {
                 LightOSScreen()
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(AiPanelRequest.EXTRA_OPEN_AI, false)) {
+            AiPanelRequest.request()
         }
     }
 }
