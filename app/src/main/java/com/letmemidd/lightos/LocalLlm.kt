@@ -288,17 +288,17 @@ object LocalLlm {
         // reused across CPU/GPU builds and model switches and may hold
         // stale compiled artifacts left by crashed runs (suspect since
         // the GPU trial). A versioned subdir starts clean.
-        val engineCache = File(ctx.cacheDir, "llm_cache_" + model.id + "_cpu1_v27")
+        val engineCache = File(ctx.cacheDir, "llm_cache_" + model.id + "_cpu4_v28")
         if (!engineCache.exists()) engineCache.mkdirs()
         val config = EngineConfig(
             modelPath = file.absolutePath,
-            backend = Backend.CPU(threadCount = 1),
+            backend = Backend.CPU(threadCount = 4),
             cacheDir = engineCache.absolutePath,
             maxNumTokens = 1024
         )
         var eng: Engine? = null
         try {
-            probe(ctx, "tahap: sebelum Engine() backend CPU-1thread KV1024 YNNPACK")
+            probe(ctx, "tahap: sebelum Engine() backend CPU-4thread KV1024 YNNPACK")
             eng = Engine(config)
             probe(ctx, "tahap: sesudah Engine(), sebelum initialize()")
             eng.initialize()

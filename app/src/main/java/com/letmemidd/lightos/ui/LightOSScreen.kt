@@ -1066,14 +1066,25 @@ fun LightOSScreen() {
         }
     }
 
+    // Voice input via the system speech activity (v1.2.29): the bound
+    // SpeechRecognizer service on this OEM ended sessions with no
+    // result and no error, so transcripts never arrived. The intent
+    // activity is handled by the system/Google voice UI instead.
+    val speechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        aiListening = false
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()?.let { aiInput = it }
+        }
+    }
+
     val onMic: () -> Unit = {
         if (aiListening) {
-            try { recognizer?.stopListening() } catch (e: Exception) { }
             aiListening = false
         } else if (!hasRuntimePermission(ctx, Manifest.permission.RECORD_AUDIO)) {
             requestRuntimePermission(ctx, Manifest.permission.RECORD_AUDIO)
-        } else if (recognizer == null) {
-            Toast.makeText(ctx, "Pengenalan suara tidak tersedia di perangkat ini", Toast.LENGTH_SHORT).show()
         } else {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -1081,9 +1092,8 @@ fun LightOSScreen() {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             }
             try {
-                recognizer?.setRecognitionListener(recogListener)
-                recognizer?.startListening(intent)
                 aiListening = true
+                speechLauncher.launch(intent)
             } catch (e: Exception) {
                 aiListening = false
                 Toast.makeText(ctx, "Mic gagal dimulai: " + (e.message ?: "error"), Toast.LENGTH_SHORT).show()
