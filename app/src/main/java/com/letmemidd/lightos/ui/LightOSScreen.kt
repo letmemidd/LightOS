@@ -8,7 +8,9 @@ import androidx.compose.animation.core.AnimationVector1D
 
 import android.content.IntentFilter
 import android.media.AudioFormat
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import androidx.compose.animation.core.animateFloatAsState
@@ -150,6 +152,7 @@ import com.letmemidd.lightos.LocalLlm
 import com.letmemidd.lightos.ModelDownloadService
 import com.letmemidd.lightos.ModelDownloadState
 import com.letmemidd.lightos.OwnAsr
+import com.letmemidd.lightos.OwnTts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -926,19 +929,77 @@ fun LightOSScreen() {
         }
     }
 
+    // Own offline TTS (v1.2.34): sherpa-onnx Piper Indonesian with our
+    // own phonemizer when the model is downloaded; speak() below falls
+    // back to the system engine while the model is absent.
+    var ttsDlPct by remember { mutableStateOf(-1) }
+    var ttsTick by remember { mutableStateOf(0) }
+    var ownTtsTrack by remember { mutableStateOf<AudioTrack?>(null) }
+    var ownTtsJob by remember { mutableStateOf<Job?>(null) }
+
+    fun stopOwnTts() {
+        ownTtsJob?.cancel()
+        ownTtsJob = null
+        try { ownTtsTrack?.stop() } catch (e: Exception) { }
+        try { ownTtsTrack?.release() } catch (e: Exception) { }
+        ownTtsTrack = null
+    }
+
+    fun speakOwnTts(text: String) {
+        stopOwnTts()
+        ownTtsJob = scope.launch(Dispatchers.IO) {
+            try {
+                val (samples, rate) = OwnTts.synthesize(ctx, text, asRate)
+                if (samples.isEmpty()) return@launch
+                val track = AudioTrack(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                        .setSampleRate(rate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build(),
+                    samples.size * 4,
+                    AudioTrack.MODE_STREAM,
+                    AudioManager.AUDIO_SESSION_ID_GENERATE
+                )
+                ownTtsTrack = track
+                track.play()
+                var off = 0
+                while (off < samples.size) {
+                    val n = track.write(samples, off, samples.size - off, AudioTrack.WRITE_BLOCKING)
+                    if (n <= 0) break
+                    off += n
+                }
+                try { track.stop() } catch (e: Exception) { }
+                try { track.release() } catch (e: Exception) { }
+                if (ownTtsTrack === track) ownTtsTrack = null
+            } catch (e: Exception) {
+                // Next speak() retries; the system fallback applies
+                // only while the offline TTS model is not downloaded.
+            }
+        }
+    }
+
     val speak: (String) -> Unit = { text ->
         if (voiceOn) {
-            try {
-                val engine = tts
-                if (engine != null) {
-                    engine.setSpeechRate(asRate)
-                    engine.setPitch(asPitch)
-                    if (asVoiceName.isNotEmpty()) {
-                        engine.voices?.firstOrNull { it.name == asVoiceName }?.let { engine.voice = it }
+            if (OwnTts.isReady(ctx)) {
+                speakOwnTts(text)
+            } else {
+                try {
+                    val engine = tts
+                    if (engine != null) {
+                        engine.setSpeechRate(asRate)
+                        engine.setPitch(asPitch)
+                        if (asVoiceName.isNotEmpty()) {
+                            engine.voices?.firstOrNull { it.name == asVoiceName }?.let { engine.voice = it }
+                        }
+                        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "lightos-ai")
                     }
-                    engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "lightos-ai")
-                }
-            } catch (e: Exception) { }
+                } catch (e: Exception) { }
+            }
         }
     }
 
@@ -980,6 +1041,7 @@ fun LightOSScreen() {
         aiListening = false
         aiStreamingText = ""
         aiCurrentQ = ""
+        stopOwnTts()
         try { tts?.stop() } catch (e: Exception) { }
     }
 
@@ -3055,6 +3117,38 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
+                                            val ttsReadyNow = remember(ttsTick) { OwnTts.isReady(ctx) }
+                                            SettingsToggleRow(
+                                                "Suara Offline (TTS)",
+                                                if (ttsDlPct >= 0) "Mengunduh $ttsDlPct%" else if (ttsReadyNow) "Siap" else "Unduh \u00b163 MB",
+                                                ttsReadyNow, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f
+                                            ) {
+                                                if (ttsDlPct < 0) {
+                                                    if (ttsReadyNow) {
+                                                        scope.launch {
+                                                            withContext(Dispatchers.IO) { OwnTts.delete(ctx) }
+                                                            ttsTick++
+                                                        }
+                                                        Toast.makeText(ctx, "Model TTS offline dihapus. Suara memakai TTS sistem.", Toast.LENGTH_SHORT).show()
+                                                    } else {
+                                                        ttsDlPct = 0
+                                                        scope.launch {
+                                                            try {
+                                                                OwnTts.download(ctx) { p -> ttsDlPct = p }
+                                                                ttsTick++
+                                                                Toast.makeText(ctx, "Model TTS offline siap. Jawaban kini bersuara sendiri.", Toast.LENGTH_LONG).show()
+                                                            } catch (e: Exception) {
+                                                                Toast.makeText(ctx, "Gagal mengunduh model TTS: " + (e.message ?: "error"), Toast.LENGTH_LONG).show()
+                                                            } finally {
+                                                                ttsDlPct = -1
+                                                                ttsTick++
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        item {
                                             SettingsToggleRow("Suara", asVoiceName.ifEmpty { "Sistem" }, true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 if (voiceNames.isNotEmpty()) {
                                                     val i = voiceNames.indexOf(asVoiceName)
@@ -3565,6 +3659,7 @@ fun LightOSScreen() {
                             voiceOn = !voiceOn
                             saveVoiceOn(ctx, voiceOn)
                             if (!voiceOn) {
+                                stopOwnTts()
                                 try { tts?.stop() } catch (e: Exception) { }
                             }
                         }
