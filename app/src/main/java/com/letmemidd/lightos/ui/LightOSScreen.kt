@@ -1037,7 +1037,22 @@ fun LightOSScreen() {
             override fun onRmsChanged(rmsdB: Float) { }
             override fun onBufferReceived(buffer: ByteArray?) { }
             override fun onEndOfSpeech() { }
-            override fun onError(error: Int) { aiListening = false }
+            override fun onError(error: Int) {
+                aiListening = false
+                val msg = when (error) {
+                    SpeechRecognizer.ERROR_AUDIO -> "Mic error: audio bermasalah"
+                    SpeechRecognizer.ERROR_CLIENT -> "Mic error: layanan suara menolak"
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mic error: izin mikrofon kurang"
+                    SpeechRecognizer.ERROR_NETWORK -> "Mic error: jaringan (layanan suara butuh internet)"
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Mic error: jaringan timeout"
+                    SpeechRecognizer.ERROR_NO_MATCH -> "Mic error: ucapan tidak dikenali"
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Mic error: recognizer sibuk"
+                    SpeechRecognizer.ERROR_SERVER -> "Mic error: server suara bermasalah"
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Mic error: tidak ada suara terdeteksi"
+                    else -> "Mic error: " + error
+                }
+                Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+            }
             override fun onResults(results: Bundle?) {
                 aiListening = false
                 results?.getStringArrayList(RecognizerIntent.EXTRA_RESULTS)
