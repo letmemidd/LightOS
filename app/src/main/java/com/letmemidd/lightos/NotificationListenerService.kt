@@ -12,12 +12,26 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * can show it. Access is granted by the user from
  * Pengaturan > Perizinan > Akses Notifikasi.
  */
+data class NotifEntry(
+    val key: String,
+    val pkg: String,
+    val title: String,
+    val text: String,
+    val time: Long,
+    val replyIntent: PendingIntent?,
+    val replyKey: String?
+)
+
 object NotificationStore {
     val latest = MutableStateFlow<String?>(null)
 
     /** Last 20 posted notifications ("Judul: teks"), newest last. */
     @Volatile
     var history: List<String> = emptyList()
+
+    /** Structured entries for the Fase 3 agent; same order/cap. */
+    @Volatile
+    var entries: List<NotifEntry> = emptyList()
 
     @Volatile
     var key: String? = null
@@ -35,6 +49,7 @@ object NotificationStore {
     var service: LightOSNotificationListenerService? = null
 
     fun clear(k: String?) {
+        if (k != null) entries = entries.filter { it.key != k }
         if (k == null || k == key) {
             key = null
             contentIntent = null
@@ -82,6 +97,16 @@ class LightOSNotificationListenerService : NotificationListenerService() {
         if (entry.isNotEmpty()) {
             NotificationStore.history = (NotificationStore.history + entry).takeLast(20)
         }
+        val entryObj = NotifEntry(
+            key = posted.key,
+            pkg = posted.packageName ?: "",
+            title = title,
+            text = text,
+            time = System.currentTimeMillis(),
+            replyIntent = replyAction?.actionIntent,
+            replyKey = replyAction?.remoteInputs?.firstOrNull()?.resultKey
+        )
+        NotificationStore.entries = (NotificationStore.entries + entryObj).takeLast(20)
         } catch (e: Exception) { }
     }
 
