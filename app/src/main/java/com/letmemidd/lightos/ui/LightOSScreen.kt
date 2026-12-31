@@ -7,7 +7,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.animation.core.AnimationVector1D
 
 import android.content.IntentFilter
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.geometry.CornerRadius
@@ -146,6 +149,7 @@ import java.util.Locale
 import com.letmemidd.lightos.LocalLlm
 import com.letmemidd.lightos.ModelDownloadService
 import com.letmemidd.lightos.ModelDownloadState
+import com.letmemidd.lightos.OwnAsr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1115,8 +1119,82 @@ fun LightOSScreen() {
         }
     }
 
+    // Own offline recording (v1.2.33): push-to-talk capture at 16 kHz,
+    // transcribed on-device by OwnAsr (sherpa-onnx Whisper) when its
+    // model is downloaded. Tap mic to start, tap again to stop and
+    // transcribe into the command box.
+    var asrRecording by remember { mutableStateOf(false) }
+    var asrRec by remember { mutableStateOf<AudioRecord?>(null) }
+    var asrJob by remember { mutableStateOf<Job?>(null) }
+    var asrDlPct by remember { mutableStateOf(-1) }
+    var asrTick by remember { mutableStateOf(0) }
+    val asrSamples = remember { java.util.Collections.synchronizedList(mutableListOf<Float>()) }
+
+    fun startOwnRecording() {
+        val rate = 16000
+        val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        if (minBuf <= 0) {
+            Toast.makeText(ctx, "Mikrofon tidak bisa dibuka", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val rec = AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 2)
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            try { rec.release() } catch (e: Exception) { }
+            Toast.makeText(ctx, "Mikrofon tidak bisa dibuka", Toast.LENGTH_SHORT).show()
+            return
+        }
+        asrSamples.clear()
+        asrRec = rec
+        asrRecording = true
+        aiListening = true
+        rec.startRecording()
+        asrJob = scope.launch(Dispatchers.IO) {
+            val buf = ShortArray(1600)
+            while (asrRecording && asrSamples.size < 480000) {
+                val n = rec.read(buf, 0, buf.size)
+                if (n > 0) {
+                    synchronized(asrSamples) {
+                        for (i in 0 until n) asrSamples.add(buf[i] / 32768f)
+                    }
+                }
+            }
+        }
+    }
+
+    fun stopOwnRecording() {
+        val rec = asrRec
+        asrJob?.cancel()
+        asrJob = null
+        try { rec?.stop() } catch (e: Exception) { }
+        try { rec?.release() } catch (e: Exception) { }
+        asrRec = null
+        asrRecording = false
+        aiListening = false
+        val samples = synchronized(asrSamples) { FloatArray(asrSamples.size) { asrSamples[it] } }
+        asrSamples.clear()
+        if (samples.size < 8000) {
+            Toast.makeText(ctx, "Terlalu singkat, bicara lebih lama", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Toast.makeText(ctx, "Mengenali suara offline\u2026", Toast.LENGTH_SHORT).show()
+        scope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) { OwnAsr.transcribe(ctx, samples) }
+                if (text.isNotEmpty()) {
+                    aiInput = text
+                } else {
+                    Toast.makeText(ctx, "Suara tidak dikenali, coba bicara lebih jelas", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(ctx, "Gagal mengenali: " + (e.message ?: "error"), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     val onMic: () -> Unit = {
-        if (aiListening) {
+        if (asrRecording) {
+            stopOwnRecording()
+        } else if (aiListening) {
             try { onDeviceRecog?.stopListening() } catch (e: Exception) { }
             aiListening = false
         } else if (!hasRuntimePermission(ctx, Manifest.permission.RECORD_AUDIO)) {
@@ -1128,7 +1206,9 @@ fun LightOSScreen() {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             }
             try {
-                if (onDeviceRecog != null) {
+                if (OwnAsr.isReady(ctx)) {
+                    startOwnRecording()
+                } else if (onDeviceRecog != null) {
                     onDeviceRecog.setRecognitionListener(recogListener)
                     onDeviceRecog.startListening(intent)
                     aiListening = true
@@ -2940,6 +3020,38 @@ fun LightOSScreen() {
                                         item {
                                             SettingsToggleRow("Output Suara", if (voiceOn) "Aktif" else "Mati", voiceOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 voiceOn = !voiceOn; saveVoiceOn(ctx, voiceOn)
+                                            }
+                                        }
+                                        item {
+                                            val asrReadyNow = remember(asrTick) { OwnAsr.isReady(ctx) }
+                                            SettingsToggleRow(
+                                                "Suara Offline (ASR)",
+                                                if (asrDlPct >= 0) "Mengunduh $asrDlPct%" else if (asrReadyNow) "Siap" else "Unduh \u00b1160 MB",
+                                                asrReadyNow, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f
+                                            ) {
+                                                if (asrDlPct < 0) {
+                                                    if (asrReadyNow) {
+                                                        scope.launch {
+                                                            withContext(Dispatchers.IO) { OwnAsr.delete(ctx) }
+                                                            asrTick++
+                                                        }
+                                                        Toast.makeText(ctx, "Model suara offline dihapus. Mic memakai suara sistem.", Toast.LENGTH_SHORT).show()
+                                                    } else {
+                                                        asrDlPct = 0
+                                                        scope.launch {
+                                                            try {
+                                                                OwnAsr.download(ctx) { p -> asrDlPct = p }
+                                                                asrTick++
+                                                                Toast.makeText(ctx, "Model suara offline siap. Mic kini memakai ASR sendiri.", Toast.LENGTH_LONG).show()
+                                                            } catch (e: Exception) {
+                                                                Toast.makeText(ctx, "Gagal mengunduh model suara: " + (e.message ?: "error"), Toast.LENGTH_LONG).show()
+                                                            } finally {
+                                                                asrDlPct = -1
+                                                                asrTick++
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                         item {

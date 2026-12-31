@@ -10,3 +10,4 @@
 -keep class com.letmemidd.lightos.NotificationStore { *; }
 -keep class com.letmemidd.lightos.ModelDownloadService { *; }
 -keep class com.letmemidd.lightos.ModelDownloadState { *; }
+-keep class com.k2fsa.sherpa.onnx.** { *; }

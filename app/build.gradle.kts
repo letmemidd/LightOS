@@ -79,6 +79,11 @@ android {
     }
 
     packaging {
+        jniLibs {
+            // sherpa-onnx loads sibling native libs (onnxruntime) by
+            // soname; legacy packaging extracts them side by side.
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
@@ -98,6 +103,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
+    // Own offline ASR: AAR fetched by CI into app/libs (see workflows).
+    implementation(files("libs/sherpa-onnx.aar"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
