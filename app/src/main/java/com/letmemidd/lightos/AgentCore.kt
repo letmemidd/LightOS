@@ -6,7 +6,10 @@ import android.content.IntentFilter
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.BatteryManager
+import android.app.PendingIntent
+import android.os.Bundle
 import android.provider.AlarmClock
+import android.provider.Settings
 import com.letmemidd.lightos.launcher.loadLauncherApps
 import org.json.JSONArray
 import java.util.Calendar
@@ -31,14 +34,38 @@ sealed class AgentAction {
     object BatteryInfo : AgentAction()
     object TimeInfo : AgentAction()
     object DateInfo : AgentAction()
+    object NotifList : AgentAction()
+    object NotifSettings : AgentAction()
+    data class DraftReply(val target: String, val message: String) : AgentAction()
+    object ConfirmPending : AgentAction()
+    object CancelPending : AgentAction()
 }
 
 object AgentCore {
+
+    private data class PendingReply(
+        val label: String,
+        val draft: String,
+        val intent: PendingIntent,
+        val resultKey: String
+    )
+
+    private var pendingReply: PendingReply? = null
 
     fun parse(raw: String): AgentAction? {
         val q = raw.trim()
         if (q.isEmpty()) return null
         val s = q.lowercase()
+
+        // Pending reply confirmation takes precedence over commands.
+        if (pendingReply != null) {
+            if (s == "kirim" || s == "ya kirim" || s == "kirim sekarang" || s == "ok kirim" || s == "ya") {
+                return AgentAction.ConfirmPending
+            }
+            if (s == "batal" || s == "batalkan" || s == "tidak" || s == "tidak jadi" || s == "jangan") {
+                return AgentAction.CancelPending
+            }
+        }
 
         // Torch
         if (s.contains("senter")) {
@@ -109,6 +136,27 @@ object AgentCore {
             val text = noteMatch.groupValues[1].trim()
             if (text.isNotEmpty()) return AgentAction.NoteSave(text)
         }
+
+        // Notification settings
+        if (s.contains("akses notifikasi") || s.contains("atur notifikasi") ||
+            s.contains("izin notifikasi")
+        ) return AgentAction.NotifSettings
+
+        // Draft a notification reply: "balas Budi: halo ..." (confirm via "kirim")
+        val draftMatch = Regex("""^balas\s+(.+?)\s*[:\-]\s*(.+)$""", RegexOption.IGNORE_CASE).find(q)
+        if (draftMatch != null) {
+            val target = draftMatch.groupValues[1].trim()
+            val message = draftMatch.groupValues[2].trim()
+            if (target.length >= 2 && message.isNotEmpty()) {
+                return AgentAction.DraftReply(target, message)
+            }
+        }
+
+        // Read/summarize notifications
+        if (s.contains("notifikasi") &&
+            (s.contains("baca") || s.contains("lihat") || s.contains("tampilkan") ||
+                s.contains("daftar") || s.contains("apa saja") || s.contains("ringkas"))
+        ) return AgentAction.NotifList
 
         // Calculator: "hitung 12*8+3", "12 kali 8", "berapa 100 bagi 4"
         val calcExpr = extractCalc(s)
@@ -209,6 +257,76 @@ object AgentCore {
         return e
     }
 
+    private fun listenerGranted(ctx: Context): Boolean {
+        return try {
+            val enabled = Settings.Secure.getString(
+                ctx.contentResolver, "enabled_notification_listeners"
+            ) ?: ""
+            enabled.contains(ctx.packageName)
+        } catch (e: Exception) { false }
+    }
+
+    private fun notifList(ctx: Context): String {
+        val entries = NotificationStore.entries
+        if (entries.isEmpty()) {
+            return if (listenerGranted(ctx)) "Belum ada notifikasi masuk yang saya lihat."
+            else "Akses notifikasi belum aktif. Ketik \u201caktifkan akses notifikasi\u201d untuk membuka pengaturannya."
+        }
+        val sb = StringBuilder("Notifikasi terakhir (${entries.size}):")
+        for (e in entries.takeLast(8).reversed()) {
+            val sender = e.title.ifBlank { e.pkg }
+            val body = e.text.ifBlank { "(tanpa teks)" }
+            val shortBody = if (body.length > 90) body.take(90) + "\u2026" else body
+            sb.append("\n\u2022 $sender: $shortBody")
+        }
+        return sb.toString()
+    }
+
+    private fun notifSettings(ctx: Context): String {
+        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            ctx.startActivity(intent)
+            "Membuka pengaturan Akses Notifikasi. Aktifkan LightOS di sana, lalu kembali ke sini."
+        } catch (e: Exception) {
+            "Tidak bisa membuka pengaturan notifikasi."
+        }
+    }
+
+    private fun draftReply(ctx: Context, target: String, message: String): String {
+        val entries = NotificationStore.entries
+        val t = target.lowercase()
+        val match = entries.reversed().firstOrNull { e ->
+            e.replyIntent != null && e.replyKey != null &&
+                (e.title.lowercase().contains(t) || e.pkg.lowercase().contains(t))
+        }
+        if (match == null) {
+            val anyMatch = entries.reversed().firstOrNull { e ->
+                e.title.lowercase().contains(t) || e.pkg.lowercase().contains(t)
+            }
+            return if (anyMatch != null) "Notifikasi dari \u201c$target\u201d tidak menyediakan aksi balasan."
+            else "Tidak ada notifikasi dari \u201c$target\u201d yang saya lihat. Periksa apakah Akses Notifikasi sudah aktif, atau minta pengirimnya mengirim pesan lagi."
+        }
+        val label = match.title.ifBlank { match.pkg }
+        pendingReply = PendingReply(label, message, match.replyIntent!!, match.replyKey!!)
+        return "Siap membalas ke $label:\n\u201c$message\u201d\nKetik \u201ckirim\u201d untuk mengirim, atau \u201cbatal\u201d untuk membatalkan."
+    }
+
+    private fun confirmPending(ctx: Context): String {
+        val p = pendingReply ?: return "Tidak ada balasan yang menunggu."
+        pendingReply = null
+        return try {
+            val results = Bundle()
+            results.putCharSequence(p.resultKey, p.draft)
+            val fillIn = Intent().putExtras(results)
+            p.intent.send(ctx, 0, fillIn)
+            "Balasan terkirim ke ${p.label}."
+        } catch (e: Exception) {
+            "Gagal mengirim balasan: " + (e.message ?: "notifikasi sudah hilang") + "."
+        }
+    }
+
     // ---- execution ----
 
     fun execute(ctx: Context, action: AgentAction, navigate: (String) -> Unit): String {
@@ -231,6 +349,14 @@ object AgentCore {
             AgentAction.BatteryInfo -> batteryInfo(ctx)
             AgentAction.TimeInfo -> timeInfo()
             AgentAction.DateInfo -> dateInfo()
+            AgentAction.NotifList -> notifList(ctx)
+            AgentAction.NotifSettings -> notifSettings(ctx)
+            is AgentAction.DraftReply -> draftReply(ctx, action.target, action.message)
+            AgentAction.ConfirmPending -> confirmPending(ctx)
+            AgentAction.CancelPending -> {
+                pendingReply = null
+                "Balasan dibatalkan."
+            }
         }
     }
 
