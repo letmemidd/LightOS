@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
@@ -59,14 +60,26 @@ class ModelDownloadService : Service() {
         ModelDownloadState.downloading.value = true
         ModelDownloadState.progress.value = 0
         ModelDownloadState.lastResult.value = null
-        startForegroundCompat(buildNotification(ctx, modelId, 0))
+        if (!startForegroundCompat(buildNotification(ctx, modelId, 0))) {
+            // Could not go foreground (permission/type issue on this
+            // Android version): fail cleanly instead of crashing.
+            ModelDownloadState.downloading.value = false
+            ModelDownloadState.lastResult.value = false
+            ModelDownloadState.finished.value = System.currentTimeMillis()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         job?.cancel()
         job = scope.launch {
             val model = LocalLlm.modelById(modelId)
             val nm = ctx.getSystemService(NotificationManager::class.java)
-            val ok = LocalLlm.downloadModel(ctx, model) { pct ->
-                ModelDownloadState.progress.value = pct
-                nm?.notify(NOTIF_ID, buildNotification(ctx, modelId, pct))
+            val ok = try {
+                LocalLlm.downloadModel(ctx, model) { pct ->
+                    ModelDownloadState.progress.value = pct
+                    nm?.notify(NOTIF_ID, buildNotification(ctx, modelId, pct))
+                }
+            } catch (e: Throwable) {
+                false
             }
             ModelDownloadState.downloading.value = false
             ModelDownloadState.lastResult.value = ok
@@ -83,11 +96,21 @@ class ModelDownloadService : Service() {
         super.onDestroy()
     }
 
-    private fun startForegroundCompat(notification: Notification) {
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIF_ID, notification)
+    private fun startForegroundCompat(notification: Notification): Boolean {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            } else {
+                startForeground(NOTIF_ID, notification)
+            }
+            return true
+        } catch (e: Exception) {
+            try {
+                startForeground(NOTIF_ID, notification)
+                return true
+            } catch (e2: Exception) {
+                return false
+            }
         }
     }
 
@@ -115,8 +138,18 @@ class ModelDownloadService : Service() {
         private const val EXTRA_MODEL_ID = "model_id"
 
         fun start(ctx: Context, modelId: String) {
-            val intent = Intent(ctx, ModelDownloadService::class.java).putExtra(EXTRA_MODEL_ID, modelId)
-            ContextCompat.startForegroundService(ctx, intent)
+            try {
+                val intent = Intent(ctx, ModelDownloadService::class.java).putExtra(EXTRA_MODEL_ID, modelId)
+                ContextCompat.startForegroundService(ctx, intent)
+            } catch (e: Exception) {
+                ModelDownloadState.downloading.value = false
+                ModelDownloadState.lastResult.value = false
+                ModelDownloadState.finished.value = System.currentTimeMillis()
+                try {
+                    Toast.makeText(ctx, "Tidak bisa memulai unduhan di perangkat ini: " + (e.message ?: "error"), Toast.LENGTH_LONG).show()
+                } catch (ignored: Exception) {
+                }
+            }
         }
 
         fun cancel(ctx: Context) {
