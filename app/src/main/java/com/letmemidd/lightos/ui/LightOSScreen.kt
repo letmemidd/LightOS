@@ -85,6 +85,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -366,6 +369,35 @@ private fun loadAsFloat(ctx: Context, key: String, def: Float): Float =
     lightosPrefs(ctx).getFloat(key, def)
 private fun saveAsFloat(ctx: Context, key: String, v: Float) =
     lightosPrefs(ctx).edit().putFloat(key, v).apply()
+private fun friendlyVoiceName(raw: String, idx: Int): String {
+    val last = raw.substringAfterLast('.').trim()
+    val tokens = last.split('-', '_', ' ').map { it.trim() }.filter { it.isNotEmpty() }
+    if (tokens.isEmpty()) return "Suara ${idx + 1}"
+    val langName = when (tokens[0].lowercase()) {
+        "id" -> "Indonesia"; "en" -> "Inggris"; "jv" -> "Jawa"; "su" -> "Sunda"
+        "ms" -> "Melayu"; "ar" -> "Arab"; "zh" -> "Mandarin"; "ja" -> "Jepang"; "ko" -> "Korea"
+        "es" -> "Spanyol"; "fr" -> "Prancis"; "de" -> "Jerman"; "hi" -> "Hindi"; "pt" -> "Portugis"
+        else -> tokens[0].replaceFirstChar { it.uppercase() }
+    }
+    val rest = tokens.drop(1).filter { it.lowercase() != "language" && it.lowercase() != "default" }
+    val suffix = if (rest.isEmpty()) "" else " • " + rest.joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+    return langName + suffix
+}
+
+private fun looksLikeLocalFailure(ans: String): Boolean {
+    val a = ans.trim().lowercase()
+    if (a.isEmpty()) return true
+    if (a.length > 320) return false
+    val markers = listOf(
+        "saya tidak bisa", "saya tidak dapat", "tidak dapat membantu", "tidak bisa membantu",
+        "saya tidak tahu", "tidak tahu bagaimana", "di luar kemampuan saya", "tidak memiliki akses",
+        "tidak memiliki informasi", "tidak dapat memberikan", "tidak bisa memberikan",
+        "i cannot", "i can't", "i am unable", "as an ai language", "i don't have access",
+        "i do not have access", "i'm sorry, but"
+    )
+    return markers.any { a.contains(it) }
+}
+
 private fun loadAsLessons(ctx: Context): List<String> {
     val raw = lightosPrefs(ctx).getString("as_lessons", "[]") ?: "[]"
     return try {
@@ -921,6 +953,10 @@ fun LightOSScreen() {
     var asPitch by remember { mutableStateOf(loadAsFloat(ctx, "as_pitch", 1f)) }
     var asMemory by remember { mutableStateOf(loadAsBool(ctx, "as_memory", true)) }
     var asAutoLearn by remember { mutableStateOf(loadAsBool(ctx, "as_auto_learn", true)) }
+    var cloudAuto by remember { mutableStateOf(loadAsBool(ctx, "cloud_auto", true)) }
+    var cloudPreset by remember { mutableStateOf(loadAsString(ctx, "cloud_preset", "openrouter")) }
+    var cloudModel by remember { mutableStateOf(loadAsString(ctx, "cloud_model", "")) }
+    var cloudBaseCustom by remember { mutableStateOf(loadAsString(ctx, "cloud_base_custom", "")) }
     var floatBubble by remember { mutableStateOf(loadAsBool(ctx, "as_float_bubble", false)) }
     var asOffer by remember { mutableStateOf(loadAsBool(ctx, "as_offer", true)) }
     var asHonest by remember { mutableStateOf(loadAsBool(ctx, "as_honest", true)) }
@@ -1069,9 +1105,9 @@ fun LightOSScreen() {
             var failed: String? = null
             try {
                 val sampler = asSamplerFor(asTemp)
+                val sysPrompt = asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons)
                 LocalLlm.generate(
-                    ctx,
-                    asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons),
+                    ctx, sysPrompt,
                     sampler.first, sampler.second, sampler.third, q
                 ) { chunk ->
                     full += chunk
@@ -1086,6 +1122,17 @@ fun LightOSScreen() {
                         lessons = lessons + fact
                         saveAsLessons(ctx, lessons)
                         full += "\n(Siap, saya ingat.)"
+                    }
+                }
+                // Fase 6 (v1.2.40): automatic cloud fallback when the
+                // local model failed, produced nothing, or refused.
+                val cloudCfgNow = CloudLlm.load(ctx)
+                if (CloudLlm.usable(cloudCfgNow) && cloudCfgNow.auto && (failed != null || looksLikeLocalFailure(full))) {
+                    aiStreamingText = "Lokal tidak bisa — bertanya ke cloud…"
+                    val cloudAns = CloudLlm.chat(cloudCfgNow, sysPrompt, "Balas selalu dalam Bahasa Indonesia.\n\n" + q)
+                    if (cloudAns != null) {
+                        full = "(dari cloud) " + cloudAns
+                        failed = null
                     }
                 }
             } catch (e: CancellationException) {
@@ -1103,6 +1150,46 @@ fun LightOSScreen() {
             if (completed) {
                 aiBusy = false
                 aiJob = null
+            }
+        }
+    }
+
+    val startCloudAnswer: (String) -> Unit = { q ->
+        val cfgNow = CloudLlm.load(ctx)
+        if (!CloudLlm.usable(cfgNow)) {
+            exchanges = exchanges + Exchange(q, "AI Cloud belum siap. Isi kunci API di Pengaturan › Asisten (Sumber: API Eksternal).")
+        } else {
+            aiBusy = true
+            aiCurrentQ = q
+            aiStreamingText = "Bertanya ke cloud…"
+            aiJob?.cancel()
+            aiJob = scope.launch {
+                var completed = false
+                var answer: String? = null
+                try {
+                    val sysPrompt = asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons)
+                    answer = CloudLlm.chat(cfgNow, sysPrompt, "Balas selalu dalam Bahasa Indonesia.\n\n" + q)
+                    completed = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    answer = null
+                }
+                if (completed) {
+                    val shown = if (answer == null) "Cloud tidak bisa dihubungi. Periksa internet dan kunci API kamu."
+                    else "(dari cloud) " + answer
+                    if (answer != null && asAutoLearn) {
+                        val fact = AgentCore.extractFact(q)
+                        if (fact != null && lessons.none { it.equals(fact, ignoreCase = true) }) {
+                            lessons = lessons + fact
+                            saveAsLessons(ctx, lessons)
+                        }
+                    }
+                    exchanges = exchanges + Exchange(q, shown)
+                    speak(shown)
+                    aiBusy = false
+                    aiJob = null
+                }
             }
         }
     }
@@ -1316,7 +1403,9 @@ fun LightOSScreen() {
             // directly and answer through the normal reply path;
             // everything else falls through to chat below unchanged.
             val agentAction = if (teachMatch == null) AgentCore.parse(q) else null
-            if (agentAction != null) {
+            if (agentAction is AgentAction.ForceCloud) {
+                startCloudAnswer(agentAction.question)
+            } else if (agentAction != null) {
                 scope.launch {
                     val reply = withContext(Dispatchers.IO) {
                         AgentCore.execute(ctx, agentAction) { page ->
@@ -1332,8 +1421,12 @@ fun LightOSScreen() {
                 }
             } else {
                 val useReal = teachMatch == null && asSource != "api" && LocalLlm.isModelReady(ctx, LocalLlm.modelById(asModelId))
+                val cloudCfg = CloudLlm.load(ctx)
+                val useCloudDirect = teachMatch == null && CloudLlm.usable(cloudCfg) && (asSource == "api" || cloudCfg.auto)
                 if (useReal) {
                     startRealAnswer(q)
+                } else if (useCloudDirect) {
+                    startCloudAnswer(q)
                 } else {
                     var justLearned = false
                     if (teachMatch == null && asAutoLearn) {
@@ -3068,6 +3161,13 @@ fun LightOSScreen() {
                                                 asModelManage = false
                                             }
                                         }
+                                        item {
+                                            SettingsToggleRow("Otomatis ke Cloud", if (cloudAuto) "Aktif" else "Mati", cloudAuto, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                cloudAuto = !cloudAuto
+                                                saveAsBool(ctx, "cloud_auto", cloudAuto)
+                                                setStrip(if (cloudAuto) "Fallback cloud aktif" else "Fallback cloud mati")
+                                            }
+                                        }
                                         if (asSource != "api") {
                                             item {
                                                 SettingsToggleRow(
@@ -3096,9 +3196,35 @@ fun LightOSScreen() {
                                             }
                                         } else {
                                             item {
+                                                val presetNow = CloudLlm.preset(cloudPreset)
+                                                SettingsDropdownRow("Penyedia", presetNow.label, CloudLlm.PRESETS.map { it.id to it.label }, cloudPreset, settingsSp, settingsPad, appFont, pageW) { v ->
+                                                    cloudPreset = v
+                                                    saveAsString(ctx, "cloud_preset", v)
+                                                    val pSel = CloudLlm.preset(v)
+                                                    if (cloudModel.isBlank() || CloudLlm.PRESETS.any { it.defaultModel == cloudModel }) {
+                                                        cloudModel = pSel.defaultModel
+                                                        saveAsString(ctx, "cloud_model", cloudModel)
+                                                    }
+                                                }
+                                            }
+                                            item {
                                                 SettingsTextRow("Kunci API", asApiKey, settingsSp, settingsPad, appFont, pageW, password = true) { v ->
                                                     asApiKey = v
                                                     saveAsString(ctx, "as_api_key", v)
+                                                }
+                                            }
+                                            item {
+                                                SettingsTextRow("Model", cloudModel, settingsSp, settingsPad, appFont, pageW) { v ->
+                                                    cloudModel = v
+                                                    saveAsString(ctx, "cloud_model", v)
+                                                }
+                                            }
+                                            if (cloudPreset == "custom") {
+                                                item {
+                                                    SettingsTextRow("Dasar URL", cloudBaseCustom, settingsSp, settingsPad, appFont, pageW) { v ->
+                                                        cloudBaseCustom = v
+                                                        saveAsString(ctx, "cloud_base_custom", v)
+                                                    }
                                                 }
                                             }
                                         }
@@ -3114,7 +3240,7 @@ fun LightOSScreen() {
                                         }
                                         item {
                                             SettingsNoteRow(
-                                                if (asSource == "api") "Lengkapi kunci API provider-mu. Jawaban diambil dari API eksternal — butuh internet."
+                                                if (asSource == "api") "Isi kunci API provider pilihanmu (format OpenAI-compatible). “Otomatis ke Cloud” membuat LightOS bertanya ke cloud hanya bila AI lokal gagal menjawab. Butuh internet."
                                                 else if (asModelReady) LocalLlm.modelById(asModelId).name + " siap — jawaban kini dihasilkan model lokal di perangkat. Ketuk “Siap · " + LocalLlm.modelById(asModelId).sizeLabel + "” untuk mengunduh ulang atau menghapusnya."
                                                 else "Belum ada model lokal — asisten masih memakai jawaban contoh terbatas. Ketuk “Unduh” untuk memasang " + LocalLlm.modelById(asModelId).name + " (±" + LocalLlm.modelById(asModelId).sizeLabel + "); setelah siap, AI berjalan sepenuhnya di perangkat.",
                                                 settingsSp, appFont, pageW
@@ -3200,13 +3326,27 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
-                                            SettingsToggleRow("Suara", asVoiceName.ifEmpty { "Sistem" }, true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                if (voiceNames.isNotEmpty()) {
-                                                    val i = voiceNames.indexOf(asVoiceName)
-                                                    asVoiceName = voiceNames[(i + 1) % voiceNames.size]
-                                                    saveAsString(ctx, "as_voice_name", asVoiceName)
+                                            val voiceOptions = remember(voiceNames) {
+                                                val opts = mutableListOf<Pair<String, String>>()
+                                                opts.add("" to "Sistem (bawaan)")
+                                                val seen = mutableMapOf<String, Int>()
+                                                voiceNames.forEachIndexed { idx, n ->
+                                                    var lab = friendlyVoiceName(n, idx)
+                                                    val c = (seen[lab] ?: 0) + 1
+                                                    seen[lab] = c
+                                                    if (c > 1) lab = "$lab ($c)"
+                                                    opts.add(n to lab)
                                                 }
+                                                opts
                                             }
+                                            val selVoiceLabel = voiceOptions.firstOrNull { it.first == asVoiceName }?.second ?: "Sistem (bawaan)"
+                                            SettingsDropdownRow("Suara Sistem", selVoiceLabel, voiceOptions, asVoiceName, settingsSp, settingsPad, appFont, pageW) { v ->
+                                                asVoiceName = v
+                                                saveAsString(ctx, "as_voice_name", v)
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow("Pilihan ini untuk suara TTS sistem. Bila “Suara Offline (TTS)” aktif di atas, suara Piper yang dipakai.", settingsSp, appFont, pageW)
                                         }
                                         item {
                                             SettingsSegRow("Kecepatan", listOf("Pelan", "Normal", "Cepat"), when (asRate) { 0.8f -> "Pelan"; 1.25f -> "Cepat"; else -> "Normal" }, settingsSp, settingsPad, appFont, pageW) { opt ->
@@ -4584,6 +4724,76 @@ private fun SettingsToggleRow(
         }
     }
     Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+    }
+}
+
+@Composable
+private fun SettingsDropdownRow(
+    label: String,
+    selectedLabel: String,
+    options: List<Pair<String, String>>,
+    selectedValue: String,
+    textSp: Int,
+    pad: Dp,
+    fontFamily: FontFamily,
+    pageW: Dp,
+    onSelect: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable { expanded = !expanded }
+                .padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = pad, bottom = pad),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, color = Color.White, fontSize = textSp.sp, fontFamily = fontFamily, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    selectedLabel,
+                    color = Color.White,
+                    fontSize = textSp.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = fontFamily,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    if (expanded) "▴" else "▾",
+                    color = GrayDim,
+                    fontSize = textSp.sp,
+                    fontFamily = fontFamily
+                )
+            }
+        }
+        if (expanded) {
+            val scrollState = rememberScrollState()
+            Column(
+                Modifier.padding(start = pageW * 0.0474f, end = pageW * 0.0474f, bottom = pad)
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .heightIn(max = 168.dp)
+                    .verticalScroll(scrollState)
+            ) {
+                options.forEach { (value, labelText) ->
+                    val sel = value == selectedValue
+                    Text(
+                        (if (sel) "✓  " else "     ") + labelText,
+                        color = if (sel) Color.White else GrayDim,
+                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                        fontSize = textSp.sp,
+                        fontFamily = fontFamily,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable { onSelect(value); expanded = false }
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                    )
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
     }
 }
 

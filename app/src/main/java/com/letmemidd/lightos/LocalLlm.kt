@@ -72,6 +72,18 @@ object LocalLlm {
             "gemma-4-E4B-it.litertlm",
             "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm",
             "Terpintar, butuh RAM 6 GB+"
+        ),
+        LlmModel(
+            "qwen3_17_dyn", "Qwen3 1,7B Dinamis", "0,98 GB",
+            "Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm",
+            "https://huggingface.co/litert-community/Qwen3-1.7B/resolve/main/Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm",
+            "Lebih pintar dari 0,6B"
+        ),
+        LlmModel(
+            "qwen25_15b", "Qwen2.5 1.5B", "1,6 GB",
+            "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
+            "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
+            "Seimbang, tanpa thinking"
         )
     )
 
@@ -89,7 +101,9 @@ object LocalLlm {
         "gemma4_e2b" to 2_481_831_936L,
         "gemma4_e2b_unc" to 2_550_041_824L,
         "gemma4_e2b_abl" to 2_556_215_296L,
-        "gemma4_e4b" to 3_486_040_006L
+        "gemma4_e4b" to 3_486_040_006L,
+        "qwen3_17_dyn" to 977_184_032L,
+        "qwen25_15b" to 1_597_922_856L
     )
 
     fun expectedBytes(model: LlmModel): Long = EXPECTED_BYTES[model.id] ?: 0L
