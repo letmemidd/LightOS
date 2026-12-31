@@ -97,7 +97,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.0")
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
