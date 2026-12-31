@@ -16,6 +16,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
+import android.widget.ImageView
 import android.widget.TextView
 import android.view.View
 import android.view.ViewGroup
@@ -104,7 +105,7 @@ object FloatingAi {
 class FloatingAiService : Service() {
 
     private var wm: WindowManager? = null
-    private var fab: TextView? = null
+    private var fab: ImageView? = null
     private var params: WindowManager.LayoutParams? = null
     private var fabSizePx: Int = 0
 
@@ -197,18 +198,18 @@ class FloatingAiService : Service() {
         if (fab != null) return
         val windowManager = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
         val density = resources.displayMetrics.density
-        fabSizePx = (56 * density).toInt().coerceAtLeast(1)
+        fabSizePx = (36 * density).toInt().coerceAtLeast(1)
         val bg = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(0xE6000000.toInt())
             setStroke((2 * density).toInt().coerceAtLeast(1), Color.argb(150, 255, 255, 255))
         }
-        val view = TextView(this).apply {
-            text = "AI"
-            textSize = 16f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+        val view = ImageView(this).apply {
+            setImageResource(R.drawable.ic_robot_head)
+            scaleType = ImageView.ScaleType.CENTER
             background = bg
+            val pad = (7 * density).toInt()
+            setPadding(pad, pad, pad, pad)
             setOnTouchListener { _, ev -> onFabTouch(ev) }
         }
         val dm = resources.displayMetrics
