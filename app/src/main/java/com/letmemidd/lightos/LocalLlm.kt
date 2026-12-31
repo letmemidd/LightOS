@@ -9,6 +9,7 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
@@ -243,7 +244,15 @@ object LocalLlm {
                 // token even with the injection (sysChars=339 userChars=2).
                 probe(ctx, "tahap: sebelum createConversation(native)")
                 try {
-                    conversation = eng.createConversation(ConversationConfig())
+                    // Thinking OFF (v1.2.30): with thinking enabled the
+                    // model burned most of its budget (and wall-clock)
+                    // generating reasoning the UI then stripped, leaving
+                    // slow, odd final answers.
+                    conversation = eng.createConversation(
+                        ConversationConfig(
+                            thinkingConfig = ThinkingConfig(enableThinking = false)
+                        )
+                    )
                 } catch (t: Throwable) {
                     conversation = null
                     conversationKey = ""
@@ -267,10 +276,26 @@ object LocalLlm {
             // 4-char prompt (fresh cache, KV 1024, prompt only), so the
             // Flow/callback machinery is bypassed entirely. Replies
             // arrive whole instead of streamed on this rung.
-            probe(ctx, "tahap: sebelum sendMessage(blok) len=" + toSend.length)
-            val reply = conv.sendMessage(toSend)
-            probe(ctx, "tahap: sendMessage(blok) selesai")
-            onChunk(reply.toString())
+            // Streaming restored on YNNPACK (v1.2.30) via
+            // sendMessageStream: first tokens appear immediately instead
+            // of waiting for the whole blocking reply.
+            probe(ctx, "tahap: sebelum sendMessageStream len=" + toSend.length)
+            var prevText = ""
+            var streamedAny = false
+            conv.sendMessageStream(toSend).collect { msg ->
+                val t = msg.toString()
+                if (!streamedAny && t.isNotEmpty()) {
+                    streamedAny = true
+                    probe(ctx, "tahap: token pertama keluar (stream)")
+                }
+                // Emissions may be cumulative or per-chunk deltas
+                // depending on backend; emit only the new suffix when
+                // cumulative, the chunk itself otherwise.
+                val delta = if (t.startsWith(prevText)) t.drop(prevText.length) else t
+                prevText = t
+                if (delta.isNotEmpty()) onChunk(delta)
+            }
+            probe(ctx, "tahap: sendMessageStream selesai")
             clearProbe(ctx)
         }
     }
@@ -288,17 +313,17 @@ object LocalLlm {
         // reused across CPU/GPU builds and model switches and may hold
         // stale compiled artifacts left by crashed runs (suspect since
         // the GPU trial). A versioned subdir starts clean.
-        val engineCache = File(ctx.cacheDir, "llm_cache_" + model.id + "_cpu4_v28")
+        val engineCache = File(ctx.cacheDir, "llm_cache_" + model.id + "_cpu4_v30")
         if (!engineCache.exists()) engineCache.mkdirs()
         val config = EngineConfig(
             modelPath = file.absolutePath,
             backend = Backend.CPU(threadCount = 4),
             cacheDir = engineCache.absolutePath,
-            maxNumTokens = 1024
+            maxNumTokens = 2048
         )
         var eng: Engine? = null
         try {
-            probe(ctx, "tahap: sebelum Engine() backend CPU-4thread KV1024 YNNPACK")
+            probe(ctx, "tahap: sebelum Engine() backend CPU-4thread KV2048 YNNPACK")
             eng = Engine(config)
             probe(ctx, "tahap: sesudah Engine(), sebelum initialize()")
             eng.initialize()
