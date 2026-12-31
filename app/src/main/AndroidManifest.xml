@@ -86,6 +86,33 @@
                 android:resource="@drawable/ic_stat_lightos" />
         </service>
 
+        <!-- Fase 4: reads the screen and taps/types on user command.
+             Optional, granted from system accessibility settings. -->
+        <service
+            android:name=".LightAccessibilityService"
+            android:directBootAware="true"
+            android:enabled="true"
+            android:exported="true"
+            android:label="LightOS"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/lightos_accessibility_config" />
+        </service>
+
+        <!-- Target of the "Berhenti" action on the accessibility status
+             notification (emergency stop). -->
+        <receiver
+            android:name=".EmergencyStopReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.letmemidd.lightos.EMERGENCY_STOP" />
+            </intent-filter>
+        </receiver>
+
     </application>
 
 </manifest>
