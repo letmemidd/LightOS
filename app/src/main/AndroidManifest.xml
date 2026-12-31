@@ -36,6 +36,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.LightOS">
 
+        <!-- LiteRT-LM GPU backend delegates (OpenCL / Vulkan). -->
+        <uses-native-library android:name="libvulkan.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

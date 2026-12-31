@@ -277,13 +277,13 @@ object LocalLlm {
         checkRam(ctx, model)
         val config = EngineConfig(
             modelPath = file.absolutePath,
-            backend = Backend.CPU(threadCount = 1),
+            backend = Backend.GPU(),
             cacheDir = ctx.cacheDir.absolutePath,
             maxNumTokens = 1024
         )
         var eng: Engine? = null
         try {
-            probe(ctx, "tahap: sebelum Engine()")
+            probe(ctx, "tahap: sebelum Engine() backend GPU")
             eng = Engine(config)
             probe(ctx, "tahap: sesudah Engine(), sebelum initialize()")
             eng.initialize()
