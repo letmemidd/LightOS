@@ -237,9 +237,10 @@ object LocalLlm {
                 // No system instruction and no explicit SamplerConfig on
                 // create: both poison native paths on the target device
                 // (sampler kills createConversation; a system prompt kills
-                // the first send's prefill across CPU/GPU backends). The
-                // system text is injected at the head of the first user
-                // message instead (see below), preserving persona/lessons.
+                // the first send's prefill across CPU/GPU backends). Since
+                // v1.2.26 the first send also carries NO injected system
+                // text (see below): v1.2.25 still died before the first
+                // token even with the injection (sysChars=339 userChars=2).
                 probe(ctx, "tahap: sebelum createConversation(native)")
                 try {
                     conversation = eng.createConversation(ConversationConfig())
@@ -253,8 +254,15 @@ object LocalLlm {
                 injectedKey = ""
             }
             val conv = conversation ?: throw IllegalStateException("Conversation tidak tersedia")
-            val toSend = if (injectedKey != conversationKey) systemInstruction.take(12000) + "\n\n" + prompt else prompt
+            // Diagnostic rung (v1.2.26): prompt ONLY, no system injection.
+            // Together with a fresh per-model CPU cache dir (see
+            // ensureEngine) and maxNumTokens=1024, this removes the
+            // stale-cache, large-KV, and system-text suspects at once.
+            // If the app still dies, the pre-send probe below pins the
+            // fault to first-token inference of this model file itself.
+            val toSend = prompt
             injectedKey = conversationKey
+            probe(ctx, "tahap: sebelum sendMessageAsync len=" + toSend.length)
             var firstChunk = true
             conv.sendMessageAsync(toSend).collect { msg ->
                 if (firstChunk) { firstChunk = false; probe(ctx, "tahap: token pertama keluar") }
@@ -273,15 +281,21 @@ object LocalLlm {
             throw IllegalStateException("File model tidak lengkap atau rusak. Hapus lalu unduh ulang di Pengaturan > Asisten.")
         }
         checkRam(ctx, model)
+        // Fresh cache dir per model+backend: the shared cacheDir root was
+        // reused across CPU/GPU builds and model switches and may hold
+        // stale compiled artifacts left by crashed runs (suspect since
+        // the GPU trial). A versioned subdir starts clean.
+        val engineCache = File(ctx.cacheDir, "llm_cache_" + model.id + "_cpu1_v26")
+        if (!engineCache.exists()) engineCache.mkdirs()
         val config = EngineConfig(
             modelPath = file.absolutePath,
             backend = Backend.CPU(threadCount = 1),
-            cacheDir = ctx.cacheDir.absolutePath,
-            maxNumTokens = 4096
+            cacheDir = engineCache.absolutePath,
+            maxNumTokens = 1024
         )
         var eng: Engine? = null
         try {
-            probe(ctx, "tahap: sebelum Engine() backend CPU-1thread")
+            probe(ctx, "tahap: sebelum Engine() backend CPU-1thread KV1024 cacheBaru")
             eng = Engine(config)
             probe(ctx, "tahap: sesudah Engine(), sebelum initialize()")
             eng.initialize()
