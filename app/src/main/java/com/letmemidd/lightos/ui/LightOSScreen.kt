@@ -3072,6 +3072,8 @@ fun LightOSScreen() {
                                         if (asModelReady) saveAsBool(ctx, "as_model_ready", true)
                                         asDownloading = false
                                         asDownloadPct = 0
+                                        val dlErr = ModelDownloadState.error.value
+                                        if (!dlErr.isNullOrBlank()) setStrip(dlErr)
                                     }
                                 }
                                 val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->

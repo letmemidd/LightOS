@@ -33,6 +33,7 @@ object ModelDownloadState {
     /** Bumped (wall-clock ms) every time a download finishes, success or not. */
     val finished = MutableStateFlow(0L)
     val lastResult = MutableStateFlow<Boolean?>(null)
+    val error = MutableStateFlow<String?>(null)
 }
 
 /**
@@ -60,11 +61,13 @@ class ModelDownloadService : Service() {
         ModelDownloadState.downloading.value = true
         ModelDownloadState.progress.value = 0
         ModelDownloadState.lastResult.value = null
+        ModelDownloadState.error.value = null
         if (!startForegroundCompat(buildNotification(ctx, modelId, 0))) {
             // Could not go foreground (permission/type issue on this
             // Android version): fail cleanly instead of crashing.
             ModelDownloadState.downloading.value = false
             ModelDownloadState.lastResult.value = false
+            ModelDownloadState.error.value = "Tidak bisa memulai unduhan di perangkat ini."
             ModelDownloadState.finished.value = System.currentTimeMillis()
             stopSelf()
             return START_NOT_STICKY
@@ -74,11 +77,14 @@ class ModelDownloadService : Service() {
             val model = LocalLlm.modelById(modelId)
             val nm = ctx.getSystemService(NotificationManager::class.java)
             val ok = try {
-                LocalLlm.downloadModel(ctx, model) { pct ->
+                LocalLlm.downloadModel(ctx, model, { pct ->
                     ModelDownloadState.progress.value = pct
                     nm?.notify(NOTIF_ID, buildNotification(ctx, modelId, pct))
+                }) { reason ->
+                    ModelDownloadState.error.value = reason
                 }
             } catch (e: Throwable) {
+                ModelDownloadState.error.value = "Unduhan gagal: " + (e.message ?: "error")
                 false
             }
             ModelDownloadState.downloading.value = false
@@ -144,6 +150,7 @@ class ModelDownloadService : Service() {
             } catch (e: Exception) {
                 ModelDownloadState.downloading.value = false
                 ModelDownloadState.lastResult.value = false
+                ModelDownloadState.error.value = "Tidak bisa memulai unduhan di perangkat ini."
                 ModelDownloadState.finished.value = System.currentTimeMillis()
                 try {
                     Toast.makeText(ctx, "Tidak bisa memulai unduhan di perangkat ini: " + (e.message ?: "error"), Toast.LENGTH_LONG).show()

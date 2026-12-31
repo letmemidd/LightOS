@@ -101,7 +101,7 @@ object LocalLlm {
         "gemma4_e2b" to 2_481_831_936L,
         "gemma4_e2b_unc" to 2_550_041_824L,
         "gemma4_e2b_abl" to 2_556_215_296L,
-        "gemma4_e4b" to 3_486_040_006L,
+        "gemma4_e4b" to 3_486_040_064L,
         "qwen3_17_dyn" to 977_184_032L,
         "qwen25_15b" to 1_597_922_856L
     )
@@ -136,11 +136,11 @@ object LocalLlm {
         val f = modelFile(ctx, model)
         if (!f.exists()) return false
         val len = f.length()
-        val exp = expectedBytes(model)
-        if (exp > 0 && len != exp) return false
         val stored = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getLong(KEY_SIZE_PREFIX + model.id, -1L)
-        return stored > 0 && len == stored
+        if (stored > 0) return len == stored
+        val exp = expectedBytes(model)
+        return exp > 0 && len == exp
     }
 
     fun isLoaded(): Boolean = engine != null
@@ -171,21 +171,33 @@ object LocalLlm {
     }
 
     /** Downloads the model file with progress (0..100). Returns true on success. */
-    suspend fun downloadModel(ctx: Context, model: LlmModel, onProgress: (Int) -> Unit): Boolean =
+    suspend fun downloadModel(ctx: Context, model: LlmModel, onProgress: (Int) -> Unit, onFailure: (String) -> Unit = {}): Boolean =
         withContext(Dispatchers.IO) {
             try {
                 val dir = modelsDir(ctx)
                 val part = File(dir, model.fileName + ".part")
+                val exp0 = expectedBytes(model)
+                var existing = if (part.exists()) part.length() else 0L
+                if (exp0 > 0 && existing >= exp0) { part.delete(); existing = 0L }
+                val resume = existing > 0 && exp0 > 0
                 val conn = (URL(model.url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 30000
                     readTimeout = 60000
                     instanceFollowRedirects = true
+                    if (resume) setRequestProperty("Range", "bytes=$existing-")
                 }
-                val total = conn.contentLengthLong
+                val code = conn.responseCode
+                val append = resume && code == 206
+                if (resume && !append) existing = 0L
+                val total = if (append) {
+                    val remain = conn.contentLengthLong
+                    if (remain > 0) existing + remain else exp0
+                } else conn.contentLengthLong
+                if (total > 0) onProgress(((existing * 100) / total).toInt().coerceIn(0, 100))
                 conn.inputStream.use { input ->
-                    part.outputStream().use { out ->
+                    (if (append) FileOutputStream(part, true) else part.outputStream()).use { out ->
                         val buf = ByteArray(1024 * 256)
-                        var done = 0L
+                        var done = existing
                         while (true) {
                             val n = input.read(buf)
                             if (n < 0) break
@@ -199,13 +211,24 @@ object LocalLlm {
                 }
                 conn.disconnect()
                 val exp = expectedBytes(model)
-                if (exp > 0 && part.length() != exp) {
-                    part.delete()
+                val got = part.length()
+                if (total > 0 && got != total) {
+                    probe(ctx, "download incomplete model=" + model.id + " got=" + got + " total=" + total + " exp=" + exp)
+                    onFailure("Unduhan belum lengkap (" + (got / 1048576) + "/" + (total / 1048576) + " MB). Ketuk Unduh lagi untuk melanjutkan dari file sementara.")
                     return@withContext false
                 }
-                if (total > 0 && part.length() != total) {
-                    part.delete()
-                    return@withContext false
+                if (exp > 0 && got != exp) {
+                    if (total > 0 && got == total) {
+                        // Upstream file changed size since the catalog was
+                        // pinned; the transfer is complete per the server
+                        // Content-Length, so accept it and log the drift.
+                        probe(ctx, "download size drift accepted model=" + model.id + " got=" + got + " exp=" + exp)
+                    } else {
+                        probe(ctx, "download size mismatch model=" + model.id + " got=" + got + " exp=" + exp + " total=" + total)
+                        onFailure("Ukuran file tidak cocok dengan katalog (" + got + " dari " + exp + " byte). Periksa internet lalu unduh lagi.")
+                        if (got > exp) part.delete()
+                        return@withContext false
+                    }
                 }
                 val finalFile = modelFile(ctx, model)
                 if (part.renameTo(finalFile)) {
@@ -214,10 +237,13 @@ object LocalLlm {
                     onProgress(100)
                     true
                 } else {
-                    part.delete()
+                    probe(ctx, "download rename failed model=" + model.id)
+                    onFailure("File selesai diunduh tetapi tidak bisa disimpan. Ketuk Unduh lagi untuk melanjutkan.")
                     false
                 }
             } catch (e: Throwable) {
+                probe(ctx, "download exception model=" + model.id + " " + (e.message ?: e.javaClass.simpleName))
+                onFailure("Unduhan gagal: " + (e.message ?: e.javaClass.simpleName) + ". Ketuk Unduh lagi untuk melanjutkan.")
                 false
             }
         }
@@ -332,7 +358,10 @@ object LocalLlm {
         closeEngine()
         val file = modelFile(ctx, model)
         val exp = expectedBytes(model)
-        if (!file.exists() || file.length() == 0L || (exp > 0 && file.length() != exp)) {
+        val storedLen = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_SIZE_PREFIX + model.id, -1L)
+        val sizeOk = file.length() == storedLen || (exp > 0 && file.length() == exp)
+        if (!file.exists() || file.length() == 0L || !sizeOk) {
             throw IllegalStateException("File model tidak lengkap atau rusak. Hapus lalu unduh ulang di Pengaturan > Asisten.")
         }
         checkRam(ctx, model)
