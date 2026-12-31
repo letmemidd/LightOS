@@ -152,6 +152,7 @@ import com.letmemidd.lightos.LocalLlm
 import com.letmemidd.lightos.ModelDownloadService
 import com.letmemidd.lightos.ModelDownloadState
 import com.letmemidd.lightos.OwnAsr
+import com.letmemidd.lightos.AgentCore
 import com.letmemidd.lightos.OwnTts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -1290,21 +1291,42 @@ fun LightOSScreen() {
         if (q.isNotEmpty() && !aiBusy) {
             aiInput = ""
             val teachMatch = Regex("pelajari\\s*:\\s*(.+)", RegexOption.IGNORE_CASE).find(q)
-            val useReal = teachMatch == null && asSource != "api" && LocalLlm.isModelReady(ctx, LocalLlm.modelById(asModelId))
-            if (useReal) {
-                startRealAnswer(q)
-            } else {
-                val answer = if (teachMatch != null && asMemory) {
-                    val fact = teachMatch.groupValues[1].trim()
-                    if (lessons.none { it.equals(fact, ignoreCase = true) }) {
-                        lessons = lessons + fact
-                        saveAsLessons(ctx, lessons)
+            // Agent rung (Fase 1, v1.2.35): deterministic command
+            // routing before the LLM. Matched commands execute tools
+            // directly and answer through the normal reply path;
+            // everything else falls through to chat below unchanged.
+            val agentAction = if (teachMatch == null) AgentCore.parse(q) else null
+            if (agentAction != null) {
+                scope.launch {
+                    val reply = withContext(Dispatchers.IO) {
+                        AgentCore.execute(ctx, agentAction) { page ->
+                            scope.launch {
+                                when (page) {
+                                    "pengaturan" -> { selectedId = "pengaturan"; view = LpView.Config }
+                                    "asisten" -> { aiReturnView = view; view = LpView.AiFull }
+                                }
+                            }
+                        }
                     }
-                    asTone("teach", asStyle) + "“" + fact + "”." + if (asEmoji) " 🙂" else ""
-                } else {
-                    aiMockAnswer(q, lessons, asStyle, asHumor, asEmoji, asMemory, asOffer, asHonest)
+                    startAnswer(q, reply)
                 }
-                startAnswer(q, answer)
+            } else {
+                val useReal = asSource != "api" && LocalLlm.isModelReady(ctx, LocalLlm.modelById(asModelId))
+                if (useReal) {
+                    startRealAnswer(q)
+                } else {
+                    val answer = if (teachMatch != null && asMemory) {
+                        val fact = teachMatch.groupValues[1].trim()
+                        if (lessons.none { it.equals(fact, ignoreCase = true) }) {
+                            lessons = lessons + fact
+                            saveAsLessons(ctx, lessons)
+                        }
+                        asTone("teach", asStyle) + "“" + fact + "”." + if (asEmoji) " 🙂" else ""
+                    } else {
+                        aiMockAnswer(q, lessons, asStyle, asHumor, asEmoji, asMemory, asOffer, asHonest)
+                    }
+                    startAnswer(q, answer)
+                }
             }
         }
     }
