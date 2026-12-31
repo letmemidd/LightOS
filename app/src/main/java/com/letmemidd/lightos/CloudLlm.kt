@@ -22,17 +22,55 @@ import java.net.URL
  */
 object CloudLlm {
 
-    data class Preset(val id: String, val label: String, val base: String, val defaultModel: String)
+    data class Preset(
+        val id: String,
+        val label: String,
+        val base: String,
+        val defaultModel: String,
+        val models: List<String> = emptyList()
+    )
 
     val PRESETS: List<Preset> = listOf(
-        Preset("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
-        Preset("openai", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
-        Preset("gemini", "Google Gemini (AI Studio)", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash"),
-        Preset("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
-        Preset("groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
-        Preset("nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1", "meta/llama-3.3-70b-instruct"),
+        Preset(
+            "openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini",
+            listOf(
+                "openai/gpt-4o-mini", "openai/gpt-4o", "anthropic/claude-3.5-sonnet",
+                "google/gemini-2.0-flash-001", "deepseek/deepseek-chat",
+                "meta-llama/llama-3.3-70b-instruct"
+            )
+        ),
+        Preset(
+            "openai", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini",
+            listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1")
+        ),
+        Preset(
+            "gemini", "Google Gemini (AI Studio)", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash",
+            listOf("gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-1.5-pro")
+        ),
+        Preset(
+            "deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat",
+            listOf("deepseek-chat", "deepseek-reasoner")
+        ),
+        Preset(
+            "groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile",
+            listOf("llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen-qwq-32b", "deepseek-r1-distill-llama-70b")
+        ),
+        Preset(
+            "nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1", "meta/llama-3.3-70b-instruct",
+            listOf(
+                "meta/llama-3.3-70b-instruct", "meta/llama-3.1-8b-instruct",
+                "moonshotai/kimi-k3.1-pro", "microsoft/phi-4",
+                "google/gemma-3-27b-it", "qwen/qwen2.5-32b-instruct"
+            )
+        ),
         Preset("custom", "Kustom (URL sendiri)", "", "")
     )
+
+    @Volatile
+    private var lastErrorMsg: String? = null
+
+    /** Human-readable hint from the most recent failed [chat] call. */
+    fun lastError(): String? = lastErrorMsg
 
     data class Config(
         val enabled: Boolean,
@@ -69,8 +107,9 @@ object CloudLlm {
         cfg.enabled && cfg.base.isNotBlank() && cfg.apiKey.isNotBlank() && cfg.model.isNotBlank()
 
     /** Returns the assistant reply text, or null on any failure. */
-    suspend fun chat(cfg: Config, system: String, user: String): String? =
+    suspend fun chat(cfg: Config, system: String, user: String, temperature: Double = 0.7): String? =
         withContext(Dispatchers.IO) {
+            lastErrorMsg = null
             try {
                 val url = URL(cfg.base.trimEnd('/') + "/chat/completions")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -90,6 +129,7 @@ object CloudLlm {
                     .put("model", cfg.model)
                     .put("messages", msgs)
                     .put("stream", false)
+                    .put("temperature", temperature.coerceIn(0.0, 2.0))
                     .toString()
                 conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
@@ -99,6 +139,7 @@ object CloudLlm {
                 } ?: return@withContext null
                 if (code !in 200..299) {
                     Log.w("CloudLlm", "HTTP $code: " + text.take(200))
+                    lastErrorMsg = "HTTP " + code + " — periksa kunci API dan nama model"
                     return@withContext null
                 }
                 val content = JSONObject(text)
@@ -107,6 +148,11 @@ object CloudLlm {
                 if (content.isNullOrEmpty()) null else content
             } catch (e: Exception) {
                 Log.w("CloudLlm", "chat failed: " + e.message)
+                lastErrorMsg = if (e is java.net.SocketTimeoutException) {
+                    "Timeout — jaringan lambat atau server sangat sibuk"
+                } else {
+                    (e.message ?: e.javaClass.simpleName)
+                }
                 null
             }
         }

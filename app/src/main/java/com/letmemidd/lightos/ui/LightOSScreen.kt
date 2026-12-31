@@ -719,7 +719,7 @@ private fun aiMockAnswer(
 
 private fun asSystemPrompt(
     name: String, role: String, style: String, humor: Boolean, emoji: Boolean,
-    memory: Boolean, honest: Boolean, lessons: List<String>
+    memory: Boolean, honest: Boolean, lessons: List<String>, len: String = "sedang"
 ): String {
     val sb = StringBuilder()
     sb.append("Kamu adalah ").append(name).append(", asisten pribadi di aplikasi LightOS.")
@@ -733,6 +733,10 @@ private fun asSystemPrompt(
     if (humor) sb.append(" Sesekali boleh bercanda ringan bila cocok.")
     if (emoji) sb.append(" Kamu boleh memakai emoji secukupnya.") else sb.append(" Jangan memakai emoji.")
     if (honest) sb.append(" Jika tidak tahu jawabannya, akui dengan jujur dan jangan mengarang.")
+    when (len) {
+        "singkat" -> sb.append(" Jawab ringkas: maksimal sekitar 2-3 kalimat, kecuali pengguna meminta panjang.")
+        "panjang" -> sb.append(" Jawaban boleh panjang dan terperinci bila topiknya memang kompleks.")
+    }
     if (memory && lessons.isNotEmpty()) {
         sb.append("\nHal berikut sudah kamu pelajari dari pengguna, anggap benar:")
         lessons.take(30).forEach { sb.append("\n- ").append(it) }
@@ -747,17 +751,24 @@ private fun asSamplerFor(temp: String): Triple<Int, Double, Double> = when (temp
 }
 
 private fun stripAsThinking(text: String): String {
-    if (!text.contains("<|channel>")) return text
     var t = text
+    // Qwen3-style <think>...</think> blocks (the floating panel already
+    // strips these; the assistant page must too).
+    if (t.contains("<think>")) {
+        t = Regex("<think>.*?</think>", RegexOption.DOT_MATCHES_ALL).replace(t, "")
+        val ti = t.indexOf("<think>")
+        if (ti >= 0) t = t.substring(0, ti)
+    }
+    // Gemma <|channel> segments.
     while (true) {
         val sIdx = t.indexOf("<|channel>")
         if (sIdx < 0) break
-        val eIdx = t.indexOf("<|channel>", sIdx + 11)
+        val eIdx = t.indexOf("<|channel>", sIdx + 10)
         if (eIdx < 0) {
             t = t.substring(0, sIdx)
             break
         }
-        t = t.removeRange(sIdx, eIdx + 11)
+        t = t.removeRange(sIdx, eIdx + 10)
     }
     return t.trim()
 }
@@ -1136,7 +1147,7 @@ fun LightOSScreen() {
             var failed: String? = null
             try {
                 val sampler = asSamplerFor(asTemp)
-                val sysPrompt = asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons)
+                val sysPrompt = asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons, asLen)
                 LocalLlm.generate(
                     ctx, sysPrompt,
                     sampler.first, sampler.second, sampler.third, q
@@ -1160,7 +1171,7 @@ fun LightOSScreen() {
                 val cloudCfgNow = CloudLlm.load(ctx)
                 if (CloudLlm.usable(cloudCfgNow) && cloudCfgNow.auto && (failed != null || looksLikeLocalFailure(full))) {
                     aiStreamingText = "Lokal tidak bisa — bertanya ke cloud…"
-                    val cloudAns = CloudLlm.chat(cloudCfgNow, sysPrompt, "Balas selalu dalam Bahasa Indonesia.\n\n" + q)
+                    val cloudAns = CloudLlm.chat(cloudCfgNow, sysPrompt, "Balas selalu dalam Bahasa Indonesia.\n\n" + q, sampler.third)
                     if (cloudAns != null) {
                         full = "(dari cloud) " + cloudAns
                         failed = null
@@ -1169,7 +1180,10 @@ fun LightOSScreen() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                failed = "Mesin AI gagal berjalan (" + (e.message ?: e.javaClass.simpleName) + "). Coba lagi, atau hapus lalu unduh ulang modelnya di Pengaturan › Asisten."
+                // Keep any partial streamed answer instead of discarding it.
+                val partial = stripAsThinking(full).trim()
+                failed = if (partial.isNotEmpty()) partial
+                    else "Mesin AI gagal berjalan (" + (e.message ?: e.javaClass.simpleName) + "). Coba lagi, atau hapus lalu unduh ulang modelnya di Pengaturan › Asisten."
                 completed = true
             } finally {
                 if (completed) {
@@ -1198,8 +1212,8 @@ fun LightOSScreen() {
                 var completed = false
                 var answer: String? = null
                 try {
-                    val sysPrompt = asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons)
-                    answer = CloudLlm.chat(cfgNow, sysPrompt, "Balas selalu dalam Bahasa Indonesia.\n\n" + q)
+                    val sysPrompt = asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons, asLen)
+                    answer = CloudLlm.chat(cfgNow, sysPrompt, "Balas selalu dalam Bahasa Indonesia.\n\n" + q, asSamplerFor(asTemp).third)
                     completed = true
                 } catch (e: CancellationException) {
                     throw e
@@ -1207,7 +1221,7 @@ fun LightOSScreen() {
                     answer = null
                 }
                 if (completed) {
-                    val shown = if (answer == null) "Cloud tidak bisa dihubungi. Periksa internet dan kunci API kamu."
+                    val shown = if (answer == null) "Cloud tidak bisa dihubungi. Periksa internet, kunci API, dan nama model kamu." + (CloudLlm.lastError()?.let { " (" + it + ")" } ?: "")
                     else "(dari cloud) " + answer
                     if (answer != null && asAutoLearn) {
                         val fact = AgentCore.extractFact(q)
@@ -3269,7 +3283,7 @@ fun LightOSScreen() {
                                                     cloudPreset = v
                                                     saveAsString(ctx, "cloud_preset", v)
                                                     val pSel = CloudLlm.preset(v)
-                                                    if (cloudModel.isBlank() || CloudLlm.PRESETS.any { it.defaultModel == cloudModel }) {
+                                                    if (cloudModel.isBlank() || CloudLlm.PRESETS.any { it.defaultModel == cloudModel || cloudModel in it.models }) {
                                                         cloudModel = pSel.defaultModel
                                                         saveAsString(ctx, "cloud_model", cloudModel)
                                                     }
@@ -3282,7 +3296,17 @@ fun LightOSScreen() {
                                                 }
                                             }
                                             item {
-                                                SettingsTextRow("Model", cloudModel, settingsSp, settingsPad, appFont, pageW) { v ->
+                                                val presetNowM = CloudLlm.preset(cloudPreset)
+                                                if (presetNowM.models.isNotEmpty()) {
+                                                    val optsM = presetNowM.models.map { it to it } + if (cloudModel.isNotBlank() && cloudModel !in presetNowM.models) listOf(cloudModel to cloudModel) else emptyList()
+                                                    SettingsDropdownRow("Model", cloudModel.ifBlank { presetNowM.defaultModel }, optsM, cloudModel.ifBlank { presetNowM.defaultModel }, settingsSp, settingsPad, appFont, pageW) { v ->
+                                                        cloudModel = v
+                                                        saveAsString(ctx, "cloud_model", v)
+                                                    }
+                                                }
+                                            }
+                                            item {
+                                                SettingsTextRow("Model bebas", cloudModel, settingsSp, settingsPad, appFont, pageW) { v ->
                                                     cloudModel = v
                                                     saveAsString(ctx, "cloud_model", v)
                                                 }

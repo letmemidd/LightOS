@@ -12,6 +12,8 @@ import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -113,6 +115,13 @@ object LocalLlm {
     private var conversation: Conversation? = null
     private var conversationKey: String = ""
     private var injectedKey: String = ""
+    // Serializes every native generation/close: the assistant page and the
+    // floating panel share this singleton, and concurrent use of one
+    // Conversation (or closing the engine mid-generation) can corrupt
+    // native state. Estimated prompt chars of the live conversation, used
+    // to reset it before the 2048-token KV cache overflows on long chats.
+    private val genMutex = Mutex()
+    private var conversationChars: Long = 0L
 
     fun modelById(id: String): LlmModel = MODELS.firstOrNull { it.id == id }
         ?: MODELS.first { it.id == DEFAULT_MODEL_ID }
@@ -187,6 +196,15 @@ object LocalLlm {
                     if (resume) setRequestProperty("Range", "bytes=$existing-")
                 }
                 val code = conn.responseCode
+                if (code != 200 && code != 206) {
+                    // Never save an error page as a model: its small
+                    // Content-Length would pass the "transferred == total"
+                    // check below and later be opened by the native engine.
+                    probe(ctx, "download HTTP error model=" + model.id + " code=" + code)
+                    onFailure("Server mengembalikan HTTP " + code + ". Periksa internet lalu unduh lagi.")
+                    conn.disconnect()
+                    return@withContext false
+                }
                 val append = resume && code == 206
                 if (resume && !append) existing = 0L
                 val total = if (append) {
@@ -218,10 +236,13 @@ object LocalLlm {
                     return@withContext false
                 }
                 if (exp > 0 && got != exp) {
-                    if (total > 0 && got == total) {
-                        // Upstream file changed size since the catalog was
-                        // pinned; the transfer is complete per the server
-                        // Content-Length, so accept it and log the drift.
+                    // Upstream file changed size since the catalog was
+                    // pinned; the transfer is complete per the server
+                    // Content-Length. Accept only small drift (a few MB) —
+                    // a wildly different size means the wrong/truncated
+                    // file, which must never reach the native engine.
+                    val tol = maxOf(4_194_304L, exp / 1000)
+                    if (total > 0 && got == total && kotlin.math.abs(got - exp) <= tol) {
                         probe(ctx, "download size drift accepted model=" + model.id + " got=" + got + " exp=" + exp)
                     } else {
                         probe(ctx, "download size mismatch model=" + model.id + " got=" + got + " exp=" + exp + " total=" + total)
@@ -234,6 +255,7 @@ object LocalLlm {
                 if (part.renameTo(finalFile)) {
                     ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                         .edit().putLong(KEY_SIZE_PREFIX + model.id, finalFile.length()).apply()
+                    clearProbe(ctx)
                     onProgress(100)
                     true
                 } else {
@@ -263,10 +285,40 @@ object LocalLlm {
         prompt: String,
         onChunk: (String) -> Unit
     ) {
+        genMutex.withLock {
+            generateLocked(ctx, systemInstruction, topK, topP, temperature, prompt, onChunk)
+        }
+    }
+
+    private suspend fun generateLocked(
+        ctx: Context,
+        systemInstruction: String,
+        topK: Int,
+        topP: Double,
+        temperature: Double,
+        prompt: String,
+        onChunk: (String) -> Unit
+    ) {
+        // NOTE: topK/topP/temperature are currently unused on-device: the
+        // ConversationConfig SamplerConfig path killed native conversation
+        // creation on the target device in every earlier backend trial, so
+        // decoding stays at engine defaults locally (cloud calls do send
+        // the temperature). Revisit only with device-verified evidence.
         withContext(Dispatchers.IO) {
             probe(ctx, "tahap: generate mulai")
             val model = selectedModel(ctx)
             val eng = ensureEngine(ctx, model)
+            if (conversation != null && conversationChars > 5_500L) {
+                // Long chats grow the native context without bound and
+                // eventually overflow the 2048-token KV cache. Start a
+                // fresh conversation instead (persona re-injects).
+                try { conversation?.close() } catch (e: Throwable) { }
+                conversation = null
+                conversationKey = ""
+                injectedKey = ""
+                conversationChars = 0L
+                probe(ctx, "tahap: conversation direset (batas konteks perkiraan)")
+            }
             val key = systemInstruction
             if (conversation == null || conversationKey != key) {
                 try {
@@ -301,6 +353,7 @@ object LocalLlm {
                 probe(ctx, "tahap: sesudah createConversation, sysChars=" + systemInstruction.length + " userChars=" + prompt.length)
                 conversationKey = key
                 injectedKey = ""
+                conversationChars = 0L
             }
             val conv = conversation ?: throw IllegalStateException("Conversation tidak tersedia")
             // Language rung (v1.2.28): YNNPACK + blocking send works
@@ -323,7 +376,6 @@ object LocalLlm {
             } else {
                 "Balas selalu dalam Bahasa Indonesia.\n\n" + prompt
             }
-            injectedKey = conversationKey
             // Blocking send (v1.2.27): the async Flow path is removed.
             // v1.2.26 died inside sendMessageAsync before any chunk on a
             // 4-char prompt (fresh cache, KV 1024, prompt only), so the
@@ -348,6 +400,10 @@ object LocalLlm {
                 prevText = t
                 if (delta.isNotEmpty()) onChunk(delta)
             }
+            // Mark persona injected only after a successful send: if the
+            // first send dies, the next attempt must re-inject it.
+            injectedKey = conversationKey
+            conversationChars += toSend.length
             probe(ctx, "tahap: sendMessageStream selesai")
             clearProbe(ctx)
         }
@@ -355,7 +411,7 @@ object LocalLlm {
 
     private fun ensureEngine(ctx: Context, model: LlmModel): Engine {
         if (engine != null && loadedModelId == model.id) return engine!!
-        closeEngine()
+        closeEngineLocked()
         val file = modelFile(ctx, model)
         val exp = expectedBytes(model)
         val storedLen = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -410,22 +466,34 @@ object LocalLlm {
     }
 
     /** Clears the model-side conversation context (engine stays loaded). */
-    fun resetConversation() {
-        try {
-            conversation?.close()
-        } catch (e: Throwable) {
-        }
-        conversation = null
-        conversationKey = ""
+    suspend fun resetConversation() {
+        genMutex.withLock { resetConversationLocked() }
     }
 
-    fun closeEngine() {
+    private fun resetConversationLocked() {
         try {
             conversation?.close()
         } catch (e: Throwable) {
         }
         conversation = null
         conversationKey = ""
+        injectedKey = ""
+        conversationChars = 0L
+    }
+
+    suspend fun closeEngine() {
+        genMutex.withLock { closeEngineLocked() }
+    }
+
+    private fun closeEngineLocked() {
+        try {
+            conversation?.close()
+        } catch (e: Throwable) {
+        }
+        conversation = null
+        conversationKey = ""
+        injectedKey = ""
+        conversationChars = 0L
         try {
             engine?.close()
         } catch (e: Throwable) {
