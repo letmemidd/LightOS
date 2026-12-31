@@ -458,8 +458,11 @@ class FloatingAiService : Service() {
         panelBusy = true
         setPanelAnswer("…")
         panelScope.launch {
+            var okAsk = false
             val ans = try {
-                askPanel(q)
+                val r = askPanel(q)
+                okAsk = true
+                r
             } catch (e: Throwable) {
                 try { LocalLlm.probe(applicationContext, "panel: ask failed " + (e.message ?: e.javaClass.simpleName)) } catch (ignored: Exception) { }
                 "Maaf, terjadi kesalahan: " + (e.message ?: "error")
@@ -467,6 +470,9 @@ class FloatingAiService : Service() {
             withContext(Dispatchers.Main) {
                 setPanelAnswer(ans)
                 panelBusy = false
+                // Handled answers are not crashes: drop stage markers so
+                // Pengaturan does not show a stale "probe crash" warning.
+                if (okAsk) LocalLlm.clearProbe(applicationContext)
             }
         }
     }
@@ -489,7 +495,8 @@ class FloatingAiService : Service() {
         val action = AgentCore.parse(q)
         if (action is AgentAction.ForceCloud) {
             val cloudAns = cloudAnswerText(ctx, q)
-            return if (cloudAns == null) "Cloud tidak bisa dihubungi. Periksa internet dan kunci API kamu."
+            return if (cloudAns == null) "Cloud tidak bisa dihubungi. Periksa internet, kunci API, dan nama model kamu." +
+                (CloudLlm.lastError()?.let { " (" + it + ")" } ?: "")
             else "(dari cloud) " + cloudAns
         }
         if (action != null) {
@@ -516,13 +523,19 @@ class FloatingAiService : Service() {
         var answer: String? = null
         var usedCloud = false
         val selected = LocalLlm.selectedModel(ctx)
-        if (LocalLlm.isModelReady(ctx, selected)) {
+        // Sumber API Eksternal goes straight to cloud, like the assistant
+        // page — never run the local model first in that mode.
+        if (!sourceApi && LocalLlm.isModelReady(ctx, selected)) {
             try {
                 val sys = buildSysPromptSvc(ctx)
                 val sampler = samplerForSvc(ctx)
                 var full = ""
                 try { LocalLlm.probe(ctx, "panel: before generate") } catch (ignored: Exception) { }
-                LocalLlm.generate(ctx, sys, sampler.first, sampler.second, sampler.third, q) { chunk -> full += chunk }
+                LocalLlm.generate(ctx, sys, sampler.first, sampler.second, sampler.third, q) { chunk ->
+                    full += chunk
+                    val snap = stripThinkingSvc(full).trim()
+                    if (snap.isNotEmpty()) panelAnswer?.post { panelAnswer?.text = snap }
+                }
                 try { LocalLlm.probe(ctx, "panel: after generate") } catch (ignored: Exception) { }
                 val cleaned = stripThinkingSvc(full).trim()
                 if (!looksLikeLocalFailureSvc(cleaned)) answer = cleaned
@@ -539,7 +552,9 @@ class FloatingAiService : Service() {
             }
         }
         if (answer == null) {
-            return "AI lokal tidak bisa menjawab dan cloud belum siap. Unduh model atau atur Cloud API di Pengaturan › Asisten."
+            val hint = CloudLlm.lastError()?.let { " (" + it + ")" } ?: ""
+            return if (sourceApi) "Cloud tidak bisa dihubungi." + hint + " Periksa internet, kunci API, dan nama model di Pengaturan › Asisten."
+            else "AI lokal tidak bisa menjawab dan cloud belum siap. Unduh model atau atur Cloud API di Pengaturan › Asisten."
         }
         var out = if (usedCloud) "(dari cloud) " + answer else answer
         val autoLearn = ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
@@ -562,7 +577,7 @@ class FloatingAiService : Service() {
         val cfg = CloudLlm.load(ctx)
         if (!CloudLlm.usable(cfg)) return null
         val sys = buildSysPromptSvc(ctx)
-        return CloudLlm.chat(cfg, sys, "Balas selalu dalam Bahasa Indonesia.\n\n" + q)
+        return CloudLlm.chat(cfg, sys, "Balas selalu dalam Bahasa Indonesia.\n\n" + q, samplerForSvc(ctx).third)
     }
 
     private fun openUiPage(page: String) {
@@ -605,6 +620,10 @@ class FloatingAiService : Service() {
         if (humor) sb.append(" Sesekali boleh bercanda ringan bila cocok.")
         if (emoji) sb.append(" Kamu boleh memakai emoji secukupnya.") else sb.append(" Jangan memakai emoji.")
         if (honest) sb.append(" Jika tidak tahu jawabannya, akui dengan jujur dan jangan mengarang.")
+        when (p.getString("as_len", "sedang") ?: "sedang") {
+            "singkat" -> sb.append(" Jawab ringkas: maksimal sekitar 2-3 kalimat, kecuali pengguna meminta panjang.")
+            "panjang" -> sb.append(" Jawaban boleh panjang dan terperinci bila topiknya memang kompleks.")
+        }
         if (memory && lessons.isNotEmpty()) {
             sb.append("\nHal berikut sudah kamu pelajari dari pengguna, anggap benar:")
             lessons.take(30).forEach { sb.append("\n- ").append(it) }
