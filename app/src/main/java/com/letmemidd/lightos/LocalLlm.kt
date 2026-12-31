@@ -254,13 +254,13 @@ object LocalLlm {
                 injectedKey = ""
             }
             val conv = conversation ?: throw IllegalStateException("Conversation tidak tersedia")
-            // Diagnostic rung (v1.2.26): prompt ONLY, no system injection.
-            // Together with a fresh per-model CPU cache dir (see
-            // ensureEngine) and maxNumTokens=1024, this removes the
-            // stale-cache, large-KV, and system-text suspects at once.
-            // If the app still dies, the pre-send probe below pins the
-            // fault to first-token inference of this model file itself.
-            val toSend = prompt
+            // Language rung (v1.2.28): YNNPACK + blocking send works
+            // (v1.2.27), but replies came back in English. A short
+            // instruction prefix on the user prompt forces Indonesian
+            // replies without re-attaching a system instruction (the
+            // path that killed earlier builds). Persona/lessons stay
+            // out for now; reintroduce once this rung is stable.
+            val toSend = "Balas selalu dalam Bahasa Indonesia.\n\n" + prompt
             injectedKey = conversationKey
             // Blocking send (v1.2.27): the async Flow path is removed.
             // v1.2.26 died inside sendMessageAsync before any chunk on a
