@@ -1047,6 +1047,20 @@ fun LightOSScreen() {
         onDispose { try { onDeviceRecog?.destroy() } catch (e: Exception) { } }
     }
 
+    // Voice input via the system speech activity (v1.2.29): the bound
+    // SpeechRecognizer service on this OEM ended sessions with no
+    // result and no error, so transcripts never arrived. The intent
+    // activity is handled by the system/Google voice UI instead.
+    val speechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        aiListening = false
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()?.let { aiInput = it }
+        }
+    }
+
     val recogListener = remember {
         object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { }
@@ -1066,9 +1080,27 @@ fun LightOSScreen() {
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Mic error: recognizer sibuk"
                     SpeechRecognizer.ERROR_SERVER -> "Mic error: server suara bermasalah"
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Mic error: tidak ada suara terdeteksi"
+                    12 -> "Mic error: paket suara on-device untuk bahasa ini tidak tersedia"
+                    13 -> "Mic error: pengenalan suara on-device tidak bisa dimulai"
                     else -> "Mic error: " + error
                 }
                 Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                if (error == 12 || error == 13) {
+                    // The on-device pack cannot run this session (no
+                    // Indonesian model on this device): fall back to
+                    // the system speech activity automatically.
+                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+                        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    }
+                    try {
+                        aiListening = true
+                        speechLauncher.launch(intent)
+                    } catch (e: Exception) {
+                        aiListening = false
+                    }
+                }
             }
             override fun onResults(results: Bundle?) {
                 aiListening = false
@@ -1080,20 +1112,6 @@ fun LightOSScreen() {
                     ?.firstOrNull()?.let { aiInput = it }
             }
             override fun onEvent(eventType: Int, params: Bundle?) { }
-        }
-    }
-
-    // Voice input via the system speech activity (v1.2.29): the bound
-    // SpeechRecognizer service on this OEM ended sessions with no
-    // result and no error, so transcripts never arrived. The intent
-    // activity is handled by the system/Google voice UI instead.
-    val speechLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        aiListening = false
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
-            result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()?.let { aiInput = it }
         }
     }
 
