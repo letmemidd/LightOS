@@ -3147,6 +3147,17 @@ fun LightOSScreen() {
                                 }
                                 val voiceNames = remember(tts) { tts?.voices?.map { it.name } ?: emptyList() }
                                 var teachText by remember { mutableStateOf("") }
+                                val saveTeach: () -> Unit = {
+                                    val clean = teachText.trim()
+                                    if (clean.isNotEmpty()) {
+                                        if (lessons.none { it.equals(clean, ignoreCase = true) }) {
+                                            lessons = lessons + clean
+                                            saveAsLessons(ctx, lessons)
+                                        }
+                                        teachText = ""
+                                        setStrip("Pelajaran disimpan")
+                                    }
+                                }
                                 Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
                                     Text(
                                         "Asisten",
@@ -3517,19 +3528,42 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
-                                            SettingsTextRow("Ajari Baru", teachText, settingsSp, settingsPad, appFont, pageW) { teachText = it }
+                                            Column(Modifier.fillMaxWidth()) {
+                                                Row(
+                                                    Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = settingsPad, bottom = settingsPad),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text("Ajari Baru", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, maxLines = 1)
+                                                    BasicTextField(
+                                                        value = teachText,
+                                                        onValueChange = { teachText = it },
+                                                        singleLine = true,
+                                                        textStyle = TextStyle(color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont),
+                                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                                        keyboardActions = KeyboardActions(onSend = { saveTeach() }),
+                                                        modifier = Modifier.weight(1f)
+                                                            .padding(start = pageW * 0.0316f, end = 8.dp)
+                                                            .clip(RoundedCornerShape(50))
+                                                            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                                                            .background(Color.White.copy(alpha = 0.06f))
+                                                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                                                    )
+                                                    Box(
+                                                        Modifier.clip(RoundedCornerShape(50))
+                                                            .background(Color.White)
+                                                            .clickable { saveTeach() }
+                                                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Text("Kirim", color = Color.Black, fontSize = settingsSp.sp, fontWeight = FontWeight.Bold, fontFamily = appFont, maxLines = 1)
+                                                    }
+                                                }
+                                                Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                                            }
                                         }
                                         item {
                                             SettingsToggleRow("Simpan Pelajaran", "Simpan", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                val clean = teachText.trim()
-                                                if (clean.isNotEmpty()) {
-                                                    if (lessons.none { it.equals(clean, ignoreCase = true) }) {
-                                                        lessons = lessons + clean
-                                                        saveAsLessons(ctx, lessons)
-                                                    }
-                                                    teachText = ""
-                                                    setStrip("Pelajaran disimpan")
-                                                }
+                                                saveTeach()
                                             }
                                         }
                                         item {
