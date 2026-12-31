@@ -262,12 +262,15 @@ object LocalLlm {
             // fault to first-token inference of this model file itself.
             val toSend = prompt
             injectedKey = conversationKey
-            probe(ctx, "tahap: sebelum sendMessageAsync len=" + toSend.length)
-            var firstChunk = true
-            conv.sendMessageAsync(toSend).collect { msg ->
-                if (firstChunk) { firstChunk = false; probe(ctx, "tahap: token pertama keluar") }
-                onChunk(msg.toString())
-            }
+            // Blocking send (v1.2.27): the async Flow path is removed.
+            // v1.2.26 died inside sendMessageAsync before any chunk on a
+            // 4-char prompt (fresh cache, KV 1024, prompt only), so the
+            // Flow/callback machinery is bypassed entirely. Replies
+            // arrive whole instead of streamed on this rung.
+            probe(ctx, "tahap: sebelum sendMessage(blok) len=" + toSend.length)
+            val reply = conv.sendMessage(toSend)
+            probe(ctx, "tahap: sendMessage(blok) selesai")
+            onChunk(reply.toString())
             clearProbe(ctx)
         }
     }
@@ -285,7 +288,7 @@ object LocalLlm {
         // reused across CPU/GPU builds and model switches and may hold
         // stale compiled artifacts left by crashed runs (suspect since
         // the GPU trial). A versioned subdir starts clean.
-        val engineCache = File(ctx.cacheDir, "llm_cache_" + model.id + "_cpu1_v26")
+        val engineCache = File(ctx.cacheDir, "llm_cache_" + model.id + "_cpu1_v27")
         if (!engineCache.exists()) engineCache.mkdirs()
         val config = EngineConfig(
             modelPath = file.absolutePath,
@@ -295,7 +298,7 @@ object LocalLlm {
         )
         var eng: Engine? = null
         try {
-            probe(ctx, "tahap: sebelum Engine() backend CPU-1thread KV1024 cacheBaru")
+            probe(ctx, "tahap: sebelum Engine() backend CPU-1thread KV1024 YNNPACK")
             eng = Engine(config)
             probe(ctx, "tahap: sesudah Engine(), sebelum initialize()")
             eng.initialize()
