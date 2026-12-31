@@ -85,7 +85,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.heightIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
@@ -151,6 +151,8 @@ import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.letmemidd.lightos.AgentAction
+import com.letmemidd.lightos.CloudLlm
 import com.letmemidd.lightos.LocalLlm
 import com.letmemidd.lightos.ModelDownloadService
 import com.letmemidd.lightos.ModelDownloadState
