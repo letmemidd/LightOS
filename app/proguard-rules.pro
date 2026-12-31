@@ -8,3 +8,5 @@
 # so the service survives release shrinking/minification.
 -keep class com.letmemidd.lightos.LightOSNotificationListenerService { *; }
 -keep class com.letmemidd.lightos.NotificationStore { *; }
+-keep class com.letmemidd.lightos.ModelDownloadService { *; }
+-keep class com.letmemidd.lightos.ModelDownloadState { *; }

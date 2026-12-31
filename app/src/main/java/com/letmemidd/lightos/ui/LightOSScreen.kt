@@ -144,6 +144,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.letmemidd.lightos.LocalLlm
+import com.letmemidd.lightos.ModelDownloadService
+import com.letmemidd.lightos.ModelDownloadState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -2701,14 +2703,19 @@ fun LightOSScreen() {
                                 var asDownloading by remember { mutableStateOf(false) }
                                 var asDownloadPct by remember { mutableStateOf(0) }
                                 var asModelManage by remember { mutableStateOf(false) }
-                                LaunchedEffect(asDownloading) {
-                                    if (asDownloading) {
-                                        val ok = LocalLlm.downloadModel(ctx, LocalLlm.modelById(asModelId)) { p -> asDownloadPct = p }
-                                        if (ok) {
-                                            asModelReady = true
-                                            saveAsBool(ctx, "as_model_ready", true)
-                                        }
+                                val svcDownloading by ModelDownloadState.downloading.collectAsState()
+                                val svcProgress by ModelDownloadState.progress.collectAsState()
+                                val svcFinished by ModelDownloadState.finished.collectAsState()
+                                LaunchedEffect(svcDownloading, svcProgress) {
+                                    asDownloading = svcDownloading
+                                    if (svcDownloading) asDownloadPct = svcProgress
+                                }
+                                LaunchedEffect(svcFinished) {
+                                    if (svcFinished > 0L) {
+                                        asModelReady = LocalLlm.isModelReady(ctx, LocalLlm.modelById(asModelId))
+                                        if (asModelReady) saveAsBool(ctx, "as_model_ready", true)
                                         asDownloading = false
+                                        asDownloadPct = 0
                                     }
                                 }
                                 val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -2789,6 +2796,7 @@ fun LightOSScreen() {
                                                 aiBusy = false
                                                 aiStreamingText = ""
                                                 aiCurrentQ = ""
+                                                ModelDownloadService.cancel(ctx)
                                                 scope.launch(Dispatchers.IO) { LocalLlm.closeEngine() }
                                             }
                                         }
@@ -2809,18 +2817,19 @@ fun LightOSScreen() {
                                                     when {
                                                         asDownloading -> Unit
                                                         asModelReady -> asModelManage = !asModelManage
-                                                        else -> { asDownloadPct = 0; asDownloading = true }
+                                                        else -> ModelDownloadService.start(ctx, asModelId)
                                                     }
                                                 }
                                             }
                                             if (asModelReady && asModelManage) {
                                                 item {
                                                     SettingsSegRow("Kelola Model", listOf("Unduh Ulang", "Hapus"), "", settingsSp, settingsPad, appFont, pageW) { opt ->
+                                                        ModelDownloadService.cancel(ctx)
                                                         LocalLlm.deleteModelFile(ctx, LocalLlm.modelById(asModelId))
                                                         scope.launch(Dispatchers.IO) { LocalLlm.closeEngine() }
                                                         asModelReady = false; saveAsBool(ctx, "as_model_ready", false)
                                                         asModelManage = false
-                                                        if (opt == "Unduh Ulang") { asDownloadPct = 0; asDownloading = true }
+                                                        if (opt == "Unduh Ulang") ModelDownloadService.start(ctx, asModelId)
                                                     }
                                                 }
                                             }

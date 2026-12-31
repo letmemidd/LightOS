@@ -54,6 +54,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Downloads AI model files in the background (foreground service
+             with a progress notification). Started from Pengaturan > Asisten. -->
+        <service
+            android:name=".ModelDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <!-- Reads incoming notifications for the homescreen echo area.
              Granted optionally from Pengaturan > Perizinan. -->
         <service
