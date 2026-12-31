@@ -277,9 +277,9 @@ object LocalLlm {
         checkRam(ctx, model)
         val config = EngineConfig(
             modelPath = file.absolutePath,
-            backend = Backend.CPU(),
+            backend = Backend.CPU(threadCount = 1),
             cacheDir = ctx.cacheDir.absolutePath,
-            maxNumTokens = 4096
+            maxNumTokens = 1024
         )
         var eng: Engine? = null
         try {
