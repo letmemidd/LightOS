@@ -17,6 +17,17 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.TextView
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.view.inputmethod.EditorInfo
+import android.graphics.Typeface
+import kotlinx.coroutines.*
+import org.json.JSONArray
+import com.letmemidd.lightos.launcher.LauncherApp
+import com.letmemidd.lightos.launcher.loadLauncherApps
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +37,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * MainActivity sets it from its open-ai extra, the UI consumes it and
  * switches to the full AI panel.
  */
+object SettingsOpenRequest {
+    const val EXTRA_OPEN_SETTINGS = "open_settings"
+    val pending = MutableStateFlow(false)
+    fun request() {
+        pending.value = true
+    }
+}
+
 object AiPanelRequest {
     const val EXTRA_OPEN_AI = "open_ai"
     val pending = MutableStateFlow(false)
@@ -96,6 +115,14 @@ class FloatingAiService : Service() {
     private var dragging = false
     private var downAt = 0L
 
+    private var panelView: View? = null
+    private var panelAnswer: TextView? = null
+    private var panelInput: EditText? = null
+    private var panelShown = false
+    private var panelBusy = false
+    private var lastAnswerText: String = "Tanya apa saja, atau ketik nama aplikasi untuk membukanya."
+    private val panelScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -114,7 +141,9 @@ class FloatingAiService : Service() {
     }
 
     override fun onDestroy() {
+        hidePanel()
         hideFab()
+        try { panelScope.cancel() } catch (e: Exception) { }
         FloatingAi.setEnabledPref(this, false)
         try {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -250,7 +279,7 @@ class FloatingAiService : Service() {
                 if (dragging && p != null) {
                     FloatingAi.savePos(this, p.x, p.y)
                 } else if (System.currentTimeMillis() - downAt < 600) {
-                    openAiPanel()
+                    togglePanel()
                 }
                 dragging = false
                 return true
@@ -261,6 +290,376 @@ class FloatingAiService : Service() {
             }
             else -> return true
         }
+    }
+
+    // ---- Fase 7 (v1.2.45): floating AI panel overlay ----
+    // Tapping the bubble toggles this panel above whatever app is
+    // open (answer text + "perintah..." input + Kirim), instead of
+    // leaving the app. The pipeline mirrors the in-app one: teach,
+    // agent actions (incl. confirmations), bare app search, local
+    // model, then cloud fallback/forced cloud.
+
+    private fun togglePanel() {
+        if (panelShown) hidePanel() else showPanel()
+    }
+
+    private fun showPanel() {
+        if (panelView != null) {
+            panelShown = true
+            return
+        }
+        val windowManager = wm ?: (getSystemService(Context.WINDOW_SERVICE) as? WindowManager) ?: return
+        wm = windowManager
+        val density = resources.displayMetrics.density
+        fun dp(v: Float): Int = (v * density).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20f).toFloat()
+                setColor(0xF2000000.toInt())
+                setStroke(dp(1f).coerceAtLeast(1), Color.argb(120, 255, 255, 255))
+            }
+            setPadding(dp(14f), dp(10f), dp(14f), dp(12f))
+        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val title = TextView(this).apply {
+            text = "LightOS AI"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setTypeface(Typeface.DEFAULT_BOLD)
+        }
+        header.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val fullBtn = TextView(this).apply {
+            text = "⤢"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+            setOnClickListener {
+                hidePanel()
+                openAiPanel()
+            }
+        }
+        val closeBtn = TextView(this).apply {
+            text = "✕"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            setPadding(dp(10f), dp(4f), dp(6f), dp(4f))
+            setOnClickListener { hidePanel() }
+        }
+        header.addView(fullBtn)
+        header.addView(closeBtn)
+        root.addView(header)
+
+        val answerTv = TextView(this).apply {
+            text = lastAnswerText
+            setTextColor(Color.WHITE)
+            textSize = 13f
+        }
+        panelAnswer = answerTv
+        val scroll = ScrollView(this).apply {
+            addView(answerTv, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        val scrollParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150f))
+        scrollParams.topMargin = dp(8f)
+        root.addView(scroll, scrollParams)
+
+        val inputRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val input = EditText(this).apply {
+            hint = "perintah..."
+            setHintTextColor(Color.argb(160, 255, 255, 255))
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(24f).toFloat()
+                setColor(Color.argb(40, 255, 255, 255))
+                setStroke(dp(1f).coerceAtLeast(1), Color.argb(120, 255, 255, 255))
+            }
+            setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND) {
+                    submitPanel()
+                    true
+                } else false
+            }
+        }
+        panelInput = input
+        inputRow.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val sendBtn = TextView(this).apply {
+            text = "Kirim"
+            setTextColor(Color.BLACK)
+            textSize = 14f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(24f).toFloat()
+                setColor(Color.WHITE)
+            }
+            setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
+            setOnClickListener { submitPanel() }
+        }
+        val sendParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        sendParams.leftMargin = dp(8f)
+        inputRow.addView(sendBtn, sendParams)
+        val rowParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        rowParams.topMargin = dp(10f)
+        root.addView(inputRow, rowParams)
+
+        val lp = WindowManager.LayoutParams(
+            resources.displayMetrics.widthPixels - dp(24f),
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            0,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(16f)
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
+        try {
+            windowManager.addView(root, lp)
+            panelView = root
+            panelShown = true
+            input.post { input.requestFocus() }
+        } catch (e: Exception) {
+            openAiPanel()
+        }
+    }
+
+    private fun hidePanel() {
+        try {
+            panelView?.let { wm?.removeView(it) }
+        } catch (e: Exception) { }
+        panelView = null
+        panelInput = null
+        panelAnswer = null
+        panelShown = false
+    }
+
+    private fun setPanelAnswer(t: String) {
+        lastAnswerText = t
+        panelAnswer?.text = t
+    }
+
+    private fun submitPanel() {
+        val q = panelInput?.text?.toString()?.trim().orEmpty()
+        if (q.isEmpty() || panelBusy) return
+        panelInput?.setText("")
+        panelBusy = true
+        setPanelAnswer("…")
+        panelScope.launch {
+            val ans = try {
+                askPanel(q)
+            } catch (e: Exception) {
+                "Maaf, terjadi kesalahan: " + (e.message ?: "error")
+            }
+            withContext(Dispatchers.Main) {
+                setPanelAnswer(ans)
+                panelBusy = false
+            }
+        }
+    }
+
+    private suspend fun askPanel(q: String): String {
+        val ctx: Context = this
+        val teachMatch = Regex("pelajari\\s*:\\s*(.+)", RegexOption.IGNORE_CASE).find(q)
+        if (teachMatch != null) {
+            val fact = teachMatch.groupValues[1].trim()
+            if (fact.isNotEmpty()) {
+                val list = loadLessonsSvc(ctx)
+                if (list.none { it.equals(fact, ignoreCase = true) }) {
+                    list.add(fact)
+                    saveLessonsSvc(ctx, list)
+                }
+            }
+            return "Siap, saya ingat: “$fact”"
+        }
+        val action = AgentCore.parse(q)
+        if (action is AgentAction.ForceCloud) {
+            val cloudAns = cloudAnswerText(ctx, q)
+            return if (cloudAns == null) "Cloud tidak bisa dihubungi. Periksa internet dan kunci API kamu."
+            else "(dari cloud) " + cloudAns
+        }
+        if (action != null) {
+            return AgentCore.execute(ctx, action) { page -> openUiPage(page) }
+        }
+        val bare = bareAppMatchSvc(ctx, q)
+        if (bare != null) {
+            try {
+                val intent = packageManager.getLaunchIntentForPackage(bare.packageName)
+                if (intent != null) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                }
+            } catch (e: Exception) { }
+            return "Membuka ${bare.label}."
+        }
+        val cfg = CloudLlm.load(ctx)
+        val sourceApi = (ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+            .getString("as_source", "lokal") ?: "lokal") == "api"
+        var answer: String? = null
+        var usedCloud = false
+        val selected = LocalLlm.selectedModel(ctx)
+        if (LocalLlm.isModelReady(ctx, selected)) {
+            try {
+                val sys = buildSysPromptSvc(ctx)
+                val sampler = samplerForSvc(ctx)
+                var full = ""
+                LocalLlm.generate(ctx, sys, sampler.first, sampler.second, sampler.third, q) { chunk -> full += chunk }
+                val cleaned = stripThinkingSvc(full).trim()
+                if (!looksLikeLocalFailureSvc(cleaned)) answer = cleaned
+            } catch (e: Throwable) {
+                answer = null
+            }
+        }
+        if (answer == null && CloudLlm.usable(cfg) && (sourceApi || cfg.auto)) {
+            val cloudAns = cloudAnswerText(ctx, q)
+            if (cloudAns != null) {
+                answer = cloudAns
+                usedCloud = true
+            }
+        }
+        if (answer == null) {
+            return "AI lokal tidak bisa menjawab dan cloud belum siap. Unduh model atau atur Cloud API di Pengaturan › Asisten."
+        }
+        var out = if (usedCloud) "(dari cloud) " + answer else answer
+        val autoLearn = ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+            .getBoolean("as_auto_learn", true)
+        if (autoLearn) {
+            val fact = AgentCore.extractFact(q)
+            if (fact != null) {
+                val list = loadLessonsSvc(ctx)
+                if (list.none { it.equals(fact, ignoreCase = true) }) {
+                    list.add(fact)
+                    saveLessonsSvc(ctx, list)
+                    out += "\n(Siap, saya ingat.)"
+                }
+            }
+        }
+        return out
+    }
+
+    private suspend fun cloudAnswerText(ctx: Context, q: String): String? {
+        val cfg = CloudLlm.load(ctx)
+        if (!CloudLlm.usable(cfg)) return null
+        val sys = buildSysPromptSvc(ctx)
+        return CloudLlm.chat(cfg, sys, "Balas selalu dalam Bahasa Indonesia.\n\n" + q)
+    }
+
+    private fun openUiPage(page: String) {
+        when (page) {
+            "pengaturan" -> openSettingsUi()
+            "asisten" -> openAiPanel()
+        }
+    }
+
+    private fun openSettingsUi() {
+        SettingsOpenRequest.request()
+        val i = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(SettingsOpenRequest.EXTRA_OPEN_SETTINGS, true)
+        }
+        try { startActivity(i) } catch (e: Exception) { }
+    }
+
+    private fun buildSysPromptSvc(ctx: Context): String {
+        val p = ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+        val name = (p.getString("as_name", "Asisten") ?: "Asisten").ifBlank { "Asisten" }
+        val role = p.getString("as_role", "") ?: ""
+        val style = p.getString("as_style", "netral") ?: "netral"
+        val humor = p.getBoolean("as_humor", false)
+        val emoji = p.getBoolean("as_emoji", false)
+        val memory = p.getBoolean("as_memory", true)
+        val honest = p.getBoolean("as_honest", true)
+        val lessons = loadLessonsSvc(ctx)
+        val sb = StringBuilder()
+        sb.append("Kamu adalah ").append(name).append(", asisten pribadi di aplikasi LightOS.")
+        if (role.isNotBlank()) sb.append(" Peranmu: ").append(role).append(".")
+        sb.append(" Balas dalam Bahasa Indonesia yang natural, kecuali pengguna memakai bahasa lain.")
+        when (style) {
+            "formal" -> sb.append(" Gunakan gaya formal dan sopan.")
+            "santai" -> sb.append(" Gunakan gaya santai seperti teman, tapi tetap jelas.")
+            else -> sb.append(" Gunakan gaya hangat dan jelas.")
+        }
+        if (humor) sb.append(" Sesekali boleh bercanda ringan bila cocok.")
+        if (emoji) sb.append(" Kamu boleh memakai emoji secukupnya.") else sb.append(" Jangan memakai emoji.")
+        if (honest) sb.append(" Jika tidak tahu jawabannya, akui dengan jujur dan jangan mengarang.")
+        if (memory && lessons.isNotEmpty()) {
+            sb.append("\nHal berikut sudah kamu pelajari dari pengguna, anggap benar:")
+            lessons.take(30).forEach { sb.append("\n- ").append(it) }
+        }
+        return sb.toString()
+    }
+
+    private fun samplerForSvc(ctx: Context): Triple<Int, Double, Double> {
+        val t = ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+            .getString("as_temp", "sedang") ?: "sedang"
+        return when (t) {
+            "rendah" -> Triple(20, 0.85, 0.3)
+            "tinggi" -> Triple(60, 0.98, 1.1)
+            else -> Triple(40, 0.95, 0.8)
+        }
+    }
+
+    private fun loadLessonsSvc(ctx: Context): MutableList<String> {
+        val raw = ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+            .getString("as_lessons", "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+        val out = mutableListOf<String>()
+        for (i in 0 until arr.length()) out.add(arr.optString(i))
+        return out.filter { it.isNotBlank() }.toMutableList()
+    }
+
+    private fun saveLessonsSvc(ctx: Context, list: List<String>) {
+        ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).edit()
+            .putString("as_lessons", JSONArray(list).toString()).apply()
+    }
+
+    private fun bareAppMatchSvc(ctx: Context, q: String): LauncherApp? {
+        var t = q.trim().trimEnd('.', '!', ',')
+        if (t.length < 2 || t.length > 26) return null
+        if (t.contains("?") || t.contains("\n")) return null
+        val stripped = t.removePrefix("tolong ").trim()
+        if (stripped.isNotEmpty() && stripped.length >= 2 && stripped.split(Regex("\\s+")).size <= 3) t = stripped
+        val words = t.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.isEmpty() || words.size > 3) return null
+        val first = words[0].lowercase()
+        val questionWords = setOf(
+            "apa", "apakah", "bagaimana", "kenapa", "mengapa", "siapa", "kapan",
+            "dimana", "di", "bisakah", "dapatkah", "jelaskan", "ceritakan", "buatkan", "carikan"
+        )
+        if (first in questionWords) return null
+        val apps = loadLauncherApps(ctx)
+        apps.firstOrNull { it.label.equals(t, ignoreCase = true) }?.let { return it }
+        if (t.length >= 3) {
+            apps.firstOrNull { it.label.startsWith(t, ignoreCase = true) }?.let { return it }
+        }
+        return null
+    }
+
+    private fun stripThinkingSvc(text: String): String {
+        var t = Regex("<think>.*?</think>", RegexOption.DOT_MATCHES_ALL).replace(text, "")
+        val idx = t.indexOf("<think>")
+        if (idx >= 0) t = t.substring(0, idx)
+        return t
+    }
+
+    private fun looksLikeLocalFailureSvc(ans: String): Boolean {
+        val a = ans.trim().lowercase()
+        if (a.isEmpty()) return true
+        if (a.length > 320) return false
+        val markers = listOf(
+            "saya tidak bisa", "saya tidak dapat", "tidak dapat membantu", "tidak bisa membantu",
+            "saya tidak tahu", "tidak tahu bagaimana", "di luar kemampuan saya", "tidak memiliki akses",
+            "tidak memiliki informasi", "tidak dapat memberikan", "tidak bisa memberikan",
+            "i cannot", "i can't", "i am unable", "as an ai language", "i don't have access",
+            "i do not have access", "i'm sorry, but"
+        )
+        return markers.any { a.contains(it) }
     }
 
     private fun openAiPanel() {

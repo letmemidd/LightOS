@@ -846,6 +846,13 @@ fun LightOSScreen() {
             com.letmemidd.lightos.AiPanelRequest.pending.value = false
         }
     }
+    val openSettingsReq by com.letmemidd.lightos.SettingsOpenRequest.pending.collectAsState()
+    LaunchedEffect(openSettingsReq) {
+        if (openSettingsReq) {
+            view = LpView.Config
+            com.letmemidd.lightos.SettingsOpenRequest.pending.value = false
+        }
+    }
     var detailReturnView by remember { mutableStateOf(LpView.Tools) }
     var permRefresh by remember { mutableStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
