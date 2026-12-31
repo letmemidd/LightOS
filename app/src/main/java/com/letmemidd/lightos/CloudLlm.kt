@@ -30,6 +30,7 @@ object CloudLlm {
         Preset("gemini", "Google Gemini (AI Studio)", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash"),
         Preset("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
         Preset("groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+        Preset("nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1", "meta/llama-3.3-70b-instruct"),
         Preset("custom", "Kustom (URL sendiri)", "", "")
     )
 

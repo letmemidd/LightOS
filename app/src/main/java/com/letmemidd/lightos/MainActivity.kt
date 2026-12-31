@@ -15,6 +15,9 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(AiPanelRequest.EXTRA_OPEN_AI, false) == true) {
             AiPanelRequest.request()
         }
+        if (intent?.getBooleanExtra(SettingsOpenRequest.EXTRA_OPEN_SETTINGS, false) == true) {
+            SettingsOpenRequest.request()
+        }
         setContent {
             LightOSTheme {
                 LightOSScreen()
@@ -27,6 +30,9 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (intent.getBooleanExtra(AiPanelRequest.EXTRA_OPEN_AI, false)) {
             AiPanelRequest.request()
+        }
+        if (intent.getBooleanExtra(SettingsOpenRequest.EXTRA_OPEN_SETTINGS, false)) {
+            SettingsOpenRequest.request()
         }
     }
 }
