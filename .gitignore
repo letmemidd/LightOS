@@ -24,3 +24,6 @@ key.properties
 .DS_Store
 Thumbs.db
 *.log
+
+# sherpa-onnx AAR fetched by CI
+app/libs/
