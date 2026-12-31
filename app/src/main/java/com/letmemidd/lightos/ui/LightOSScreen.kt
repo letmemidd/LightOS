@@ -1741,7 +1741,7 @@ fun LightOSScreen() {
                         Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .padding(horizontal = zonePad, bottom = pageH * 0.0054f)
+                            .padding(start = zonePad, end = zonePad, bottom = pageH * 0.0054f)
                             .clipToBounds()
                     ) {
                         val screenH = maxHeight
