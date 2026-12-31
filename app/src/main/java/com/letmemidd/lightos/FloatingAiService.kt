@@ -1,17 +1,31 @@
 package com.letmemidd.lightos
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -120,7 +134,19 @@ class FloatingAiService : Service() {
     private var panelAnswer: TextView? = null
     private var panelInput: EditText? = null
     private var panelShown = false
-    private var panelBusy = false
+    @Volatile private var panelBusy = false
+    private var panelSendBtn: TextView? = null
+    private var panelMicBtn: TextView? = null
+    private var panelJob: Job? = null
+    private var panelTtsJob: Job? = null
+    private var panelTtsTrack: AudioTrack? = null
+    private var panelSysTts: TextToSpeech? = null
+    private var panelRecog: SpeechRecognizer? = null
+    @Volatile private var panelRecogListening = false
+    private var panelRec: AudioRecord? = null
+    private var panelRecJob: Job? = null
+    @Volatile private var panelListeningOwn = false
+    private val panelSamples = java.util.Collections.synchronizedList(mutableListOf<Float>())
     private var lastAnswerText: String = "Tanya apa saja, atau ketik nama aplikasi untuk membukanya."
     private val panelScope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO +
@@ -129,6 +155,17 @@ class FloatingAiService : Service() {
                 panelBusy = false
             }
     )
+
+    override fun onCreate() {
+        super.onCreate()
+        try {
+            panelSysTts = TextToSpeech(this) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    try { panelSysTts?.language = Locale.forLanguageTag("id-ID") } catch (e: Exception) { }
+                }
+            }
+        } catch (e: Throwable) { }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -150,6 +187,10 @@ class FloatingAiService : Service() {
     override fun onDestroy() {
         hidePanel()
         hideFab()
+        try { panelRecog?.destroy() } catch (e: Throwable) { }
+        panelRecog = null
+        try { panelSysTts?.shutdown() } catch (e: Throwable) { }
+        panelSysTts = null
         try { panelScope.cancel() } catch (e: Exception) { }
         FloatingAi.setEnabledPref(this, false)
         try {
@@ -394,6 +435,23 @@ class FloatingAiService : Service() {
             }
         }
         panelInput = input
+        val micBtn = TextView(this).apply {
+            text = "🎤"
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(24f).toFloat()
+                setColor(Color.argb(40, 255, 255, 255))
+                setStroke(dp(1f).coerceAtLeast(1), Color.argb(160, 255, 255, 255))
+            }
+            setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
+            setOnClickListener { togglePanelMic() }
+        }
+        panelMicBtn = micBtn
+        val micParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        micParams.rightMargin = dp(8f)
+        inputRow.addView(micBtn, micParams)
         inputRow.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val sendBtn = TextView(this).apply {
             text = "Kirim"
@@ -406,8 +464,9 @@ class FloatingAiService : Service() {
                 setColor(Color.WHITE)
             }
             setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
-            setOnClickListener { submitPanel() }
+            setOnClickListener { if (panelBusy) stopPanelGeneration() else submitPanel() }
         }
+        panelSendBtn = sendBtn
         val sendParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         sendParams.leftMargin = dp(8f)
         inputRow.addView(sendBtn, sendParams)
@@ -430,6 +489,8 @@ class FloatingAiService : Service() {
             windowManager.addView(root, lp)
             panelView = root
             panelShown = true
+            updateSendBtn()
+            updateMicBtn()
             input.post { input.requestFocus() }
         } catch (e: Exception) {
             openAiPanel()
@@ -437,13 +498,43 @@ class FloatingAiService : Service() {
     }
 
     private fun hidePanel() {
+        stopPanelGeneration()
+        stopPanelTts()
+        stopPanelListening(false)
         try {
             panelView?.let { wm?.removeView(it) }
         } catch (e: Exception) { }
         panelView = null
         panelInput = null
         panelAnswer = null
+        panelSendBtn = null
+        panelMicBtn = null
         panelShown = false
+    }
+
+    private fun updateSendBtn() {
+        val b = panelSendBtn ?: return
+        val busyNow = panelBusy
+        b.text = if (busyNow) "Berhenti" else "Kirim"
+        b.setTextColor(if (busyNow) Color.WHITE else Color.BLACK)
+        val r = 24f * resources.displayMetrics.density
+        b.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = r
+            setColor(if (busyNow) Color.argb(215, 205, 40, 40) else Color.WHITE)
+        }
+    }
+
+    private fun updateMicBtn() {
+        val b = panelMicBtn ?: return
+        val listening = panelListeningOwn || panelRecogListening
+        b.text = if (listening) "■" else "🎤"
+        b.setTextColor(if (listening) Color.argb(255, 255, 120, 120) else Color.WHITE)
+    }
+
+    private fun stopPanelGeneration() {
+        stopPanelTts()
+        try { panelJob?.cancel() } catch (e: Exception) { }
     }
 
     private fun setPanelAnswer(t: String) {
@@ -454,26 +545,273 @@ class FloatingAiService : Service() {
     private fun submitPanel() {
         val q = panelInput?.text?.toString()?.trim().orEmpty()
         if (q.isEmpty() || panelBusy) return
+        stopPanelListening(false)
+        stopPanelTts()
         panelInput?.setText("")
         panelBusy = true
+        updateSendBtn()
         setPanelAnswer("…")
-        panelScope.launch {
+        panelJob = panelScope.launch {
             var okAsk = false
-            val ans = try {
-                val r = askPanel(q)
+            var cancelled = false
+            var ans: String? = null
+            try {
+                ans = askPanel(q)
                 okAsk = true
-                r
+            } catch (e: CancellationException) {
+                cancelled = true
+                throw e
             } catch (e: Throwable) {
                 try { LocalLlm.probe(applicationContext, "panel: ask failed " + (e.message ?: e.javaClass.simpleName)) } catch (ignored: Exception) { }
-                "Maaf, terjadi kesalahan: " + (e.message ?: "error")
+                ans = "Maaf, terjadi kesalahan: " + (e.message ?: "error")
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main) {
+                    if (cancelled) {
+                        val cur = panelAnswer?.text?.toString()?.trim().orEmpty()
+                        setPanelAnswer(if (cur.isEmpty() || cur == "…") "…dihentikan." else cur + " …dihentikan.")
+                    } else if (ans != null) {
+                        setPanelAnswer(ans!!)
+                    }
+                    panelBusy = false
+                    panelJob = null
+                    updateSendBtn()
+                    // Handled answers are not crashes: drop stage markers so
+                    // Pengaturan does not show a stale "probe crash" warning.
+                    if (okAsk) LocalLlm.clearProbe(applicationContext)
+                    if (okAsk && ans != null) speakPanel(ans!!)
+                }
             }
-            withContext(Dispatchers.Main) {
-                setPanelAnswer(ans)
-                panelBusy = false
-                // Handled answers are not crashes: drop stage markers so
-                // Pengaturan does not show a stale "probe crash" warning.
-                if (okAsk) LocalLlm.clearProbe(applicationContext)
+        }
+    }
+
+    /** Reads the answer aloud with the same voice settings as the app page. */
+    private fun speakPanel(text: String) {
+        try {
+            if (text.isBlank()) return
+            val p = getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+            if (!p.getBoolean("ai_voice_on", true)) return
+            val rate = p.getFloat("as_rate", 1f)
+            if (OwnTts.isReady(this)) {
+                stopPanelTts()
+                panelTtsJob = panelScope.launch {
+                    try {
+                        val (samples, r) = OwnTts.synthesize(applicationContext, text, rate)
+                        if (samples.isEmpty()) return@launch
+                        val track = AudioTrack(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build(),
+                            AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                                .setSampleRate(r)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .build(),
+                            samples.size * 4,
+                            AudioTrack.MODE_STREAM,
+                            AudioManager.AUDIO_SESSION_ID_GENERATE
+                        )
+                        panelTtsTrack = track
+                        track.play()
+                        var off = 0
+                        while (off < samples.size) {
+                            val n = track.write(samples, off, samples.size - off, AudioTrack.WRITE_BLOCKING)
+                            if (n <= 0) break
+                            off += n
+                        }
+                        try { track.stop() } catch (e: Exception) { }
+                        try { track.release() } catch (e: Exception) { }
+                        if (panelTtsTrack === track) panelTtsTrack = null
+                    } catch (e: Exception) { }
+                }
+            } else {
+                val tts = panelSysTts ?: return
+                try {
+                    tts.setSpeechRate(rate)
+                    tts.setPitch(p.getFloat("as_pitch", 1f))
+                    val voiceName = p.getString("as_voice_name", "") ?: ""
+                    if (voiceName.isNotEmpty()) {
+                        tts.voices?.firstOrNull { it.name == voiceName }?.let { tts.voice = it }
+                    }
+                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "lightos-panel")
+                } catch (e: Exception) { }
             }
+        } catch (e: Throwable) { }
+    }
+
+    private fun stopPanelTts() {
+        try { panelTtsJob?.cancel() } catch (e: Exception) { }
+        panelTtsJob = null
+        try { panelTtsTrack?.stop() } catch (e: Exception) { }
+        try { panelTtsTrack?.release() } catch (e: Exception) { }
+        panelTtsTrack = null
+        try { panelSysTts?.stop() } catch (e: Exception) { }
+    }
+
+    // ---- panel microphone: own offline ASR first, system recognizer fallback ----
+
+    private fun togglePanelMic() {
+        if (panelListeningOwn) {
+            stopOwnPanelRecording(true)
+            return
+        }
+        if (panelRecogListening) {
+            try { panelRecog?.stopListening() } catch (e: Exception) { }
+            panelRecogListening = false
+            updateMicBtn()
+            setPanelAnswer("Mendengarkan dibatalkan.")
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            setPanelAnswer("Izin mikrofon belum aktif. Buka LightOS sekali, ketuk ikon mikrofon di kolom AI, lalu izinkan akses mikrofon — setelah itu mikrofon panel bisa dipakai.")
+            return
+        }
+        if (OwnAsr.isReady(this)) startOwnPanelRecording() else startSysPanelListening()
+    }
+
+    private fun stopPanelListening(transcribeOwn: Boolean) {
+        if (panelListeningOwn) stopOwnPanelRecording(transcribeOwn)
+        if (panelRecogListening) {
+            try { panelRecog?.stopListening() } catch (e: Exception) { }
+            panelRecogListening = false
+            updateMicBtn()
+        }
+    }
+
+    private fun startOwnPanelRecording() {
+        val rate = 16000
+        val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        if (minBuf <= 0) {
+            setPanelAnswer("Mikrofon tidak bisa dibuka di perangkat ini.")
+            return
+        }
+        val rec = try {
+            AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 2)
+        } catch (t: Throwable) {
+            setPanelAnswer("Mikrofon gagal dibuka: " + (t.message ?: t.javaClass.simpleName))
+            return
+        }
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            try { rec.release() } catch (e: Exception) { }
+            setPanelAnswer("Mikrofon tidak bisa dibuka di perangkat ini.")
+            return
+        }
+        synchronized(panelSamples) { panelSamples.clear() }
+        panelRec = rec
+        panelListeningOwn = true
+        try {
+            rec.startRecording()
+        } catch (t: Throwable) {
+            panelListeningOwn = false
+            panelRec = null
+            try { rec.release() } catch (e: Exception) { }
+            updateMicBtn()
+            setPanelAnswer("Mikrofon gagal dimulai: " + (t.message ?: t.javaClass.simpleName))
+            return
+        }
+        updateMicBtn()
+        setPanelAnswer("🎤 Mendengarkan… ketuk ■ untuk berhenti.")
+        panelRecJob = panelScope.launch {
+            val buf = ShortArray(1600)
+            while (panelListeningOwn && panelSamples.size < 480000) {
+                val n = rec.read(buf, 0, buf.size)
+                if (n > 0) {
+                    synchronized(panelSamples) {
+                        for (i in 0 until n) panelSamples.add(buf[i] / 32768f)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopOwnPanelRecording(transcribeIt: Boolean) {
+        val rec = panelRec
+        panelListeningOwn = false
+        try { panelRecJob?.cancel() } catch (e: Exception) { }
+        panelRecJob = null
+        try { rec?.stop() } catch (e: Exception) { }
+        try { rec?.release() } catch (e: Exception) { }
+        panelRec = null
+        updateMicBtn()
+        if (!transcribeIt) return
+        val samples = synchronized(panelSamples) { FloatArray(panelSamples.size) { panelSamples[it] } }
+        synchronized(panelSamples) { panelSamples.clear() }
+        if (samples.size < 8000) {
+            setPanelAnswer("Terlalu singkat, bicara lebih lama.")
+            return
+        }
+        setPanelAnswer("Mengenali suara offline…")
+        panelScope.launch {
+            try {
+                val text = OwnAsr.transcribe(applicationContext, samples)
+                panelInput?.post {
+                    if (text.isNotEmpty()) {
+                        panelInput?.setText(text)
+                        panelInput?.setSelection(text.length)
+                        submitPanel()
+                    } else {
+                        setPanelAnswer("Suara tidak dikenali, coba bicara lebih jelas.")
+                    }
+                }
+            } catch (e: Throwable) {
+                panelAnswer?.post { setPanelAnswer("Gagal mengenali: " + (e.message ?: "error")) }
+            }
+        }
+    }
+
+    private fun startSysPanelListening() {
+        try {
+            if (panelRecog == null) {
+                if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                    setPanelAnswer("Layanan suara sistem tidak tersedia. Unduh model suara offline di Pengaturan › Asisten › Suara, atau ketik perintahnya.")
+                    return
+                }
+                panelRecog = SpeechRecognizer.createSpeechRecognizer(this)
+                panelRecog?.setRecognitionListener(panelRecogListener)
+            }
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            }
+            panelRecog?.startListening(intent)
+            panelRecogListening = true
+            updateMicBtn()
+            setPanelAnswer("🎤 Mendengarkan… ketuk ■ untuk berhenti.")
+        } catch (t: Throwable) {
+            panelRecogListening = false
+            updateMicBtn()
+            setPanelAnswer("Mikrofon gagal dimulai: " + (t.message ?: t.javaClass.simpleName))
+        }
+    }
+
+    private val panelRecogListener = object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) { }
+        override fun onBeginningOfSpeech() { }
+        override fun onRmsChanged(rmsdB: Float) { }
+        override fun onBufferReceived(buffer: ByteArray?) { }
+        override fun onEndOfSpeech() { }
+        override fun onEvent(eventType: Int, params: Bundle?) { }
+        override fun onError(error: Int) {
+            panelRecogListening = false
+            updateMicBtn()
+            setPanelAnswer("Suara tidak dikenali (kode " + error + "). Coba bicara lebih jelas atau ketik perintahnya.")
+        }
+        override fun onResults(results: Bundle?) {
+            panelRecogListening = false
+            updateMicBtn()
+            val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+            if (text.isNotEmpty()) {
+                panelInput?.setText(text)
+                panelInput?.setSelection(text.length)
+                submitPanel()
+            } else {
+                setPanelAnswer("Suara tidak dikenali, coba bicara lebih jelas.")
+            }
+        }
+        override fun onPartialResults(partialResults: Bundle?) {
+            val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+            if (text.isNotEmpty()) panelInput?.setText(text)
         }
     }
 
@@ -495,6 +833,7 @@ class FloatingAiService : Service() {
         val action = AgentCore.parse(q)
         if (action is AgentAction.ForceCloud) {
             val cloudAns = cloudAnswerText(ctx, q)
+            if (!currentCoroutineContext().isActive) throw CancellationException("panel stopped")
             return if (cloudAns == null) "Cloud tidak bisa dihubungi. Periksa internet, kunci API, dan nama model kamu." +
                 (CloudLlm.lastError()?.let { " (" + it + ")" } ?: "")
             else "(dari cloud) " + cloudAns
@@ -502,6 +841,8 @@ class FloatingAiService : Service() {
         if (action != null) {
             return try {
                 AgentCore.execute(ctx, action) { page -> openUiPage(page) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 "Perintah gagal dijalankan: " + (t.message ?: "error")
             }
@@ -537,8 +878,11 @@ class FloatingAiService : Service() {
                     if (snap.isNotEmpty()) panelAnswer?.post { panelAnswer?.text = snap }
                 }
                 try { LocalLlm.probe(ctx, "panel: after generate") } catch (ignored: Exception) { }
+                if (!currentCoroutineContext().isActive) throw CancellationException("panel stopped")
                 val cleaned = stripThinkingSvc(full).trim()
                 if (!looksLikeLocalFailureSvc(cleaned)) answer = cleaned
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 answer = null
             }
@@ -546,6 +890,7 @@ class FloatingAiService : Service() {
         if (answer == null && CloudLlm.usable(cfg) && (sourceApi || cfg.auto)) {
             try { LocalLlm.probe(ctx, "panel: before cloud") } catch (ignored: Exception) { }
             val cloudAns = cloudAnswerText(ctx, q)
+            if (!currentCoroutineContext().isActive) throw CancellationException("panel stopped")
             if (cloudAns != null) {
                 answer = cloudAns
                 usedCloud = true
