@@ -97,6 +97,7 @@ object LocalLlm {
     private var loadedModelId: String = ""
     private var conversation: Conversation? = null
     private var conversationKey: String = ""
+    private var injectedKey: String = ""
 
     fun modelById(id: String): LlmModel = MODELS.firstOrNull { it.id == id }
         ?: MODELS.first { it.id == DEFAULT_MODEL_ID }
@@ -233,32 +234,29 @@ object LocalLlm {
                 }
                 conversation = null
                 conversationKey = ""
-                probe(ctx, "tahap: membuat Contents dan Sampler")
-                val sysContents = Contents.of(systemInstruction.take(12000))
-                // NOTE: no explicit SamplerConfig. On the target device
-                // (MediaTek, LiteRT-LM 0.20/0.21 CPU) createConversation
-                // with an explicit sampler dies natively, while defaults
-                // succeed (bisect ladder, v1.2.18). The model file's own
-                // default sampling is used; the Kreativitas setting does
-                // not alter it anymore.
+                // No system instruction and no explicit SamplerConfig on
+                // create: both poison native paths on the target device
+                // (sampler kills createConversation; a system prompt kills
+                // the first send's prefill across CPU/GPU backends). The
+                // system text is injected at the head of the first user
+                // message instead (see below), preserving persona/lessons.
                 probe(ctx, "tahap: sebelum createConversation(native)")
                 try {
-                    conversation = eng.createConversation(
-                        ConversationConfig(
-                            systemInstruction = sysContents
-                        )
-                    )
+                    conversation = eng.createConversation(ConversationConfig())
                 } catch (t: Throwable) {
                     conversation = null
                     conversationKey = ""
                     throw IllegalStateException("Percakapan model gagal dibuat: " + (t.message ?: t.javaClass.simpleName), t)
                 }
-                probe(ctx, "tahap: sesudah createConversation, sebelum token pertama")
+                probe(ctx, "tahap: sesudah createConversation, sysChars=" + systemInstruction.length + " userChars=" + prompt.length)
                 conversationKey = key
+                injectedKey = ""
             }
             val conv = conversation ?: throw IllegalStateException("Conversation tidak tersedia")
+            val toSend = if (injectedKey != conversationKey) systemInstruction.take(12000) + "\n\n" + prompt else prompt
+            injectedKey = conversationKey
             var firstChunk = true
-            conv.sendMessageAsync(prompt).collect { msg ->
+            conv.sendMessageAsync(toSend).collect { msg ->
                 if (firstChunk) { firstChunk = false; probe(ctx, "tahap: token pertama keluar") }
                 onChunk(msg.toString())
             }
@@ -277,13 +275,13 @@ object LocalLlm {
         checkRam(ctx, model)
         val config = EngineConfig(
             modelPath = file.absolutePath,
-            backend = Backend.GPU(),
+            backend = Backend.CPU(threadCount = 1),
             cacheDir = ctx.cacheDir.absolutePath,
-            maxNumTokens = 1024
+            maxNumTokens = 4096
         )
         var eng: Engine? = null
         try {
-            probe(ctx, "tahap: sebelum Engine() backend GPU")
+            probe(ctx, "tahap: sebelum Engine() backend CPU-1thread")
             eng = Engine(config)
             probe(ctx, "tahap: sesudah Engine(), sebelum initialize()")
             eng.initialize()
