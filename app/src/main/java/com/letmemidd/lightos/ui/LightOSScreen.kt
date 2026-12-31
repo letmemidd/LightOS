@@ -2580,22 +2580,27 @@ fun LightOSScreen() {
                                             .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
                                             .padding(horizontal = 14.dp, vertical = 11.dp),
                                         decorationBox = { inner ->
-                                            Box(Modifier.fillMaxWidth()) {
-                                                if (drawerQuery.isEmpty()) {
-                                                    Text("Cari aplikasi…", color = GrayDim, fontSize = 14.sp, fontFamily = appFont)
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Box(Modifier.weight(1f)) {
+                                                    if (drawerQuery.isEmpty()) {
+                                                        Text("Cari aplikasi…", color = GrayDim, fontSize = 14.sp, fontFamily = appFont)
+                                                    }
+                                                    inner()
                                                 }
-                                                inner()
                                                 if (drawerQuery.isNotEmpty()) {
                                                     Text(
                                                         "✕",
-                                                        color = GrayDim,
-                                                        fontSize = 14.sp,
+                                                        color = Color.White.copy(alpha = 0.85f),
+                                                        fontSize = 16.sp,
+                                                        fontWeight = FontWeight.Bold,
                                                         fontFamily = appFont,
                                                         modifier = Modifier
-                                                            .align(Alignment.CenterEnd)
                                                             .clip(CircleShape)
                                                             .clickable { drawerQuery = "" }
-                                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                            .padding(horizontal = 10.dp, vertical = 4.dp)
                                                     )
                                                 }
                                             }
