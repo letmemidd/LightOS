@@ -371,6 +371,28 @@ private fun loadAsFloat(ctx: Context, key: String, def: Float): Float =
     lightosPrefs(ctx).getFloat(key, def)
 private fun saveAsFloat(ctx: Context, key: String, v: Float) =
     lightosPrefs(ctx).edit().putFloat(key, v).apply()
+private fun bareAppMatch(ctx: Context, q: String): LauncherApp? {
+    var t = q.trim().trimEnd('.', '!', ',')
+    if (t.length < 2 || t.length > 26) return null
+    if (t.contains("?") || t.contains("\n")) return null
+    val stripped = t.removePrefix("tolong ").trim()
+    if (stripped.isNotEmpty() && stripped.length >= 2 && stripped.split(Regex("\\s+")).size <= 3) t = stripped
+    val words = t.split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (words.isEmpty() || words.size > 3) return null
+    val first = words[0].lowercase()
+    val questionWords = setOf(
+        "apa", "apakah", "bagaimana", "kenapa", "mengapa", "siapa", "kapan",
+        "dimana", "di", "bisakah", "dapatkah", "jelaskan", "ceritakan", "buatkan", "carikan"
+    )
+    if (first in questionWords) return null
+    val apps = loadLauncherApps(ctx)
+    apps.firstOrNull { it.label.equals(t, ignoreCase = true) }?.let { return it }
+    if (t.length >= 3) {
+        apps.firstOrNull { it.label.startsWith(t, ignoreCase = true) }?.let { return it }
+    }
+    return null
+}
+
 private fun friendlyVoiceName(raw: String, idx: Int): String {
     val last = raw.substringAfterLast('.').trim()
     val tokens = last.split('-', '_', ' ').map { it.trim() }.filter { it.isNotEmpty() }
@@ -1405,8 +1427,12 @@ fun LightOSScreen() {
             // directly and answer through the normal reply path;
             // everything else falls through to chat below unchanged.
             val agentAction = if (teachMatch == null) AgentCore.parse(q) else null
+            val bareApp = if (teachMatch == null && agentAction == null) bareAppMatch(ctx, q) else null
             if (agentAction is AgentAction.ForceCloud) {
                 startCloudAnswer(agentAction.question)
+            } else if (bareApp != null) {
+                launchLauncherApp(ctx, bareApp)
+                startAnswer(q, "Membuka ${bareApp.label}.")
             } else if (agentAction != null) {
                 scope.launch {
                     val reply = withContext(Dispatchers.IO) {
@@ -2554,10 +2580,25 @@ fun LightOSScreen() {
                                             .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
                                             .padding(horizontal = 14.dp, vertical = 11.dp),
                                         decorationBox = { inner ->
-                                            if (drawerQuery.isEmpty()) {
-                                                Text("Cari aplikasi…", color = GrayDim, fontSize = 14.sp, fontFamily = appFont)
+                                            Box(Modifier.fillMaxWidth()) {
+                                                if (drawerQuery.isEmpty()) {
+                                                    Text("Cari aplikasi…", color = GrayDim, fontSize = 14.sp, fontFamily = appFont)
+                                                }
+                                                inner()
+                                                if (drawerQuery.isNotEmpty()) {
+                                                    Text(
+                                                        "✕",
+                                                        color = GrayDim,
+                                                        fontSize = 14.sp,
+                                                        fontFamily = appFont,
+                                                        modifier = Modifier
+                                                            .align(Alignment.CenterEnd)
+                                                            .clip(CircleShape)
+                                                            .clickable { drawerQuery = "" }
+                                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
                                             }
-                                            inner()
                                         }
                                     )
                                     Spacer(Modifier.height(6.dp))
