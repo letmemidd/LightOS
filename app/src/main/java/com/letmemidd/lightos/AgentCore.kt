@@ -1,0 +1,414 @@
+package com.letmemidd.lightos
+
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.os.BatteryManager
+import android.provider.AlarmClock
+import com.letmemidd.lightos.launcher.loadLauncherApps
+import org.json.JSONArray
+import java.util.Calendar
+
+/**
+ * Fase 1 agent foundation (v1.2.35): a deterministic Indonesian
+ * command router plus a small tool registry the assistant can execute
+ * directly (open pages/apps, timer, alarm, torch, calculate, notes,
+ * battery/clock info). Unmatched input falls through to the normal
+ * LLM/mock answering path, so chat behaviour is unchanged. A future
+ * rung can let the LLM emit these same actions as structured output.
+ */
+sealed class AgentAction {
+    data class Page(val id: String) : AgentAction()
+    data class OpenApp(val query: String) : AgentAction()
+    data class Timer(val seconds: Int) : AgentAction()
+    data class Alarm(val hour: Int, val minute: Int) : AgentAction()
+    data class Torch(val on: Boolean) : AgentAction()
+    data class Calc(val expr: String) : AgentAction()
+    data class NoteSave(val text: String) : AgentAction()
+    object NoteList : AgentAction()
+    object BatteryInfo : AgentAction()
+    object TimeInfo : AgentAction()
+    object DateInfo : AgentAction()
+}
+
+object AgentCore {
+
+    fun parse(raw: String): AgentAction? {
+        val q = raw.trim()
+        if (q.isEmpty()) return null
+        val s = q.lowercase()
+
+        // Torch
+        if (s.contains("senter")) {
+            if (s.contains("matikan") || s.contains("padamkan") ||
+                s.contains("mati") || s.contains("off")
+            ) return AgentAction.Torch(false)
+            if (s.contains("nyalakan") || s.contains("hidupkan") ||
+                s.contains("nyala") || s.contains("on")
+            ) return AgentAction.Torch(true)
+        }
+
+        // Timer: "timer 5 menit", "pasang timer 30 detik", ...
+        val timerMatch = Regex("""(?:timer|hitung mundur)[^0-9]*(\d+)\s*(detik|menit|jam)""").find(s)
+        if (timerMatch != null) {
+            val v = timerMatch.groupValues[1].toIntOrNull() ?: 0
+            val sec = when (timerMatch.groupValues[2]) {
+                "menit" -> v * 60
+                "jam" -> v * 3600
+                else -> v
+            }
+            if (sec in 1..86400) return AgentAction.Timer(sec)
+        }
+
+        // Alarm: "alarm jam 7 pagi", "alarm 06:30", "setel alarm pukul 5 sore"
+        if (s.contains("alarm")) {
+            val colon = Regex("""(\d{1,2})[:.](\d{2})""").find(s)
+            val jam = Regex("""jam\s+(\d{1,2})(?:\s+(pagi|siang|sore|malam))?""").find(s)
+            val bare = Regex("""alarm\s+(\d{1,2})(?!\d)""").find(s)
+            var hour: Int? = null
+            var minute = 0
+            var period: String? = null
+            if (colon != null) {
+                hour = colon.groupValues[1].toIntOrNull()
+                minute = colon.groupValues[2].toIntOrNull() ?: 0
+                period = when {
+                    s.contains("malam") -> "malam"
+                    s.contains("sore") -> "sore"
+                    s.contains("siang") -> "siang"
+                    s.contains("pagi") -> "pagi"
+                    else -> null
+                }
+            } else if (jam != null) {
+                hour = jam.groupValues[1].toIntOrNull()
+                period = jam.groupValues[2].takeIf { it.isNotEmpty() }
+            } else if (bare != null) {
+                hour = bare.groupValues[1].toIntOrNull()
+            }
+            if (hour != null) {
+                var h = hour
+                when (period) {
+                    "malam" -> h = if (h == 12) 0 else if (h < 12) h + 12 else h
+                    "sore", "siang" -> if (h < 12) h += 12
+                    "pagi" -> if (h == 12) h = 0
+                }
+                if (h in 0..23 && minute in 0..59) return AgentAction.Alarm(h, minute)
+            }
+        }
+
+        // Notes: list first, then save
+        if (s.contains("catatan") &&
+            (s.contains("lihat") || s.contains("tampilkan") || s.contains("daftar") || s.contains("apa saja"))
+        ) {
+            return AgentAction.NoteList
+        }
+        val noteMatch = Regex("""^(?:catat|tulis catatan)\s*[:\-]?\s+(.+)$""", RegexOption.IGNORE_CASE)
+            .find(q)
+        if (noteMatch != null) {
+            val text = noteMatch.groupValues[1].trim()
+            if (text.isNotEmpty()) return AgentAction.NoteSave(text)
+        }
+
+        // Calculator: "hitung 12*8+3", "12 kali 8", "berapa 100 bagi 4"
+        val calcExpr = extractCalc(s)
+        if (calcExpr != null) return AgentAction.Calc(calcExpr)
+
+        // Device info
+        if (s.contains("baterai") &&
+            (s.contains("berapa") || s.contains("level") || s.contains("persen") ||
+                s.contains("%") || s.contains("isi"))
+        ) return AgentAction.BatteryInfo
+        if (s.contains("jam berapa") || s.contains("pukul berapa") ||
+            s.contains("sekarang jam") || s.contains("jam sekarang")
+        ) return AgentAction.TimeInfo
+        if (s.contains("tanggal berapa") || s.contains("hari ini tanggal") ||
+            s.contains("hari apa tanggal")
+        ) return AgentAction.DateInfo
+
+        // LightOS pages
+        val opensLike = s.startsWith("buka ") || s.startsWith("bukakan ") ||
+            s.startsWith("ke ") || s.startsWith("pergi ke ")
+        if (opensLike && s.contains("pengaturan")) return AgentAction.Page("pengaturan")
+        if (opensLike && s.contains("asisten")) return AgentAction.Page("asisten")
+
+        // Open a device app: "buka whatsapp", "jalankan kamera"
+        val openMatch = Regex("""^(?:buka|bukakan|jalankan|luncurkan|open)\s+(.+)$""").find(s)
+        if (openMatch != null) {
+            var query = openMatch.groupValues[1].trim()
+            query = query.removePrefix("aplikasi ").trim()
+            query = query.removeSuffix(" dong").trim().removeSuffix(" ya").trim()
+            if (query.length >= 2) return AgentAction.OpenApp(query)
+        }
+
+        return null
+    }
+
+    private fun extractCalc(s: String): String? {
+        var e = s.trim()
+        val prefixes = listOf("hitunglah", "hitung", "kalkulasi", "berapa hasil", "berapa")
+        for (p in prefixes) {
+            if (e.startsWith("$p ")) {
+                e = e.removePrefix(p).trim()
+                break
+            }
+        }
+        e = e.replace(" kali ", "*").replace(" tambah ", "+")
+            .replace(" kurang ", "-").replace(" bagi ", "/")
+            .replace("×", "*").replace("÷", "/").replace("−", "-")
+        // Decimal comma between digits -> dot
+        e = Regex("""(\d),(\d)""").replace(e) { m -> m.groupValues[1] + "." + m.groupValues[2] }
+        if (!Regex("""^[0-9][0-9.+\-*/() ]*[+\-*/][0-9.+\-*/() ]*$""").matches(e)) return null
+        // Require at least one binary operator with operands on both sides
+        if (!Regex("""\d\s*[+\-*/]\s*[\d(]""").containsMatchIn(e)) return null
+        // Reject obvious non-expressions (long digit runs with dashes, e.g. phone numbers)
+        if (e.count { it == '-' } >= 2 && e.none { it == '+' || it == '*' || it == '/' }) return null
+        return e
+    }
+
+    // ---- execution ----
+
+    fun execute(ctx: Context, action: AgentAction, navigate: (String) -> Unit): String {
+        return when (action) {
+            is AgentAction.Page -> {
+                navigate(action.id)
+                if (action.id == "pengaturan") "Membuka Pengaturan." else "Membuka Asisten."
+            }
+            is AgentAction.OpenApp -> openApp(ctx, action.query)
+            is AgentAction.Timer -> setTimer(ctx, action.seconds)
+            is AgentAction.Alarm -> setAlarm(ctx, action.hour, action.minute)
+            is AgentAction.Torch -> setTorch(ctx, action.on)
+            is AgentAction.Calc -> {
+                val v = evalCalc(action.expr)
+                if (v == null) "Maaf, hitungan itu tidak bisa saya kerjakan."
+                else "Hasilnya ${formatNumber(v)}."
+            }
+            is AgentAction.NoteSave -> saveNote(ctx, action.text)
+            AgentAction.NoteList -> listNotes(ctx)
+            AgentAction.BatteryInfo -> batteryInfo(ctx)
+            AgentAction.TimeInfo -> timeInfo()
+            AgentAction.DateInfo -> dateInfo()
+        }
+    }
+
+    private fun openApp(ctx: Context, query: String): String {
+        val apps = loadLauncherApps(ctx)
+        val found = apps.firstOrNull { it.label.equals(query, ignoreCase = true) }
+            ?: apps.firstOrNull { it.label.startsWith(query, ignoreCase = true) }
+            ?: apps.firstOrNull { it.label.contains(query, ignoreCase = true) }
+            ?: return "Aplikasi \u201c$query\u201d tidak ditemukan."
+        val intent = ctx.packageManager.getLaunchIntentForPackage(found.packageName)
+            ?: return "Aplikasi ${found.label} tidak bisa dibuka."
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            ctx.startActivity(intent)
+            "Membuka ${found.label}."
+        } catch (e: Exception) {
+            "Aplikasi ${found.label} tidak bisa dibuka."
+        }
+    }
+
+    private fun durLabel(sec: Int): String {
+        val h = sec / 3600
+        val m = (sec % 3600) / 60
+        val s = sec % 60
+        val parts = mutableListOf<String>()
+        if (h > 0) parts.add("$h jam")
+        if (m > 0) parts.add("$m menit")
+        if (s > 0 || parts.isEmpty()) parts.add("$s detik")
+        return parts.joinToString(" ")
+    }
+
+    private fun setTimer(ctx: Context, seconds: Int): String {
+        val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+            putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+            putExtra(AlarmClock.EXTRA_MESSAGE, "Timer LightOS")
+            putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            ctx.startActivity(intent)
+            "Timer ${durLabel(seconds)} dimulai."
+        } catch (e: Exception) {
+            "Tidak bisa memasang timer di perangkat ini."
+        }
+    }
+
+    private fun setAlarm(ctx: Context, hour: Int, minute: Int): String {
+        val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+            putExtra(AlarmClock.EXTRA_HOUR, hour)
+            putExtra(AlarmClock.EXTRA_MINUTES, minute)
+            putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            ctx.startActivity(intent)
+            "Alarm disetel pukul ${String.format("%02d:%02d", hour, minute)}."
+        } catch (e: Exception) {
+            "Tidak bisa menyetel alarm di perangkat ini."
+        }
+    }
+
+    private fun setTorch(ctx: Context, on: Boolean): String {
+        return try {
+            val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            var chosen: String? = null
+            for (id in cm.cameraIdList) {
+                val chars = cm.getCameraCharacteristics(id)
+                val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) ?: false
+                if (!hasFlash) continue
+                val facing = chars.get(CameraCharacteristics.LENS_FACING)
+                if (facing == CameraCharacteristics.LENS_FACING_BACK) {
+                    chosen = id
+                    break
+                }
+                if (chosen == null) chosen = id
+            }
+            val camId = chosen ?: return "Perangkat ini tidak punya lampu senter."
+            cm.setTorchMode(camId, on)
+            if (on) "Senter dinyalakan." else "Senter dimatikan."
+        } catch (e: Exception) {
+            "Senter gagal " + if (on) "dinyalakan" else "dimatikan" + " (" +
+                (e.message ?: "kamera sedang dipakai") + ")."
+        }
+    }
+
+    // ---- notes (local prefs) ----
+
+    private fun notesPrefs(ctx: Context) =
+        ctx.getSharedPreferences("lightos_agent", Context.MODE_PRIVATE)
+
+    private fun loadNotes(ctx: Context): MutableList<String> {
+        val raw = notesPrefs(ctx).getString("notes", "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+        val out = mutableListOf<String>()
+        for (i in 0 until arr.length()) out.add(arr.optString(i))
+        return out
+    }
+
+    private fun saveNote(ctx: Context, text: String): String {
+        val notes = loadNotes(ctx)
+        notes.add(text)
+        while (notes.size > 50) notes.removeAt(0)
+        val arr = JSONArray()
+        for (n in notes) arr.put(n)
+        notesPrefs(ctx).edit().putString("notes", arr.toString()).apply()
+        val shown = if (text.length > 80) text.take(80) + "…" else text
+        return "Dicatat: $shown"
+    }
+
+    private fun listNotes(ctx: Context): String {
+        val notes = loadNotes(ctx)
+        if (notes.isEmpty()) return "Belum ada catatan."
+        val sb = StringBuilder("Catatanmu:")
+        notes.forEachIndexed { idx, n -> sb.append("\n${idx + 1}. $n") }
+        return sb.toString()
+    }
+
+    // ---- device info ----
+
+    private fun batteryInfo(ctx: Context): String {
+        val sticky = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = sticky?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val status = sticky?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        if (level < 0 || scale <= 0) return "Level baterai tidak terbaca."
+        val pct = level * 100 / scale
+        val st = when (status) {
+            BatteryManager.BATTERY_STATUS_CHARGING -> "sedang mengisi daya"
+            BatteryManager.BATTERY_STATUS_FULL -> "penuh"
+            BatteryManager.BATTERY_STATUS_DISCHARGING -> "sedang dipakai"
+            else -> if (pct <= 20) "lemah" else "normal"
+        }
+        return "Baterai saat ini $pct% ($st)."
+    }
+
+    private fun timeInfo(): String {
+        val cal = Calendar.getInstance()
+        return "Sekarang pukul ${String.format("%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))}."
+    }
+
+    private fun dateInfo(): String {
+        val days = listOf("Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu")
+        val months = listOf(
+            "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+            "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+        )
+        val cal = Calendar.getInstance()
+        val dayName = days[(cal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
+        val monthName = months[cal.get(Calendar.MONTH).coerceIn(0, 11)]
+        return "Hari ini $dayName, ${cal.get(Calendar.DAY_OF_MONTH)} $monthName ${cal.get(Calendar.YEAR)}."
+    }
+
+    // ---- calculator ----
+
+    private class CalcParser(private val s: String) {
+        var pos = 0
+        private fun peek(): Char = if (pos < s.length) s[pos] else ' '
+        fun skip() {
+            while (pos < s.length && s[pos] == ' ') pos++
+        }
+        fun parseExpr(): Double {
+            var v = parseTerm()
+            while (true) {
+                skip()
+                when (peek()) {
+                    '+' -> { pos++; v += parseTerm() }
+                    '-' -> { pos++; v -= parseTerm() }
+                    else -> return v
+                }
+            }
+        }
+        fun parseTerm(): Double {
+            var v = parseFactor()
+            while (true) {
+                skip()
+                when (peek()) {
+                    '*' -> { pos++; v *= parseFactor() }
+                    '/' -> {
+                        pos++
+                        val d = parseFactor()
+                        v = if (d == 0.0) Double.NaN else v / d
+                    }
+                    else -> return v
+                }
+            }
+        }
+        fun parseFactor(): Double {
+            skip()
+            return when (peek()) {
+                '(' -> {
+                    pos++
+                    val v = parseExpr()
+                    skip()
+                    if (peek() == ')') pos++
+                    v
+                }
+                '-' -> { pos++; -parseFactor() }
+                '+' -> { pos++; parseFactor() }
+                else -> {
+                    val start = pos
+                    while (pos < s.length && (s[pos].isDigit() || s[pos] == '.')) pos++
+                    s.substring(start, pos).toDoubleOrNull() ?: Double.NaN
+                }
+            }
+        }
+    }
+
+    private fun evalCalc(expr: String): Double? {
+        val p = CalcParser(expr)
+        val v = p.parseExpr()
+        p.skip()
+        if (p.pos != expr.length) return null
+        if (v.isNaN() || v.isInfinite()) return null
+        return v
+    }
+
+    private fun formatNumber(v: Double): String {
+        val asLong = v.toLong()
+        if (v == asLong.toDouble() && kotlin.math.abs(v) < 1e15) return asLong.toString()
+        var t = String.format(java.util.Locale.US, "%.4f", v)
+        if (t.contains(".")) t = t.trimEnd('0').trimEnd('.')
+        return t
+    }
+}
