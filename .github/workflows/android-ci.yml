@@ -44,11 +44,7 @@ jobs:
       - name: Build debug APK and run unit tests
         run: |
           chmod +x gradlew
-          set +e
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace 2>&1 | tee build.log
-          code=${PIPESTATUS[0]}
-          grep -E "^e: |What went wrong" -A3 build.log | head -60 | sed 's/^/::error::/'
-          exit $code
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4

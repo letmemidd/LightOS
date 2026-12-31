@@ -221,7 +221,7 @@ object AgentCore {
 
     private fun setTimer(ctx: Context, seconds: Int): String {
         val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
-            putExtra(AlarmClock.EXTRA_SECONDS, seconds)
+            putExtra(AlarmClock.EXTRA_LENGTH, seconds)
             putExtra(AlarmClock.EXTRA_MESSAGE, "Timer LightOS")
             putExtra(AlarmClock.EXTRA_SKIP_UI, false)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -345,7 +345,7 @@ object AgentCore {
     private class CalcParser(private val s: String) {
         var pos = 0
         private fun peek(): Char = if (pos < s.length) s[pos] else ' '
-        private fun skip() {
+        fun skip() {
             while (pos < s.length && s[pos] == ' ') pos++
         }
         fun parseExpr(): Double {
