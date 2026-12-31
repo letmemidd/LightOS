@@ -144,6 +144,49 @@ object AgentCore {
         return null
     }
 
+    /**
+     * Fase 2 heuristic self-learning: extracts a durable fact from a
+     * first-person Indonesian statement, ready to store as a lesson.
+     * Deliberately conservative: statements only, never questions.
+     */
+    fun extractFact(raw: String): String? {
+        val q = raw.trim()
+        if (q.isEmpty() || q.contains("?")) return null
+        fun clean(t: String): String {
+            var v = t.trim().trimEnd('.', '!', ',')
+            if (v.length > 80) v = v.take(80).trim()
+            return v
+        }
+        val patterns = listOf(
+            Regex("""^nama saya\s+(.+)$""", RegexOption.IGNORE_CASE) to "Nama pengguna: %s",
+            Regex("""^saya tinggal di\s+(.+)$""", RegexOption.IGNORE_CASE) to "Tempat tinggal pengguna: %s",
+            Regex("""^tempat tinggal saya\s+(.+)$""", RegexOption.IGNORE_CASE) to "Tempat tinggal pengguna: %s",
+            Regex("""^saya tidak suka\s+(.+)$""", RegexOption.IGNORE_CASE) to "Pengguna tidak suka %s",
+            Regex("""^saya benci\s+(.+)$""", RegexOption.IGNORE_CASE) to "Pengguna tidak suka %s",
+            Regex("""^saya suka\s+(.+)$""", RegexOption.IGNORE_CASE) to "Pengguna suka %s",
+            Regex("""^makanan favorit saya\s+(.+)$""", RegexOption.IGNORE_CASE) to "Makanan favorit pengguna: %s",
+            Regex("""^favorit saya\s+(.+)$""", RegexOption.IGNORE_CASE) to "Favorit pengguna: %s",
+            Regex("""^pekerjaan saya\s+(.+)$""", RegexOption.IGNORE_CASE) to "Pekerjaan pengguna: %s",
+            Regex("""^saya bekerja sebagai\s+(.+)$""", RegexOption.IGNORE_CASE) to "Pekerjaan pengguna: %s",
+            Regex("""^saya adalah seorang\s+(.+)$""", RegexOption.IGNORE_CASE) to "Pekerjaan pengguna: %s"
+        )
+        for ((re, tpl) in patterns) {
+            val m = re.find(q)
+            if (m != null) {
+                val v = clean(m.groupValues[1])
+                if (v.length >= 2) return tpl.format(v)
+            }
+        }
+        val age = Regex("""^umur saya\s+(\d{1,3})\b""", RegexOption.IGNORE_CASE).find(q)
+        if (age != null) return "Umur pengguna: " + age.groupValues[1] + " tahun"
+        val remember = Regex("""^ingat(?:lah)?\s*[:\-]?\s+(.+)$""", RegexOption.IGNORE_CASE).find(q)
+        if (remember != null) {
+            val v = clean(remember.groupValues[1])
+            if (v.length >= 3) return v.replaceFirstChar { it.uppercase() }
+        }
+        return null
+    }
+
     private fun extractCalc(s: String): String? {
         var e = s.trim()
         val prefixes = listOf("hitunglah", "hitung", "kalkulasi", "berapa hasil", "berapa")

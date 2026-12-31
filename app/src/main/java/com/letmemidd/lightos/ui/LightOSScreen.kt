@@ -910,6 +910,7 @@ fun LightOSScreen() {
     var asRate by remember { mutableStateOf(loadAsFloat(ctx, "as_rate", 1f)) }
     var asPitch by remember { mutableStateOf(loadAsFloat(ctx, "as_pitch", 1f)) }
     var asMemory by remember { mutableStateOf(loadAsBool(ctx, "as_memory", true)) }
+    var asAutoLearn by remember { mutableStateOf(loadAsBool(ctx, "as_auto_learn", true)) }
     var asOffer by remember { mutableStateOf(loadAsBool(ctx, "as_offer", true)) }
     var asHonest by remember { mutableStateOf(loadAsBool(ctx, "as_honest", true)) }
     var asLocalOnly by remember { mutableStateOf(loadAsBool(ctx, "as_local_only", true)) }
@@ -1068,6 +1069,14 @@ fun LightOSScreen() {
                 full = stripAsThinking(full).trim()
                 completed = true
                 if (full.isEmpty()) failed = "Model tidak menghasilkan jawaban. Coba tanya dengan cara lain."
+                if (failed == null && asAutoLearn) {
+                    val fact = AgentCore.extractFact(q)
+                    if (fact != null && lessons.none { it.equals(fact, ignoreCase = true) }) {
+                        lessons = lessons + fact
+                        saveAsLessons(ctx, lessons)
+                        full += "\n(Siap, saya ingat.)"
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -1311,10 +1320,19 @@ fun LightOSScreen() {
                     startAnswer(q, reply)
                 }
             } else {
-                val useReal = asSource != "api" && LocalLlm.isModelReady(ctx, LocalLlm.modelById(asModelId))
+                val useReal = teachMatch == null && asSource != "api" && LocalLlm.isModelReady(ctx, LocalLlm.modelById(asModelId))
                 if (useReal) {
                     startRealAnswer(q)
                 } else {
+                    var justLearned = false
+                    if (teachMatch == null && asAutoLearn) {
+                        val fact = AgentCore.extractFact(q)
+                        if (fact != null && lessons.none { it.equals(fact, ignoreCase = true) }) {
+                            lessons = lessons + fact
+                            saveAsLessons(ctx, lessons)
+                            justLearned = true
+                        }
+                    }
                     val answer = if (teachMatch != null && asMemory) {
                         val fact = teachMatch.groupValues[1].trim()
                         if (lessons.none { it.equals(fact, ignoreCase = true) }) {
@@ -1325,7 +1343,7 @@ fun LightOSScreen() {
                     } else {
                         aiMockAnswer(q, lessons, asStyle, asHumor, asEmoji, asMemory, asOffer, asHonest)
                     }
-                    startAnswer(q, answer)
+                    startAnswer(q, answer + if (justLearned) " (Siap, saya ingat.)" else "")
                 }
             }
         }
@@ -3208,6 +3226,12 @@ fun LightOSScreen() {
                                         item {
                                             SettingsToggleRow("Ingatan Aktif", if (asMemory) "Aktif" else "Mati", asMemory, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 asMemory = !asMemory; saveAsBool(ctx, "as_memory", asMemory)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Belajar Otomatis", if (asAutoLearn) "Aktif" else "Mati", asAutoLearn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                asAutoLearn = !asAutoLearn; saveAsBool(ctx, "as_auto_learn", asAutoLearn)
+                                                setStrip(if (asAutoLearn) "Belajar otomatis aktif" else "Belajar otomatis mati")
                                             }
                                         }
                                         item {

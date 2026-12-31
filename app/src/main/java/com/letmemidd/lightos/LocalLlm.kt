@@ -269,7 +269,20 @@ object LocalLlm {
             // replies without re-attaching a system instruction (the
             // path that killed earlier builds). Persona/lessons stay
             // out for now; reintroduce once this rung is stable.
-            val toSend = "Balas selalu dalam Bahasa Indonesia.\n\n" + prompt
+            // Memory rung (Fase 2, v1.2.36): persona + lessons from
+            // the system prompt are injected at the head of the first
+            // user message of each conversation. Attaching a system
+            // instruction at create time proved fatal on this device in
+            // every earlier backend, so the prompt head remains the
+            // delivery path. The language prefix stays on every turn.
+            // A changed lesson set changes conversationKey, so the next
+            // message starts a fresh conversation with updated memory.
+            val sysPart = systemInstruction.take(3500)
+            val toSend = if (injectedKey != conversationKey && sysPart.isNotBlank()) {
+                "Balas selalu dalam Bahasa Indonesia.\n\n" + sysPart + "\n\n" + prompt
+            } else {
+                "Balas selalu dalam Bahasa Indonesia.\n\n" + prompt
+            }
             injectedKey = conversationKey
             // Blocking send (v1.2.27): the async Flow path is removed.
             // v1.2.26 died inside sendMessageAsync before any chunk on a
