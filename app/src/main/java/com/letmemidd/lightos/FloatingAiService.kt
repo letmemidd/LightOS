@@ -122,7 +122,13 @@ class FloatingAiService : Service() {
     private var panelShown = false
     private var panelBusy = false
     private var lastAnswerText: String = "Tanya apa saja, atau ketik nama aplikasi untuk membukanya."
-    private val panelScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val panelScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO +
+            CoroutineExceptionHandler { _, e ->
+                try { LocalLlm.probe(applicationContext, "panel: uncaught " + (e.message ?: e.javaClass.simpleName)) } catch (ignored: Exception) { }
+                panelBusy = false
+            }
+    )
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -205,6 +211,7 @@ class FloatingAiService : Service() {
             setStroke((2 * density).toInt().coerceAtLeast(1), Color.argb(150, 255, 255, 255))
         }
         val view = ImageView(this).apply {
+            alpha = 0.55f
             setImageResource(R.drawable.ic_robot_head)
             scaleType = ImageView.ScaleType.CENTER
             background = bg
@@ -453,7 +460,8 @@ class FloatingAiService : Service() {
         panelScope.launch {
             val ans = try {
                 askPanel(q)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                try { LocalLlm.probe(applicationContext, "panel: ask failed " + (e.message ?: e.javaClass.simpleName)) } catch (ignored: Exception) { }
                 "Maaf, terjadi kesalahan: " + (e.message ?: "error")
             }
             withContext(Dispatchers.Main) {
@@ -465,6 +473,7 @@ class FloatingAiService : Service() {
 
     private suspend fun askPanel(q: String): String {
         val ctx: Context = this
+        try { LocalLlm.probe(ctx, "panel: ask start") } catch (ignored: Exception) { }
         val teachMatch = Regex("pelajari\\s*:\\s*(.+)", RegexOption.IGNORE_CASE).find(q)
         if (teachMatch != null) {
             val fact = teachMatch.groupValues[1].trim()
@@ -484,7 +493,11 @@ class FloatingAiService : Service() {
             else "(dari cloud) " + cloudAns
         }
         if (action != null) {
-            return AgentCore.execute(ctx, action) { page -> openUiPage(page) }
+            return try {
+                AgentCore.execute(ctx, action) { page -> openUiPage(page) }
+            } catch (t: Throwable) {
+                "Perintah gagal dijalankan: " + (t.message ?: "error")
+            }
         }
         val bare = bareAppMatchSvc(ctx, q)
         if (bare != null) {
@@ -508,7 +521,9 @@ class FloatingAiService : Service() {
                 val sys = buildSysPromptSvc(ctx)
                 val sampler = samplerForSvc(ctx)
                 var full = ""
+                try { LocalLlm.probe(ctx, "panel: before generate") } catch (ignored: Exception) { }
                 LocalLlm.generate(ctx, sys, sampler.first, sampler.second, sampler.third, q) { chunk -> full += chunk }
+                try { LocalLlm.probe(ctx, "panel: after generate") } catch (ignored: Exception) { }
                 val cleaned = stripThinkingSvc(full).trim()
                 if (!looksLikeLocalFailureSvc(cleaned)) answer = cleaned
             } catch (e: Throwable) {
@@ -516,6 +531,7 @@ class FloatingAiService : Service() {
             }
         }
         if (answer == null && CloudLlm.usable(cfg) && (sourceApi || cfg.auto)) {
+            try { LocalLlm.probe(ctx, "panel: before cloud") } catch (ignored: Exception) { }
             val cloudAns = cloudAnswerText(ctx, q)
             if (cloudAns != null) {
                 answer = cloudAns
