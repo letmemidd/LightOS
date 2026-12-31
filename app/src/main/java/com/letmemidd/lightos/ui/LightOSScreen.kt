@@ -1030,6 +1030,23 @@ fun LightOSScreen() {
     DisposableEffect(recognizer) {
         onDispose { try { recognizer?.destroy() } catch (e: Exception) { } }
     }
+    // On-device recognizer (v1.2.31): inline listening inside the
+    // app with no Google voice-activity overlay, when the platform
+    // provides an on-device speech pack for this device. When it
+    // does not, onMic falls back to the system speech activity.
+    val onDeviceRecog = remember(permRefresh) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)
+        ) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx)
+        } else {
+            null
+        }
+    }
+    DisposableEffect(onDeviceRecog) {
+        onDispose { try { onDeviceRecog?.destroy() } catch (e: Exception) { } }
+    }
+
     val recogListener = remember {
         object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { }
@@ -1082,6 +1099,7 @@ fun LightOSScreen() {
 
     val onMic: () -> Unit = {
         if (aiListening) {
+            try { onDeviceRecog?.stopListening() } catch (e: Exception) { }
             aiListening = false
         } else if (!hasRuntimePermission(ctx, Manifest.permission.RECORD_AUDIO)) {
             requestRuntimePermission(ctx, Manifest.permission.RECORD_AUDIO)
@@ -1092,8 +1110,14 @@ fun LightOSScreen() {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             }
             try {
-                aiListening = true
-                speechLauncher.launch(intent)
+                if (onDeviceRecog != null) {
+                    onDeviceRecog.setRecognitionListener(recogListener)
+                    onDeviceRecog.startListening(intent)
+                    aiListening = true
+                } else {
+                    aiListening = true
+                    speechLauncher.launch(intent)
+                }
             } catch (e: Exception) {
                 aiListening = false
                 Toast.makeText(ctx, "Mic gagal dimulai: " + (e.message ?: "error"), Toast.LENGTH_SHORT).show()
