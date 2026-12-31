@@ -1020,7 +1020,7 @@ fun LightOSScreen() {
         }
     }
 
-    val recognizer = remember {
+    val recognizer = remember(permRefresh) {
         if (SpeechRecognizer.isRecognitionAvailable(ctx)) {
             SpeechRecognizer.createSpeechRecognizer(ctx)
         } else {
@@ -1071,6 +1071,7 @@ fun LightOSScreen() {
                 aiListening = true
             } catch (e: Exception) {
                 aiListening = false
+                Toast.makeText(ctx, "Mic gagal dimulai: " + (e.message ?: "error"), Toast.LENGTH_SHORT).show()
             }
         }
     }
