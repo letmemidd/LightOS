@@ -190,6 +190,25 @@ class AgentToolsTest {
     }
 
     @Test
+    fun keyboardSwipeResolvesCorners() {
+        val kb = com.letmemidd.lightos.ui.KbLayout
+        val q = kb.lettersRow1[0]
+        assertEquals("1", kb.resolveSwipe(q, 50f, -10f, 20f))
+        assertEquals("1", kb.resolveSwipe(q, 5f, -60f, 20f))
+        assertNull(kb.resolveSwipe(q, 3f, 3f, 20f))
+        // w has no top-left corner character.
+        assertNull(kb.resolveSwipe(kb.lettersRow1[1], -60f, 0f, 20f))
+        // m swipe down gives !
+        val m = kb.lettersRow3[6]
+        assertEquals("!", kb.resolveSwipe(m, 0f, 60f, 20f))
+        assertEquals(10, kb.numbers.size)
+        assertEquals(10, kb.lettersRow1.size)
+        assertEquals(9, kb.lettersRow2.size)
+        assertTrue(kb.symbolsRow2.any { it.main == "\\" })
+        assertTrue(kb.numbers.all { it.main.length == 1 })
+    }
+
+    @Test
     fun plannerHintsAreAgentSpecific() {
         assertTrue(AgentProfiles.plannerHint("openclaw")!!.contains("operator"))
         assertTrue(AgentProfiles.plannerHint("hermes")!!.contains("perencana"))
