@@ -20,13 +20,13 @@ import java.util.zip.ZipInputStream
  * are kept capped and later queried through [relevantExcerpts] so they
  * fit the small local-model context.
  */
-object DocumentReader {
+data class AttachedDocument(
+    val name: String,
+    val text: String,
+    val truncated: Boolean
+)
 
-    data class AttachedDocument(
-        val name: String,
-        val text: String,
-        val truncated: Boolean
-    )
+object DocumentReader {
 
     private const val MAX_BYTES = 3_000_000
     private const val MAX_CHARS = 60_000
