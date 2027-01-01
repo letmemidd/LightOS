@@ -20,35 +20,6 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.lifecycle.setViewTreeViewModelStoreOwner
-import androidx.savedstate.SavedStateRegistry
-import androidx.savedstate.SavedStateRegistryController
-import androidx.savedstate.SavedStateRegistryOwner
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 
 /**
  * System keyboard (v1.2.64): LightOS as a regular Android IME, so it
@@ -72,21 +43,24 @@ class LightKeyboardService : InputMethodService() {
         getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
     }
     private var wm: WindowManager? = null
-    private var floatView: ComposeView? = null
-    private var floatOwners: ImeOwners? = null
+    private var floatView: ImeKeyboardView? = null
     private var floatLp: WindowManager.LayoutParams? = null
-    private var inputOwners: ImeOwners? = null
+    private var dockPad: ImeKeyboardView? = null
+    private var floatPad: ImeKeyboardView? = null
+    private var rootIsDummy = false
     private var floatingFailed = false
     private var createdInputView: View? = null
-    private var previewState by mutableStateOf("")
-    private var voiceState by mutableStateOf(false)
-    private var glidePreviewState by mutableStateOf("")
-    private var snippetsState by mutableStateOf<List<String>>(emptyList())
+    private var glideOn = true
+    // v1.2.81: plain vars (the IME pad is now plain Views; state is
+    // pushed into it via pushPadState instead of Compose state).
+    private var previewState = ""
+    private var voiceState = false
+    private var snippetsState: List<String> = emptyList()
     private val imeUndoStack = mutableListOf<ImeUndo>()
-    private var learnedState by mutableStateOf<List<String>>(emptyList())
-    private var bigramsState by mutableStateOf<Map<String, List<String>>>(emptyMap())
-    private var trigramsState by mutableStateOf<Map<String, List<String>>>(emptyMap())
-    private var pendingCorr by mutableStateOf<String?>(null)
+    private var learnedState: List<String> = emptyList()
+    private var bigramsState: Map<String, List<String>> = emptyMap()
+    private var trigramsState: Map<String, List<String>> = emptyMap()
+    private var pendingCorr: String? = null
     private var pendingCorrLen = 0
     private var curWord = ""
     private var prevWord = ""
@@ -103,81 +77,122 @@ class LightKeyboardService : InputMethodService() {
         bigramsState = KbLearn.loadBigrams(this)
         trigramsState = KbLearn.loadTrigrams(this)
         snippetsState = KbSnippets.load(this)
+        glideOn = prefs.getBoolean("kb_glide", true)
     }
 
+    // v1.2.81: floating (overlay) is the default for unset prefs, as
+    // requested ("keyboard overlay, jangan menggeser tampilan layar").
     private fun useFloating(): Boolean =
-        !floatingFailed && prefs.getBoolean("kb_sys_floating", false)
+        !floatingFailed && prefs.getBoolean("kb_sys_floating", true)
 
-    private fun heightFraction(): Float =
-        prefs.getFloat("kb_height_frac", 0.32f).coerceIn(0.18f, 0.62f)
+    private fun heightFraction(): Float = kbHeightFraction(this)
 
     private fun density(): Float = resources.displayMetrics.density
 
     override fun onCreateInputView(): View {
         val view: View = if (useFloating()) {
-            val (cv, owners) = imeComposeView(this) {
-                Box(Modifier.fillMaxWidth().height(2.dp).background(Color.Transparent))
-            }
-            trackInputOwners(owners)
-            cv
+            rootIsDummy = true
+            dummyView()
         } else {
-            dockedView()
+            makeDockedRoot()
         }
         createdInputView = view
         return view
     }
 
-    private fun trackInputOwners(owners: ImeOwners) {
-        val old = inputOwners
-        inputOwners = owners
-        // v1.2.79: ComposeView creates its window recomposer from the
-        // IME window's root view (LinearLayout parentPanel) and looks
-        // up the ViewTreeLifecycleOwner from that root upward. Owners
-        // set only on the ComposeView itself are below the root and
-        // are never found there ("ViewTreeLifecycleOwner not found
-        // from ... parentPanel"). Mirror the owners onto the window
-        // decor view before the input view is attached.
-        installOwnersOnImeWindow(owners)
-        if (old != null && old !== owners) {
-            try { old.destroy() } catch (ignored: Exception) { }
+    private fun dummyView(): View {
+        val v = View(this)
+        v.layoutParams = android.view.ViewGroup.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            (2 * density()).toInt().coerceAtLeast(1)
+        )
+        return v
+    }
+
+    private fun makeDockedRoot(): ImeKeyboardView {
+        val p = makePad()
+        dockPad = p
+        applyDockedHeight(p)
+        createdInputView = p
+        rootIsDummy = false
+        return p
+    }
+
+    private fun ensureInputRoot() {
+        val floating = useFloating()
+        if (floating && !rootIsDummy) {
+            try {
+                val d = dummyView()
+                createdInputView = d
+                setInputView(d)
+                rootIsDummy = true
+            } catch (ignored: Exception) { }
+        } else if (!floating && rootIsDummy) {
+            try { setInputView(makeDockedRoot()) } catch (ignored: Exception) { }
         }
     }
 
-    private fun installOwnersOnImeWindow(owners: ImeOwners) {
-        try {
-            val decor = window?.window?.decorView ?: return
-            decor.setViewTreeLifecycleOwner(owners)
-            decor.setViewTreeSavedStateRegistryOwner(owners)
-            decor.setViewTreeViewModelStoreOwner(owners)
-        } catch (ignored: Exception) {
-        }
+    private fun dockHeightPx(): Int =
+        (resources.displayMetrics.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
+
+    private fun applyDockedHeight(pad: ImeKeyboardView) {
+        pad.layoutParams = android.view.ViewGroup.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT, dockHeightPx()
+        )
+    }
+
+    private fun persistDockedHeight() {
+        val pad = dockPad ?: return
+        val h = pad.layoutParams?.height ?: return
+        val dm = resources.displayMetrics
+        prefs.edit()
+            .putFloat("kb_height_frac2", (h.toFloat() / dm.heightPixels).coerceIn(0.18f, 0.62f))
+            .apply()
+    }
+
+    private fun resizeDockedBy(dyPx: Float) {
+        val pad = dockPad ?: return
+        val dm = resources.displayMetrics
+        val minH = (180 * dm.density).toInt()
+        val maxH = (dm.heightPixels * 0.62f).toInt()
+        val lp = pad.layoutParams ?: android.view.ViewGroup.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT, dockHeightPx()
+        )
+        lp.height = (lp.height + dyPx).toInt().coerceIn(minH, maxH)
+        pad.layoutParams = lp
+        try { pad.requestLayout() } catch (ignored: Exception) { }
     }
 
     override fun onDestroy() {
         hideFloating()
-        try {
-            val decor = window?.window?.decorView
-            decor?.setViewTreeLifecycleOwner(null)
-            decor?.setViewTreeSavedStateRegistryOwner(null)
-            decor?.setViewTreeViewModelStoreOwner(null)
-        } catch (ignored: Exception) {
-        }
-        try { inputOwners?.destroy() } catch (ignored: Exception) { }
-        inputOwners = null
         super.onDestroy()
     }
 
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
-        inputOwners?.let { installOwnersOnImeWindow(it) }
         super.onStartInputView(info, restarting)
-        refreshPreview()
+        glideOn = prefs.getBoolean("kb_glide", true)
         learnedState = KbLearn.loadWords(this)
         bigramsState = KbLearn.loadBigrams(this)
         trigramsState = KbLearn.loadTrigrams(this)
         snippetsState = KbSnippets.load(this)
         pendingCorr = null
+        refreshPreview()
         resetTracker()
+        ensureInputRoot()
+        // Numeric/phone/date fields start on the symbols page.
+        val initialPage = when (info?.inputType?.and(android.view.inputmethod.EditorInfo.TYPE_MASK_CLASS)) {
+            android.view.inputmethod.EditorInfo.TYPE_CLASS_NUMBER,
+            android.view.inputmethod.EditorInfo.TYPE_CLASS_PHONE,
+            android.view.inputmethod.EditorInfo.TYPE_CLASS_DATETIME -> 1
+            else -> 0
+        }
+        try { dockPad?.resetForInput(initialPage) } catch (ignored: Exception) { }
+        try { floatPad?.resetForInput(initialPage) } catch (ignored: Exception) { }
         if (useFloating()) showFloating()
+        if (prefs.getBoolean("kb_hide_physical", false) && hasPhysicalKeyboard()) {
+            try { requestHideSelf(0) } catch (ignored: Exception) { }
+        }
+        pushPadState()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -190,36 +205,26 @@ class LightKeyboardService : InputMethodService() {
         super.onWindowHidden()
     }
 
-    private fun dockedView(): ComposeView {
-        val (view, owners) = imeComposeView(this) { ImeDockedPad() }
-        trackInputOwners(owners)
-        return view
-    }
-
-    private fun dummyInputView(): ComposeView {
-        val (cv, owners) = imeComposeView(this) {
-            Box(Modifier.fillMaxWidth().height(2.dp).background(Color.Transparent))
-        }
-        trackInputOwners(owners)
-        return cv
-    }
-
-    /** v1.2.80: tap on the move handle toggles docked <-> floating. */
+    /** v1.2.81: tap on the move handle toggles docked <-> floating. */
     private fun toggleFloatMode() {
-        val target = !prefs.getBoolean("kb_sys_floating", false)
+        val target = !prefs.getBoolean("kb_sys_floating", true)
         prefs.edit().putBoolean("kb_sys_floating", target).commit()
         floatingFailed = false
         if (target) {
-            try {
-                val dummy = dummyInputView()
-                createdInputView = dummy
-                setInputView(dummy)
-            } catch (ignored: Exception) { }
+            if (!rootIsDummy) {
+                try {
+                    val d = dummyView()
+                    createdInputView = d
+                    setInputView(d)
+                    rootIsDummy = true
+                } catch (ignored: Exception) { }
+            }
             if (floatView == null && !floatingFailed) showFloating()
         } else {
             hideFloating()
-            try { setInputView(dockedView()) } catch (ignored: Exception) { }
+            try { setInputView(makeDockedRoot()) } catch (ignored: Exception) { }
         }
+        pushPadState()
     }
 
     private fun showFloating() {
@@ -231,7 +236,7 @@ class LightKeyboardService : InputMethodService() {
             val oneHandMode = prefs.getInt("kb_onehand", 0)
             val widthPx = if (oneHandMode != 0) (fullW * 0.72f).toInt().coerceAtLeast(1) else fullW
             val heightPx = (dm.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
-            val (view, owners) = imeComposeView(this) { ImeFloatingPad() }
+            val view = makePad()
             // v1.2.80: a TYPE_INPUT_METHOD window without a valid IME
             // token may render but never receive touches on some OEMs
             // (keyboard visible, keys dead). Require the token and fall
@@ -239,7 +244,7 @@ class LightKeyboardService : InputMethodService() {
             val imeToken = window?.window?.decorView?.windowToken ?: createdInputView?.windowToken
             if (imeToken == null) {
                 floatingFailed = true
-                try { setInputView(dockedView()) } catch (ignored: Exception) { }
+                try { setInputView(makeDockedRoot()) } catch (ignored: Exception) { }
                 return
             }
             val lp = WindowManager.LayoutParams(
@@ -259,27 +264,23 @@ class LightKeyboardService : InputMethodService() {
             }
             manager.addView(view, lp)
             floatView = view
-            floatOwners = owners
+            floatPad = view
             floatLp = lp
+            view.setFloatingChrome(true)
         } catch (e: Exception) {
             // Some OEMs reject IME-token windows; fall back to docked.
             floatingFailed = true
-            try { setInputView(dockedView()) } catch (ignored: Exception) { }
+            try { setInputView(makeDockedRoot()) } catch (ignored: Exception) { }
         }
     }
 
     private fun hideFloating() {
         releaseRecognizer()
         val view = floatView ?: return
-        val owners = floatOwners
         floatView = null
-        floatOwners = null
+        floatPad = null
         floatLp = null
         try { wm?.removeView(view) } catch (e: Exception) { }
-        // The floating pad view is discarded after removal, so its
-        // lifecycle may be destroyed here (unlike the IME input view,
-        // which the system reuses on the next show).
-        try { owners?.destroy() } catch (ignored: Exception) { }
     }
 
     private fun moveFloatBy(dxPx: Float, dyPx: Float) {
@@ -310,12 +311,15 @@ class LightKeyboardService : InputMethodService() {
 
     private fun refreshPreview() {
         try {
-            val ic = currentInputConnection ?: return
-            val req = ExtractedTextRequest().apply { token = (SystemClock.uptimeMillis() % 100000).toInt() }
-            val et = ic.getExtractedText(req, 0)
-            val text = et?.text?.toString()
-            if (!text.isNullOrEmpty()) previewState = text
+            val ic = currentInputConnection
+            if (ic != null) {
+                val req = ExtractedTextRequest().apply { token = (SystemClock.uptimeMillis() % 100000).toInt() }
+                val et = ic.getExtractedText(req, 0)
+                val text = et?.text?.toString()
+                if (!text.isNullOrEmpty()) previewState = text
+            }
         } catch (e: Exception) { }
+        pushPadState()
     }
 
     private fun scheduleRefresh() {
@@ -327,9 +331,14 @@ class LightKeyboardService : InputMethodService() {
         val partial = KbSuggest.currentPartial(previewState)
         try {
             if (partial.isNotEmpty()) ic.deleteSurroundingText(partial.length, 0)
-            ic.commitText(word + " ", 1)
-            curWord = ""
-            learnWord(word)
+            val addSpace = prefs.getBoolean("kb_sugg_space", true)
+            ic.commitText(if (addSpace) word + " " else word, 1)
+            if (addSpace) {
+                curWord = ""
+                learnWord(word)
+            } else {
+                curWord = word.lowercase()
+            }
         } catch (e: Exception) { }
         scheduleRefresh()
     }
@@ -429,6 +438,12 @@ class LightKeyboardService : InputMethodService() {
     private fun typeInsert(text: String) {
         when {
             text == " " -> {
+                // v1.2.81: optional "space accepts the correction"
+                // (Unexpected Keyboard's autocomplete-with-space).
+                if (prefs.getBoolean("kb_autocomplete_space", false) && pendingCorr != null) {
+                    acceptCorrection()
+                    return
+                }
                 // Safe autocorrect (v1.2.68): never rewrite silently —
                 // offer the correction as a suggestion chip instead.
                 pendingCorr = null
@@ -621,228 +636,97 @@ class LightKeyboardService : InputMethodService() {
         }
     }
 
-    // ---- Compose pads ----
+    // ---- IME pad (plain Views, v1.2.81) ----
 
-    @Composable
-    private fun ImeFloatingPad() {
-        val dm = resources.displayMetrics
-        val heightDp = (dm.heightPixels / dm.density * heightFraction()).dp
-        KeyboardPad(
-            Modifier.fillMaxWidth().height(heightDp),
-            fontFamily = FontFamily.Default,
-            showNumbers = prefs.getBoolean("kb_numbers", true),
-            onInsert = { typeInsert(it) },
-            onBackspace = { doBackspace() },
-            onEnter = { doEnter() },
-            onClose = { hideKeyboard() },
-            onPaste = { pasteClipboard() },
-            onVoice = { toggleVoice() },
-            previewText = if (glidePreviewState.isNotEmpty()) glidePreviewState else previewState,
-            showPreview = prefs.getBoolean("kb_preview", true),
-            suggestions = (listOfNotNull(pendingCorr) +
-                KbSuggest.suggestionsFor(previewState, learnedState, bigramsState, trigramsState))
-                .distinct().take(3),
-            onSuggestion = { w -> if (w == pendingCorr) acceptCorrection() else replaceSuggestion(w) },
-            learnedWords = learnedState,
-            onGlideWord = if (prefs.getBoolean("kb_glide", true)) ({ w: String ->
+    private fun makePad(): ImeKeyboardView {
+        val pad = ImeKeyboardView(this)
+        pad.host = object : ImePadHost {
+            override fun onInsert(text: String) = typeInsert(text)
+            override fun onBackspace() = doBackspace()
+            override fun onEnter() = doEnter()
+            override fun onClose() = hideKeyboard()
+            override fun onPaste() = pasteClipboard()
+            override fun onVoiceToggle() = toggleVoice()
+            override fun onUndo() = imeUndo()
+            override fun onSuggestion(word: String) {
+                if (word == pendingCorr) acceptCorrection() else replaceSuggestion(word)
+            }
+            override fun onSnippet(text: String) =
+                typeInsert(if (text.endsWith(" ")) text else text + " ")
+            override fun onSnippetRemove(text: String) {
+                KbSnippets.remove(this@LightKeyboardService, text)
+                snippetsState = KbSnippets.load(this@LightKeyboardService)
+                pushPadState()
+            }
+            override fun onGlideWord(word: String) {
                 try {
                     if (curWord.isNotEmpty()) {
                         currentInputConnection?.deleteSurroundingText(curWord.length, 0)
                     }
                 } catch (e: Exception) { }
                 curWord = ""
-                typeInsert(w + " ")
-            }) else null,
-            onPasteNext = { pasteNextHistory() },
-            onCursorLeft = { moveCursor(-1) },
-            onCursorRight = { moveCursor(1) },
-            onGlidePreview = { glidePreviewState = it ?: "" },
-            lightTheme = prefs.getBoolean("kb_theme_light", false),
-            fontScale = prefs.getFloat("kb_font_scale", 1f),
-            onUndo = { imeUndo() },
-            snippets = snippetsState,
-            onSnippet = { typeInsert(it) },
-            onSnippetRemove = { snip ->
-                KbSnippets.remove(this@LightKeyboardService, snip)
-                snippetsState = KbSnippets.load(this@LightKeyboardService)
-            },
-            onPreviewTap = { refreshPreview() },
-            voiceActive = voiceState,
-            onDragBy = { dx, dy -> moveFloatBy(dx, dy) },
-            onDragEnd = { persistFloatOffset() },
-            onToggleFloat = { toggleFloatMode() }
-        )
+                typeInsert(word + " ")
+            }
+            override fun onToggleGlide(on: Boolean) {
+                prefs.edit().putBoolean("kb_glide", on).commit()
+                glideOn = on
+                pushPadState()
+            }
+            override fun onToggleFloatMode() = toggleFloatMode()
+            override fun onDragFloat(dxPx: Float, dyPx: Float) {
+                if (floatView != null) moveFloatBy(dxPx, dyPx) else resizeDockedBy(-dyPx)
+            }
+            override fun onDragFloatEnd() {
+                if (floatView != null) persistFloatOffset() else persistDockedHeight()
+            }
+            override fun onNudge(dir: Int) {
+                if (floatView != null) moveFloatBy(0f, -dir * 56f * density())
+                else resizeDockedBy(dir * 28f * density())
+            }
+            override fun onNudgeEnd() {
+                if (floatView != null) persistFloatOffset() else persistDockedHeight()
+            }
+            override fun onCursorSteps(n: Int) = moveCursor(n)
+            override fun onShowInputMethodPicker() {
+                try {
+                    val imm = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                    imm?.showInputMethodPicker()
+                } catch (ignored: Exception) { }
+            }
+            override fun onPreviewTap() = refreshPreview()
+        }
+        return pad
     }
 
-    @Composable
-    private fun ImeDockedPad() {
-        val dm = resources.displayMetrics
-        val screenHeightDp = dm.heightPixels / dm.density
-        var heightDp by remember { mutableStateOf((screenHeightDp * heightFraction()).dp) }
-        val density = LocalDensity.current
-        val oneHandMode = prefs.getInt("kb_onehand", 0)
-        Box(Modifier.fillMaxWidth().height(heightDp)) {
-        KeyboardPad(
-            Modifier.fillMaxWidth(if (oneHandMode != 0) 0.72f else 1f).height(heightDp)
-                .align(
-                    when (oneHandMode) {
-                        1 -> Alignment.BottomStart
-                        2 -> Alignment.BottomEnd
-                        else -> Alignment.BottomCenter
-                    }
-                ),
-            fontFamily = FontFamily.Default,
-            showNumbers = prefs.getBoolean("kb_numbers", true),
-            onInsert = { typeInsert(it) },
-            onBackspace = { doBackspace() },
-            onEnter = { doEnter() },
-            onClose = { hideKeyboard() },
-            onPaste = { pasteClipboard() },
-            onVoice = { toggleVoice() },
-            previewText = if (glidePreviewState.isNotEmpty()) glidePreviewState else previewState,
-            showPreview = prefs.getBoolean("kb_preview", true),
-            suggestions = (listOfNotNull(pendingCorr) +
-                KbSuggest.suggestionsFor(previewState, learnedState, bigramsState, trigramsState))
-                .distinct().take(3),
-            onSuggestion = { w -> if (w == pendingCorr) acceptCorrection() else replaceSuggestion(w) },
-            learnedWords = learnedState,
-            onGlideWord = if (prefs.getBoolean("kb_glide", true)) ({ w: String ->
-                try {
-                    if (curWord.isNotEmpty()) {
-                        currentInputConnection?.deleteSurroundingText(curWord.length, 0)
-                    }
-                } catch (e: Exception) { }
-                curWord = ""
-                typeInsert(w + " ")
-            }) else null,
-            onPasteNext = { pasteNextHistory() },
-            onCursorLeft = { moveCursor(-1) },
-            onCursorRight = { moveCursor(1) },
-            onGlidePreview = { glidePreviewState = it ?: "" },
-            lightTheme = prefs.getBoolean("kb_theme_light", false),
-            fontScale = prefs.getFloat("kb_font_scale", 1f),
-            onUndo = { imeUndo() },
+    private fun pushPadState() {
+        val st = ImePadState(
+            previewText = previewState,
+            suggestions = if (prefs.getBoolean("kb_suggest", true)) {
+                (listOfNotNull(pendingCorr) + KbSuggest.suggestionsFor(previewState, learnedState, bigramsState, trigramsState)).distinct().take(3)
+            } else emptyList(),
             snippets = snippetsState,
-            onSnippet = { typeInsert(it) },
-            onSnippetRemove = { snip ->
-                KbSnippets.remove(this@LightKeyboardService, snip)
-                snippetsState = KbSnippets.load(this@LightKeyboardService)
-            },
-            onPreviewTap = { refreshPreview() },
             voiceActive = voiceState,
-            onDragBy = { _, dy ->
-                val next = (heightDp.value - with(density) { dy.toDp() }.value).dp
-                heightDp = next.coerceIn(180.dp, (screenHeightDp * 0.62f).dp)
-            },
-            onDragEnd = {
-                prefs.edit().putFloat("kb_height_frac", (heightDp.value / screenHeightDp).coerceIn(0.18f, 0.62f)).apply()
-            },
-            onToggleFloat = { toggleFloatMode() }
+            glideOn = glideOn,
+            learnedWords = learnedState
         )
+        try { dockPad?.refresh(st) } catch (ignored: Exception) { }
+        try { floatPad?.refresh(st) } catch (ignored: Exception) { }
+    }
+
+    private fun hasPhysicalKeyboard(): Boolean {
+        return try {
+            val im = getSystemService(Context.INPUT_SERVICE) as? android.hardware.input.InputManager ?: return false
+            im.inputDeviceIds.any { id ->
+                val dev = im.getInputDevice(id)
+                dev != null && !dev.isVirtual && (dev.sources and android.view.InputDevice.SOURCE_KEYBOARD) != 0
+            }
+        } catch (e: Exception) {
+            false
         }
     }
 }
 
-/**
- * Lifecycle/saved-state/viewmodel owners for a ComposeView hosted by
- * the IME service (not an Activity). ComposeView is final in current
- * Compose, so the owners live in a plain holder object wired to the
- * view through the ViewTree setters and attach-state callbacks.
- */
 /** Undo entry for the IME (v1.2.69): kind 0 = deleted text to re-commit;
  * kind 1 = correction (text = wrong word, len = corrected word + space). */
 private data class ImeUndo(val kind: Int, val text: String, val len: Int)
 
-private class ImeOwners : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
-    val registry = LifecycleRegistry(this)
-    private val controller = SavedStateRegistryController.create(this)
-    private val store = ViewModelStore()
-
-    override val lifecycle: Lifecycle get() = registry
-    override val savedStateRegistry: SavedStateRegistry get() = controller.savedStateRegistry
-    // v1.2.75: ComposeView looks up a ViewModelStoreOwner in the
-    // ViewTree when the first composition is created and throws
-    // IllegalStateException if none is present. The IME host used to
-    // provide only lifecycle + saved-state owners, so showing the
-    // keyboard crashed the app process on first composition.
-    override val viewModelStore: ViewModelStore get() = store
-
-    init {
-        controller.performAttach()
-        // v1.2.77: performAttach() only observes START/STOP; without an
-        // explicit performRestore the registry stays unrestored and
-        // consumeRestoredStateForKey() throws during composition.
-        controller.performRestore(null)
-        registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
-    }
-
-    private var destroyed = false
-
-    fun onAttach() {
-        if (destroyed) return
-        try {
-            if (registry.currentState == Lifecycle.State.CREATED) {
-                registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-            }
-            if (registry.currentState == Lifecycle.State.STARTED) {
-                registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
-            }
-        } catch (ignored: Exception) {
-        }
-    }
-
-    fun onDetach() {
-        // v1.2.74: detach must NOT destroy the lifecycle. The IME
-        // input view is reused by the system every time the keyboard
-        // is shown again; attaching a ComposeView whose lifecycle is
-        // already DESTROYED crashes the IME (force close) on show.
-        // Only pause/stop here; destroy() is for discarded views.
-        if (destroyed) return
-        try {
-            if (registry.currentState == Lifecycle.State.RESUMED) {
-                registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-            }
-            if (registry.currentState == Lifecycle.State.STARTED) {
-                registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
-            }
-        } catch (ignored: Exception) {
-        }
-    }
-
-    fun destroy() {
-        if (destroyed) return
-        destroyed = true
-        try {
-            if (registry.currentState == Lifecycle.State.RESUMED) {
-                registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-            }
-            if (registry.currentState == Lifecycle.State.STARTED) {
-                registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
-            }
-            if (registry.currentState == Lifecycle.State.CREATED) {
-                registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
-            }
-        } catch (ignored: Exception) {
-        }
-        try { store.clear() } catch (ignored: Exception) { }
-    }
-}
-
-private fun imeComposeView(ctx: Context, content: @Composable () -> Unit): Pair<ComposeView, ImeOwners> {
-    val owners = ImeOwners()
-    val view = ComposeView(ctx)
-    view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnLifecycleDestroyed(owners))
-    view.setViewTreeLifecycleOwner(owners)
-    view.setViewTreeSavedStateRegistryOwner(owners)
-    view.setViewTreeViewModelStoreOwner(owners)
-    view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-        override fun onViewAttachedToWindow(v: View) { owners.onAttach() }
-        override fun onViewDetachedFromWindow(v: View) { owners.onDetach() }
-    })
-    view.setContent(content)
-    return view to owners
-}
-
-// Referenced to keep the observer import honest for future lifecycle hooks.
-@Suppress("unused")
-private val imeLifecycleTouch: LifecycleEventObserver = LifecycleEventObserver { _, _ -> }

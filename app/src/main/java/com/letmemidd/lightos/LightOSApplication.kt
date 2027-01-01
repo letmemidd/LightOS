@@ -9,6 +9,12 @@ class LightOSApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // v1.2.81: process-start stamp for clipboard retention mode
+        // "until the app stops" (kb_clip_ttl = 3 in KbClip).
+        try {
+            getSharedPreferences("lightos_prefs", MODE_PRIVATE).edit()
+                .putLong("kb_clip_boot", System.currentTimeMillis()).apply()
+        } catch (ignored: Exception) { }
         // v1.2.77: record the last uncaught crash (the LightBoard IME
         // runs in this process, so its crashes land here too) so the
         // stack trace can be shown in Pengaturan > Keyboard instead
