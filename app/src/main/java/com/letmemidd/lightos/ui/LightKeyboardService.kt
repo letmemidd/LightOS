@@ -1,6 +1,17 @@
 package com.letmemidd.lightos.ui
 
+import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.view.inputmethod.ExtractedTextRequest
+import com.letmemidd.lightos.MainActivity
 import android.content.SharedPreferences
 import android.graphics.PixelFormat
 import android.inputmethodservice.InputMethodService
@@ -54,6 +65,10 @@ class LightKeyboardService : InputMethodService() {
     private var floatLp: WindowManager.LayoutParams? = null
     private var floatingFailed = false
     private var createdInputView: View? = null
+    private var previewState by mutableStateOf("")
+    private var voiceState by mutableStateOf(false)
+    private var recognizer: SpeechRecognizer? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
         super.onCreate()
@@ -84,6 +99,7 @@ class LightKeyboardService : InputMethodService() {
 
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        refreshPreview()
         if (useFloating()) showFloating()
     }
 
@@ -133,6 +149,7 @@ class LightKeyboardService : InputMethodService() {
     }
 
     private fun hideFloating() {
+        releaseRecognizer()
         val view = floatView ?: return
         floatView = null
         floatOwners = null
@@ -164,10 +181,97 @@ class LightKeyboardService : InputMethodService() {
         try { requestHideSelf(0) } catch (e: Exception) { }
     }
 
+    // ---- preview / suggestions / voice ----
+
+    private fun refreshPreview() {
+        try {
+            val ic = currentInputConnection ?: return
+            val req = ExtractedTextRequest().apply { token = (SystemClock.uptimeMillis() % 100000).toInt() }
+            val et = ic.getExtractedText(req, 0)
+            val text = et?.text?.toString()
+            if (!text.isNullOrEmpty()) previewState = text
+        } catch (e: Exception) { }
+    }
+
+    private fun scheduleRefresh() {
+        mainHandler.postDelayed({ refreshPreview() }, 150)
+    }
+
+    private fun replaceSuggestion(word: String) {
+        val ic = currentInputConnection ?: return
+        val partial = KbSuggest.currentPartial(previewState)
+        try {
+            if (partial.isNotEmpty()) ic.deleteSurroundingText(partial.length, 0)
+            ic.commitText(word + " ", 1)
+        } catch (e: Exception) { }
+        scheduleRefresh()
+    }
+
+    private fun releaseRecognizer() {
+        voiceState = false
+        try { recognizer?.stopListening() } catch (e: Exception) { }
+        try { recognizer?.destroy() } catch (e: Exception) { }
+        recognizer = null
+    }
+
+    private fun toggleVoice() {
+        if (voiceState) {
+            releaseRecognizer()
+            scheduleRefresh()
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            try {
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: Exception) { }
+            return
+        }
+        try {
+            val rec = recognizer ?: SpeechRecognizer.createSpeechRecognizer(this).also { recognizer = it }
+            rec.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) { }
+                override fun onBeginningOfSpeech() { }
+                override fun onRmsChanged(rmsdB: Float) { }
+                override fun onBufferReceived(buffer: ByteArray?) { }
+                override fun onEndOfSpeech() { }
+                override fun onError(error: Int) {
+                    voiceState = false
+                    try { currentInputConnection?.finishComposingText() } catch (e: Exception) { }
+                    scheduleRefresh()
+                }
+                override fun onResults(results: Bundle?) {
+                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                    voiceState = false
+                    if (text.isNotBlank()) commitText(text.trim() + " ")
+                    scheduleRefresh()
+                }
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                    if (text.isNotBlank()) {
+                        try { currentInputConnection?.setComposingText(text, 1) } catch (e: Exception) { }
+                    }
+                }
+                override fun onEvent(eventType: Int, params: Bundle?) { }
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            voiceState = true
+            rec.startListening(intent)
+        } catch (e: Exception) {
+            voiceState = false
+            releaseRecognizer()
+        }
+    }
+
     // ---- input actions ----
 
     private fun commitText(text: String) {
         try { currentInputConnection?.commitText(text, 1) } catch (e: Exception) { }
+        scheduleRefresh()
     }
 
     private fun doBackspace() {
@@ -179,6 +283,7 @@ class LightKeyboardService : InputMethodService() {
                 ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL, 0))
             }
         } catch (e: Exception) { }
+        scheduleRefresh()
     }
 
     private fun doEnter() {
@@ -192,6 +297,7 @@ class LightKeyboardService : InputMethodService() {
                 ic.commitText("\n", 1)
             }
         } catch (e: Exception) { }
+        scheduleRefresh()
     }
 
     private fun sendEnterKey(ic: android.view.inputmethod.InputConnection) {
@@ -219,7 +325,13 @@ class LightKeyboardService : InputMethodService() {
             onEnter = { doEnter() },
             onClose = { hideKeyboard() },
             onPaste = { pasteClipboard() },
-            onVoice = null,
+            onVoice = { toggleVoice() },
+            previewText = previewState,
+            showPreview = prefs.getBoolean("kb_preview", true),
+            suggestions = KbSuggest.suggestionsFor(previewState),
+            onSuggestion = { replaceSuggestion(it) },
+            onPreviewTap = { refreshPreview() },
+            voiceActive = voiceState,
             onDragBy = { dx, dy -> moveFloatBy(dx, dy) },
             onDragEnd = { persistFloatOffset() }
         )
@@ -240,7 +352,13 @@ class LightKeyboardService : InputMethodService() {
             onEnter = { doEnter() },
             onClose = { hideKeyboard() },
             onPaste = { pasteClipboard() },
-            onVoice = null,
+            onVoice = { toggleVoice() },
+            previewText = previewState,
+            showPreview = prefs.getBoolean("kb_preview", true),
+            suggestions = KbSuggest.suggestionsFor(previewState),
+            onSuggestion = { replaceSuggestion(it) },
+            onPreviewTap = { refreshPreview() },
+            voiceActive = voiceState,
             onDragBy = { _, dy ->
                 val next = (heightDp.value - with(density) { dy.toDp() }.value).dp
                 heightDp = next.coerceIn(180.dp, (screenHeightDp * 0.62f).dp)

@@ -211,6 +211,19 @@ class AgentToolsTest {
     }
 
     @Test
+    fun wordSuggestionsCompleteIndonesianWords() {
+        val sg = com.letmemidd.lightos.ui.KbSuggest
+        assertEquals("bel", sg.currentPartial("saya mau bel"))
+        assertEquals("", sg.currentPartial("saya mau "))
+        assertTrue(sg.suggestionsFor("saya mau bel").contains("belajar"))
+        assertTrue(sg.suggestionsFor("anak sek").contains("sekolah"))
+        assertTrue(sg.suggestionsFor("pelajaran mate").contains("matematika"))
+        assertTrue(sg.suggestionsFor("kata s").isEmpty())
+        assertEquals("saya mau belajar", sg.replaceLastWord("saya mau bel", "belajar"))
+        assertEquals("Sekolah", sg.suggestionsFor("Anak Sek").firstOrNull() ?: "")
+    }
+
+    @Test
     fun plannerHintsAreAgentSpecific() {
         assertTrue(AgentProfiles.plannerHint("openclaw")!!.contains("operator"))
         assertTrue(AgentProfiles.plannerHint("hermes")!!.contains("perencana"))

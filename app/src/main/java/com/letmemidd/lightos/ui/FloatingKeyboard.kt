@@ -39,6 +39,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -142,6 +143,42 @@ object KbLayout {
     }
 }
 
+/**
+ * Lightweight Indonesian word completion (v1.2.65): a compact common-
+ * word list kept on-device. Suggestions are derived from the trailing
+ * partial word of the current text — no network, no model. This is a
+ * deliberate small step toward the autocorrect/suggestion features
+ * Unexpected Keyboard lacks; full glide typing remains future work.
+ */
+object KbSuggest {
+
+    private const val DICT =
+        "yang dan di ke dari untuk dengan adalah ini itu tidak akan pada juga saya kamu dia kami kita mereka bisa lebih ada telah dapat oleh atau jika seperti sangat sudah harus ketika karena maka sehingga setiap namun serta lain hal memang mungkin hanya saja bahkan lagi masih pun para antara sebelum sesudah tentang dalam tanpa sampai melalui terhadap selama sambil sejak hingga sebagai menjadi membuat menggunakan dipakai dilakukan terjadi kemudian pertama kedua ketiga terakhir awal akhir mulai selesai datang pergi pulang langsung segera cepat lambat mudah sulit besar kecil panjang pendek tinggi rendah baik buruk baru lama pagi siang sore malam hari ini minggu bulan tahun waktu jam menit detik kemarin besok lusa sekarang nanti dulu tadi selalu sering kadang jarang pernah belum sudah sedang ingin mau perlu harus bisa sanggup mampu boleh silakan coba lihat dengar baca tulis kata bicara tanya jawab pikir ingat lupa tahu paham mengerti senang sedih marah takut lapar haus sehat sakit kuat lemah bersih kotor panas dingin terang gelap jauh dekat atas bawah depan belakang kiri kanan tengah luar semua banyak sedikit beberapa setiap lainnya orang teman keluarga ayah ibu anak kakak adik guru siswa murid sekolah kelas pelajaran matematika bahasa indonesia inggris buku pulpen pensil penghapus penggaris tas meja kursi papan papan tulis kapur spidol ujian soal jawaban latihan tugas materi contoh rumus hitung tambah kurang kali bagi hasil benar salah nilai angka satu dua tiga empat lima enam tujuh delapan sembilan sepuluh nol ratus ribu juta nol titik koma persen rumah jalan kota desa kantor pasar toko uang harga mahal murah beli jual makan minum nasi air teh kopi susu buah apel pisang mangga jeruk telur daging sayur beras masak dapur kamar mandi pintu jendela atap lantai dinding lampu kipas televisi telepon komputer laptop ponsel baterai layar tombol suara musik lagu film berita surat email pesan kirim terima telepon pesan singkat halo selamat pagi siang sore malam terima kasih sama sama maaf permisi tolong baik terima kasih ya tidak iya bukan benar salah mungkin tentu pasti harap semoga jangan lupa ingat selalu belajar mengajar membaca menulis mendengar berbicara bertanya menjawab berpikir bekerja bermain berjalan berlari duduk berdiri tidur bangun mandi makan minum pergi datang pulang singgah menunggu mencari menemukan membawa mengambil memberikan menerima menjawab memakai"
+
+    fun currentPartial(text: String): String {
+        var i = text.length
+        while (i > 0 && text[i - 1].isLetter()) i--
+        return text.substring(i)
+    }
+
+    fun suggestionsFor(text: String): List<String> {
+        val partial = currentPartial(text)
+        if (partial.length < 2) return emptyList()
+        val lower = partial.lowercase()
+        val cap = partial.first().isUpperCase()
+        return DICT.split(' ')
+            .filter { it.length > lower.length && it.startsWith(lower) }
+            .distinct()
+            .take(3)
+            .map { if (cap) it.replaceFirstChar { c -> c.uppercaseChar() } else it }
+    }
+
+    fun replaceLastWord(text: String, word: String): String {
+        val start = text.length - currentPartial(text).length
+        return text.substring(0, start) + word
+    }
+}
+
 private fun kbChrome(selected: Boolean): Modifier = Modifier
     .clip(RoundedCornerShape(8.dp))
     .background(if (selected) Color.White else Color(0xFF1D1D21))
@@ -175,6 +212,12 @@ fun KeyboardPad(
     onClose: (() -> Unit)? = null,
     onPaste: (() -> Unit)? = null,
     onVoice: (() -> Unit)? = null,
+    previewText: String = "",
+    showPreview: Boolean = true,
+    suggestions: List<String> = emptyList(),
+    onSuggestion: ((String) -> Unit)? = null,
+    onPreviewTap: (() -> Unit)? = null,
+    voiceActive: Boolean = false,
     onDragBy: ((dxPx: Float, dyPx: Float) -> Unit)? = null,
     onDragEnd: (() -> Unit)? = null
 ) {
@@ -195,10 +238,12 @@ fun KeyboardPad(
             if (onVoice != null) {
                 Box(
                     Modifier.size(width = 44.dp, height = 32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (voiceActive) Color(0xFF8E2434) else Color.Transparent)
                         .pointerInput(Unit) { detectTapGestures(onTap = { onVoice() }) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("🎤", fontSize = 14.sp, fontFamily = fontFamily)
+                    Text(if (voiceActive) "🔴" else "🎤", fontSize = 14.sp, fontFamily = fontFamily)
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -230,6 +275,50 @@ fun KeyboardPad(
                 contentAlignment = Alignment.Center
             ) {
                 Text("✥", color = Color.White, fontSize = 16.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (showPreview) {
+            val flat = previewText.replace("\n", " ").trim()
+            val shown = when {
+                flat.isEmpty() -> ""
+                flat.length > 64 -> "\u2026" + flat.takeLast(64)
+                else -> flat
+            }
+            Row(
+                Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.White.copy(alpha = 0.07f))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                        .then(if (onPreviewTap != null) Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onPreviewTap() }) } else Modifier)
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (shown.isEmpty()) {
+                        Text("ketikan muncul di sini", color = Color.White.copy(alpha = 0.35f), fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1)
+                    } else {
+                        Text(shown, color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (onSuggestion != null) {
+                    for (sug in suggestions) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            Modifier.height(32.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .border(0.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                                .pointerInput(sug) { detectTapGestures(onTap = { onSuggestion(sug) }) }
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(sug, color = Color.White, fontSize = 12.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                }
             }
         }
         KeyboardKeysArea(
@@ -369,7 +458,11 @@ fun FloatingKeyboard(
     onBackspace: () -> Unit,
     onEnter: () -> Unit,
     onClose: () -> Unit,
-    onVoice: (() -> Unit)? = null
+    onVoice: (() -> Unit)? = null,
+    previewText: String = "",
+    showPreview: Boolean = true,
+    suggestions: List<String> = emptyList(),
+    onSuggestion: ((String) -> Unit)? = null
 ) {
     var offX by remember { mutableStateOf(initialOffX.dp) }
     var offY by remember { mutableStateOf(initialOffY.dp) }
@@ -401,6 +494,10 @@ fun FloatingKeyboard(
                 onClose = onClose,
                 onPaste = { clipboardText(ctx)?.let(onInsert) },
                 onVoice = onVoice,
+                previewText = previewText,
+                showPreview = showPreview,
+                suggestions = suggestions,
+                onSuggestion = onSuggestion,
                 onDragBy = { dx, dy ->
                     // dx/dy arrive in px; convert through the density of this composition.
                     val density = ctx.resources.displayMetrics.density
