@@ -11,3 +11,13 @@
 -keep class com.letmemidd.lightos.ModelDownloadService { *; }
 -keep class com.letmemidd.lightos.ModelDownloadState { *; }
 -keep class com.k2fsa.sherpa.onnx.** { *; }
+
+# v1.2.60: WorkManager workers are instantiated by name; JavaMail is
+# loaded reflectively by the javax.mail providers.
+-keep class com.letmemidd.lightos.MorningBriefingWorker { *; }
+-keep class com.letmemidd.lightos.WebWatchWorker { *; }
+-keep class javax.mail.** { *; }
+-keepclassmembers class javax.mail.** { *; }
+-dontwarn javax.activation.**
+-dontwarn java.awt.**
+-dontwarn com.sun.mail.**

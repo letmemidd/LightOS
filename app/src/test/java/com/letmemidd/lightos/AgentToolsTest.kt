@@ -107,6 +107,26 @@ class AgentToolsTest {
     }
 
     @Test
+    @Test
+    fun agentChainPrefixParses() {
+        val a = AgentCore.parse("kerjakan berantai: cari harga emas lalu catat hasilnya")
+        assertTrue(a is AgentAction.AgentChain)
+        assertEquals("cari harga emas lalu catat hasilnya", (a as AgentAction.AgentChain).raw)
+        assertTrue(AgentCore.parse("tugas berantai: buka whatsapp lalu baca layar") is AgentAction.AgentChain)
+        assertTrue(AgentCore.parse("rantai agen: hitung 5+5") is AgentAction.AgentChain)
+    }
+
+    @Test
+    fun emailCommandsParse() {
+        assertTrue(AgentCore.parse("baca email") is AgentAction.EmailList)
+        assertTrue(AgentCore.parse("cek inbox") is AgentAction.EmailList)
+        val f = AgentCore.parse("cari email tentang rapat besok")
+        assertTrue(f is AgentAction.EmailSearch)
+        assertEquals("rapat besok", (f as AgentAction.EmailSearch).query)
+        // Opening the mail app is not a read command.
+        assertFalse(AgentCore.parse("buka gmail") is AgentAction.EmailList)
+    }
+
     fun plannerHintsAreAgentSpecific() {
         assertTrue(AgentProfiles.plannerHint("openclaw")!!.contains("operator"))
         assertTrue(AgentProfiles.plannerHint("hermes")!!.contains("perencana"))

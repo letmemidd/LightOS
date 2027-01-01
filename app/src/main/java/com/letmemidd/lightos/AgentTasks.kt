@@ -116,6 +116,7 @@ object AgentTasks {
         openBareApp: ((String) -> String?)?,
         onProgress: (suspend (String) -> Unit)?,
         plannerHint: String? = null,
+        agentId: String? = null,
         depth: Int = 0
     ): String {
         val goal = (taskGoalOrNull(rawGoal) ?: rawGoal).trim()
@@ -151,7 +152,7 @@ object AgentTasks {
             // runnable commands, then fall back to the goal itself.
             try {
                 progress(-1)
-                val planText = aiAnswer(plannerPrompt(goal, plannerHint))
+                val planText = aiAnswer(plannerPrompt(goal, plannerHint) + lockSuffix(ctx, agentId))
                 val planned = parsePlanLines(planText.orEmpty())
                 if (planned.size >= 2) {
                     steps = planned.take(MAX_STEPS)
@@ -186,7 +187,7 @@ object AgentTasks {
                     } else {
                         val payload = results.joinToString("\n\n") { (st, res) -> "[$st]\n$res" }
                         val capped = capPayload(payload, 3500)
-                        result = AgentCore.execute(ctx, AgentAction.NoteSave(capped), navigate = navigate)
+                        result = AgentCore.execute(ctx, AgentAction.NoteSave(capped), agentId = agentId, navigate = navigate)
                     }
                 }
                 documentText != null && (lower.contains("dokumen") || lower.contains("isi file") || lower.contains("file ini")) -> {
@@ -221,7 +222,7 @@ object AgentTasks {
                     val action = AgentCore.parse(step)
                     when {
                         action is AgentAction.TaskChain && depth < 2 -> {
-                            result = run(ctx, action.raw, navigate, aiAnswer, documentText, openBareApp, onProgress, plannerHint, depth + 1)
+                            result = run(ctx, action.raw, navigate, aiAnswer, documentText, openBareApp, onProgress, plannerHint, agentId, depth + 1)
                         }
                         action is AgentAction.ForceCloud -> {
                             state = "dilewati"
@@ -236,6 +237,7 @@ object AgentTasks {
                                 onProgress = null,
                                 openBareApp = openBareApp,
                                 plannerHint = plannerHint,
+                                agentId = agentId,
                                 navigate = navigate
                             )
                             if (action is AgentAction.OpenApp && looksFailed(result) && openBareApp != null) {
@@ -406,4 +408,78 @@ object AgentTasks {
         val tail = maxChars - head - 24
         return text.take(head) + "\n…[dipotong]…\n" + text.takeLast(tail.coerceAtLeast(0))
     }
+    private fun lockSuffix(ctx: Context, agentId: String?): String {
+        val notes = AgentProfiles.lockNotes(ctx, agentId ?: return "")
+        return if (notes.isBlank()) "" else "\n" + notes
+    }
+
+    /**
+     * Multi-agent chain (v1.2.60): Hermes plans, OpenClaw executes,
+     * OpenBot checks/reports. "kerjakan berantai: <tujuan>".
+     */
+    suspend fun runChain(
+        ctx: Context,
+        rawGoal: String,
+        navigate: (String) -> Unit,
+        aiAnswer: AiAnswer?,
+        documentText: String?,
+        openBareApp: ((String) -> String?)?,
+        onProgress: (suspend (String) -> Unit)?,
+        plannerHint: String? = null,
+        agentId: String? = null
+    ): String {
+        val goal = rawGoal.trim()
+        suspend fun say(text: String) {
+            try { onProgress?.invoke(text) } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+        }
+        var steps: List<String> = emptyList()
+        if (aiAnswer != null) {
+            say("Hermes Agent menyusun rencana…")
+            val plan = try {
+                aiAnswer(
+                    "Kamu Hermes Agent, perencana LightOS. Pecah tujuan berikut menjadi rencana MAKSIMAL " + MAX_STEPS +
+                        " baris, tiap baris HANYA satu perintah perangkat pendek tanpa nomor/penjelasan. " +
+                        "Perintah yang boleh dipakai: baca layar; baca notifikasi; jadwal hari ini; jadwal besok; " +
+                        "cari di web <topik>; hitung <ekspresi>; jam berapa sekarang; baterai berapa; catat <teks>; " +
+                        "lihat catatan; buka <nama aplikasi>; nyalakan senter; matikan senter; timer <angka> menit; " +
+                        "tampilkan bola ai; ringkas hasil sebelumnya; catat hasil ringkasan. " +
+                        "Dilarang: mengirim pesan, mengetuk, mengetik, memesan, membuka pengaturan." +
+                        lockSuffix(ctx, agentId) +
+                        "\nTujuan: " + goal
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            steps = parsePlanLines(plan.orEmpty())
+        }
+        if (steps.isEmpty()) steps = splitSteps(goal)
+        if (steps.isEmpty()) steps = listOf(goal)
+        say("OpenClaw menjalankan " + steps.size + " langkah…")
+        val execAgent = agentId ?: "openclaw"
+        val result = run(
+            ctx, steps.joinToString("\n"),
+            navigate, aiAnswer, documentText, openBareApp,
+            onProgress = { txt -> onProgress?.invoke("OpenClaw menjalankan tugas:\n" + txt) },
+            plannerHint = AgentProfiles.plannerHint("openclaw") ?: plannerHint,
+            agentId = execAgent,
+            depth = 1
+        )
+        if (aiAnswer == null) return result
+        say("OpenBot memeriksa hasil…")
+        val botNote = try {
+            aiAnswer(
+                "Kamu OpenBot, pengendali perangkat LightOS. Periksa ringkas hasil kerja agen berikut dalam maksimal 3 kalimat Bahasa Indonesia: " +
+                    "sebutkan apakah tugas tuntas, dan sebutkan tindakan kontrol perangkat lanjutan yang aman bila masih perlu (jangan mengarang sudah dilakukan).\n\nHasil:\n" +
+                    capPayload(result, 3000)
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        return if (botNote.isNullOrBlank()) result else result + "\n\nOpenBot memeriksa: " + botNote.trim()
+    }
+
 }
