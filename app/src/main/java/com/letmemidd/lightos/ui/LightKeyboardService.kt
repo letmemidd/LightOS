@@ -192,6 +192,19 @@ class LightKeyboardService : InputMethodService() {
         }
         try { dockPad?.resetForInput(initialPage) } catch (ignored: Exception) { }
         try { floatPad?.resetForInput(initialPage) } catch (ignored: Exception) { }
+        // v1.2.83: re-apply the height from prefs on every show.
+        // The pad used to read it only when created, and this
+        // service process lives across shows, so "Ukuran Keyboard"
+        // in settings appeared to change nothing.
+        try { dockPad?.let { applyDockedHeight(it) } } catch (ignored: Exception) { }
+        try {
+            val lpNow = floatLp
+            val fvNow = floatView
+            if (lpNow != null && fvNow != null) {
+                lpNow.height = (resources.displayMetrics.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
+                wm?.updateViewLayout(fvNow, lpNow)
+            }
+        } catch (ignored: Exception) { }
         if (useFloating()) showFloating()
         if (prefs.getBoolean("kb_hide_physical", false) && hasPhysicalKeyboard()) {
             try { requestHideSelf(0) } catch (ignored: Exception) { }

@@ -70,11 +70,13 @@ data class ImePadState(
  * button ever responded to touches (all Compose pointer-input
  * paths, including a unified manual handler in v1.2.80, stayed
  * dead while the UI drew fine). This pad therefore bypasses
- * Compose pointer input entirely: the root view intercepts every
- * MotionEvent in dispatchTouchEvent and hit-tests plain Views,
- * which is the same mechanism every classic IME keyboard uses and
- * works regardless of window type (docked input view or floating
- * TYPE_INPUT_METHOD window).
+ * Compose pointer input entirely: every key and toolbar button is
+ * a plain View with its own OnTouchListener feeding one shared
+ * gesture machine in pad coordinates (v1.2.83; v1.2.81 tried root
+ * interception in dispatchTouchEvent, which never fired on the
+ * user's device). The root only counts ACTION_DOWN arrivals
+ * ("sentuhan masuk: N" in the preview placeholder) so a dead pad
+ * can be told apart from a touch-delivery failure.
  *
  * Visuals mirror the Compose pad (KeyboardPad): single toolbar
  * row with preview, suggestion/snippet chips, QWERTY with corner
@@ -83,7 +85,7 @@ data class ImePadState(
  * long-press space for the IME picker. v1.2.82: the close button
  * and the right-edge up/down nudge buttons were removed at the
  * user's request — the keyboard is moved only by dragging the
- * four-way arrow handle. Feedback (vibration/sound) now fires on
+ * four-way arrow handle. Feedback (vibration/sound) fires on
  * every ACTION_DOWN that hits a zone.
  * the full style/typing preference set read from SharedPreferences.
  */
@@ -159,7 +161,6 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private lateinit var glideIcon: ImageView
     private lateinit var undoBtn: FrameLayout
     private lateinit var dragBtn: FrameLayout
-    private var emojiScroll: ScrollView? = null
 
     private val iconViews = mutableListOf<ImageView>()
 
@@ -219,6 +220,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private var repeatRunnable: Runnable? = null
     private var lpRunnable: Runnable? = null
     private var toneGen: ToneGenerator? = null
+    private var downCount = 0
 
     companion object {
         private const val Z_KEY = 1
@@ -483,6 +485,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         iv.scaleType = ImageView.ScaleType.CENTER_INSIDE
         iv.setColorFilter(cHandle)
         f.addView(iv, FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER))
+        f.setOnTouchListener { v, ev -> feedTouch(v, ev); true }
         iconViews.add(iv)
         return f to iv
     }
@@ -509,6 +512,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             background = previewDrawable()
         }
         toolbar.addView(previewTv)
+        previewTv.setOnTouchListener { v, ev -> feedTouch(v, ev); true }
         zones.add(Zone(previewTv, Z_PREVIEW))
 
         val (glide, glideIv) = toolbarButton(R.drawable.ic_kb_glide, 40f).also { glideBtn = it.first; glideIcon = it.second }
@@ -551,7 +555,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         val raw = (curState?.previewText ?: "").replace("\n", " ").trim()
         val shown = if (raw.length > 64) "…" + raw.takeLast(64) else raw
         if (shown.isEmpty()) {
-            previewTv.text = "ketikan muncul di sini"
+            previewTv.text = if (downCount > 0) "sentuhan masuk: $downCount" else "ketikan muncul di sini"
             previewTv.setTextColor(cPlaceholder)
         } else {
             previewTv.text = shown
@@ -595,6 +599,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         )
         lp.marginEnd = dp(6)
         tv.layoutParams = lp
+        tv.setOnTouchListener { v, ev -> feedTouch(v, ev); true }
         zones.add(Zone(tv, kind, text = text))
         return tv
     }
@@ -722,6 +727,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             root.addView(tv)
             holder.corners.add(tv)
         }
+        root.setOnTouchListener { v, ev -> feedTouch(v, ev); true }
         keyHolders.add(holder)
         zones.add(Zone(root, kind, key, null, holder))
         holder.paint(false)
@@ -772,7 +778,6 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         keysCol.removeAllViews()
         keyHolders.clear()
         zones.removeAll { it.kind in 1..7 }
-        emojiScroll = null
         when (page) {
             2 -> buildEmojiPage()
             1 -> {
@@ -848,7 +853,6 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             scroll,
             LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
         )
-        emojiScroll = scroll
     }
 
     private fun emojiCell(em: String): TextView {
@@ -921,13 +925,6 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
 
     // ================= touch handling =================
 
-    private fun containsRaw(v: View?, rawX: Float, rawY: Float): Boolean {
-        if (v == null || v.visibility != View.VISIBLE) return false
-        val r = Rect()
-        if (!v.getGlobalVisibleRect(r)) return false
-        return r.contains(rawX.toInt(), rawY.toInt())
-    }
-
     private fun hitZone(x: Float, y: Float): Zone? {
         val loc = IntArray(2)
         getLocationOnScreen(loc)
@@ -941,32 +938,30 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         return null
     }
 
-    private var nativeStream = false
-
+    // v1.2.83: standard distribution. The root only counts how
+    // many ACTION_DOWNs reach the pad at all (diagnostic shown in
+    // the preview placeholder); keys/buttons handle touches via
+    // their own OnTouchListeners -> feedTouch.
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        val act = ev.actionMasked
-        if (act == MotionEvent.ACTION_DOWN) {
-            // Emoji grid / clipboard history scroll natively: the
-            // whole gesture stream stays with the child scroll view.
-            nativeStream = containsRaw(emojiScroll, ev.rawX, ev.rawY) ||
-                (clipWrap.visibility == View.VISIBLE && containsRaw(clipScroll, ev.rawX, ev.rawY))
-            if (nativeStream) return super.dispatchTouchEvent(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            downCount++
+            if ((curState?.previewText ?: "").isEmpty()) refreshPreviewText()
         }
-        if (nativeStream) {
-            val handled = super.dispatchTouchEvent(ev)
-            if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) nativeStream = false
-            return handled
-        }
-        return when (act) {
-            MotionEvent.ACTION_DOWN -> onDownTouch(ev)
-            MotionEvent.ACTION_MOVE -> onMoveTouch(ev)
-            MotionEvent.ACTION_UP -> {
-                onUpTouch(ev, false); true
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                onUpTouch(ev, true); true
-            }
-            else -> true
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun feedTouch(from: View, ev: MotionEvent) {
+        val a = IntArray(2)
+        from.getLocationOnScreen(a)
+        val b = IntArray(2)
+        getLocationOnScreen(b)
+        val x = ev.x + (a[0] - b[0])
+        val y = ev.y + (a[1] - b[1])
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> onDownTouch(x, y)
+            MotionEvent.ACTION_MOVE -> onMoveTouch(x, y)
+            MotionEvent.ACTION_UP -> onUpTouch(x, y, false)
+            MotionEvent.ACTION_CANCEL -> onUpTouch(x, y, true)
         }
     }
 
@@ -1038,12 +1033,12 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         refreshPreviewText()
     }
 
-    private fun onDownTouch(ev: MotionEvent): Boolean {
-        val zone = hitZone(ev.x, ev.y) ?: return false
+    private fun onDownTouch(x: Float, y: Float): Boolean {
+        val zone = hitZone(x, y) ?: return false
         downZone = zone
-        downX = ev.x; downY = ev.y
-        lastX = ev.x; lastY = ev.y
-        spaceBaseX = ev.x
+        downX = x; downY = y
+        lastX = x; lastY = y
+        spaceBaseX = x
         dragging = false
         glided = false
         lpFired = false
@@ -1099,10 +1094,8 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         return true
     }
 
-    private fun onMoveTouch(ev: MotionEvent): Boolean {
+    private fun onMoveTouch(x: Float, y: Float): Boolean {
         val zone = downZone ?: return true
-        val x = ev.x
-        val y = ev.y
         val dxTotal = x - downX
         val dyTotal = y - downY
         when (zone.kind) {
@@ -1143,7 +1136,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         return true
     }
 
-    private fun onUpTouch(ev: MotionEvent, canceled: Boolean) {
+    private fun onUpTouch(x: Float, y: Float, canceled: Boolean) {
         cancelRepeat()
         cancelLpTimer()
         pressedHolder?.paint(false)
@@ -1159,8 +1152,8 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             if (glidingNow) clearGlide()
             return
         }
-        val dx = ev.x - downX
-        val dy = ev.y - downY
+        val dx = x - downX
+        val dy = y - downY
         val dist = Math.hypot(dx.toDouble(), dy.toDouble())
         val key = zone.key
         when (zone.kind) {
