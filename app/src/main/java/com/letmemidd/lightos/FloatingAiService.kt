@@ -81,6 +81,21 @@ object FloatingAi {
         }
     }
 
+    const val ACTION_SHOW_PANEL = "com.letmemidd.lightos.SHOW_AI_PANEL"
+
+    /** Starts the bubble service (if needed) and opens its overlay panel.
+     *  Entry points: GT Trigger shortcut / QS tile via AiPanelActivity. */
+    fun showPanel(ctx: Context) {
+        if (!canShow(ctx)) return
+        try {
+            ContextCompat.startForegroundService(
+                ctx,
+                Intent(ctx, FloatingAiService::class.java).setAction(ACTION_SHOW_PANEL)
+            )
+        } catch (e: Exception) {
+        }
+    }
+
     fun stop(ctx: Context) {
         try {
             ctx.stopService(Intent(ctx, FloatingAiService::class.java))
@@ -181,6 +196,11 @@ class FloatingAiService : Service() {
         startForegroundCompat()
         FloatingAi.setEnabledPref(this, true)
         showFab()
+        if (intent?.action == FloatingAi.ACTION_SHOW_PANEL) {
+            // External summon (GT Trigger shortcut / QS tile): open the
+            // overlay panel right away, like a tap on the bubble.
+            showPanel()
+        }
         return START_STICKY
     }
 

@@ -93,6 +93,29 @@ class AgentToolsTest {
     }
 
     @Test
+    fun agentProfilesHaveRoleMatchedDefaults() {
+        val claw = AgentProfiles.defaults("openclaw")
+        val hermes = AgentProfiles.defaults("hermes")
+        val bot = AgentProfiles.defaults("openbot")
+        assertTrue(claw.isNotEmpty() && hermes.isNotEmpty() && bot.isNotEmpty())
+        assertTrue(claw.any { it.steps.any { st -> st.contains("baca layar") } })
+        assertTrue(hermes.any { it.steps.any { st -> st.contains("jadwal") } })
+        assertTrue(bot.any { it.steps.any { st -> st.contains("senter") } })
+        // Bundles differ per agent.
+        assertTrue(claw.map { it.id } != hermes.map { it.id })
+        assertTrue(hermes.map { it.id } != bot.map { it.id })
+    }
+
+    @Test
+    fun plannerHintsAreAgentSpecific() {
+        assertTrue(AgentProfiles.plannerHint("openclaw")!!.contains("operator"))
+        assertTrue(AgentProfiles.plannerHint("hermes")!!.contains("perencana"))
+        assertTrue(AgentProfiles.plannerHint("openbot")!!.contains("pengendali"))
+        assertNull(AgentProfiles.plannerHint("lainnya"))
+        assertNull(AgentProfiles.plannerHint(null))
+    }
+
+    @Test
     fun webTextHelpersCleanMarkup() {
         assertEquals("&lt;", WebSearch.decodeEntities("&amp;lt;"))
         assertEquals("Jakarta \u2014 ibu kota", WebSearch.decodeEntities("Jakarta &#8212; ibu kota"))

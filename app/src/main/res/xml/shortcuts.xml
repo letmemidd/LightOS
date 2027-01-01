@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Static shortcut (v1.2.59): long-press the LightOS icon, and the
+         custom-app slot XOS offers to GT Trigger on the GT 30 Pro. Opens
+         the floating AI panel overlay via AiPanelActivity. -->
+    <shortcut
+        android:shortcutId="panel_ai"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_panel_short"
+        android:shortcutLongLabel="@string/shortcut_panel_long">
+        <intent
+            android:action="com.letmemidd.lightos.action.OPEN_AI_PANEL"
+            android:targetPackage="com.letmemidd.lightos"
+            android:targetClass="com.letmemidd.lightos.AiPanelActivity" />
+    </shortcut>
+</shortcuts>

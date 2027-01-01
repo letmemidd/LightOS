@@ -65,6 +65,26 @@
                 <!-- LAUNCHER keeps it openable from the system app drawer before it is set default. -->
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- v1.2.59: transparent panel-summon trampoline. Target of the
+             static "Panel AI" shortcut (long-press icon; GT Trigger custom
+             slot on GT 30 Pro) and of QS/automation intents. -->
+        <activity
+            android:name=".AiPanelActivity"
+            android:exported="true"
+            android:label="Panel AI LightOS"
+            android:icon="@drawable/ic_robot_head"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.LightOS.Panel">
+            <intent-filter>
+                <action android:name="com.letmemidd.lightos.action.OPEN_AI_PANEL" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <!-- Downloads AI model files in the background (foreground service
@@ -129,6 +149,22 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Draggable floating AI bubble overlay, started by user from in-app settings" />
+        </service>
+
+
+        <!-- v1.2.59: QS tile that summons the floating AI panel. -->
+        <service
+            android:name=".AiPanelTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_robot_head"
+            android:label="Panel AI LightOS"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
         </service>
 
     </application>

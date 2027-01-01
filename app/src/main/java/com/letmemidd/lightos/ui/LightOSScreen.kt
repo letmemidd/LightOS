@@ -87,6 +87,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.text.KeyboardActions
@@ -159,6 +160,8 @@ import com.letmemidd.lightos.ModelDownloadState
 import com.letmemidd.lightos.OwnAsr
 import com.letmemidd.lightos.AgentCore
 import com.letmemidd.lightos.OwnTts
+import com.letmemidd.lightos.AgentProfiles
+import com.letmemidd.lightos.AgentTasks
 import com.letmemidd.lightos.AttachedDocument
 import com.letmemidd.lightos.DocumentReader
 import com.letmemidd.lightos.buildAssistantSystemPrompt
@@ -998,10 +1001,15 @@ fun LightOSScreen() {
     var aiBusy by remember { mutableStateOf(false) }
     var selectedAgentId by remember { mutableStateOf("openclaw") }
     var agentGoalText by remember(selectedAgentId) { mutableStateOf(loadAsString(ctx, "agent_goal_" + selectedAgentId, "")) }
-    var aiAgentOverride by remember { mutableStateOf<String?>(null) }
+
     var attachedDoc by remember { mutableStateOf<AttachedDocument?>(null) }
     var docBusy by remember { mutableStateOf(false) }
     var docMsg by remember { mutableStateOf("") }
+    var customAgentTasks by remember(selectedAgentId) { mutableStateOf(AgentProfiles.loadCustom(ctx, selectedAgentId)) }
+    var showTaskForm by remember(selectedAgentId) { mutableStateOf(false) }
+    var newTaskName by remember(selectedAgentId) { mutableStateOf("") }
+    var newTaskSteps by remember(selectedAgentId) { mutableStateOf("") }
+    var taskMsg by remember(selectedAgentId) { mutableStateOf("") }
     var aiListening by remember { mutableStateOf(false) }
     var aiStreamingText by remember { mutableStateOf("") }
     var aiCurrentQ by remember { mutableStateOf("") }
@@ -1284,12 +1292,22 @@ fun LightOSScreen() {
         }
     }
 
+    // Per-agent system prompt (persona + user goal), used by the shared
+    // send pipeline and by agent task buttons (v1.2.59).
+    val agentSysFor: (String) -> String? = { agentId ->
+        AGENTS[agentId]?.let {
+            val goal = loadAsString(ctx, "agent_goal_" + it.id, "").trim()
+            val roleFull = if (goal.isNotBlank()) it.role + ". Tujuan khusus dari pengguna: " + goal + ". Utamakan tujuan ini." else it.role
+            buildAssistantSystemPrompt(it.name, roleFull, asStyle, asHumor, asEmoji, asMemory, asHonest, asLen, lessons)
+        }
+    }
+
     // Tool-task answers (v1.2.58): web search, multi-step task chains
     // and document questions run through AgentCore with an AI callback
     // (local model first per settings, cloud fallback), live progress
     // streamed into the same conversation, and the final answer spoken
     // like normal replies.
-    val startToolAnswer: (String, AgentAction, String?) -> Unit = { q, action, sysOverride ->
+    val startToolAnswer: (String, AgentAction, String?, String?) -> Unit = { q, action, sysOverride, agentIdHint ->
         val sampler = asSamplerFor(asTemp)
         val srcNow = asSource
         val modelIdNow = asModelId
@@ -1342,6 +1360,7 @@ fun LightOSScreen() {
                         aiAnswer = askAi,
                         documentText = docTextNow,
                         onProgress = { text -> aiStreamingText = text },
+                        plannerHint = AgentProfiles.plannerHint(agentIdHint),
                         openBareApp = { step ->
                             val app = bareAppMatch(ctx, step)
                             if (app != null) {
@@ -1619,16 +1638,8 @@ fun LightOSScreen() {
             // Agen app integration (v1.2.57): sends from the Agen page run
             // through this same pipeline with the selected agent's persona
             // (plus its user-set goal) as the system prompt override.
-            if (view == LpView.Agent) {
-                val ag = AGENTS[selectedAgentId]
-                aiAgentOverride = ag?.let {
-                    val goal = loadAsString(ctx, "agent_goal_" + it.id, "").trim()
-                    val roleFull = if (goal.isNotBlank()) it.role + ". Tujuan khusus dari pengguna: " + goal + ". Utamakan tujuan ini." else it.role
-                    buildAssistantSystemPrompt(it.name, roleFull, asStyle, asHumor, asEmoji, asMemory, asHonest, asLen, lessons)
-                }
-            }
-            val turnSysOverride = aiAgentOverride
-            aiAgentOverride = null
+            val turnAgentId = if (view == LpView.Agent) selectedAgentId else null
+            val turnSysOverride = turnAgentId?.let { agentSysFor(it) }
             val teachMatch = Regex("pelajari\\s*:\\s*(.+)", RegexOption.IGNORE_CASE).find(q)
             // Agent rung (Fase 1, v1.2.35): deterministic command
             // routing before the LLM. Matched commands execute tools
@@ -1642,12 +1653,12 @@ fun LightOSScreen() {
                 launchLauncherApp(ctx, bareApp)
                 startAnswer(q, "Membuka ${bareApp.label}.")
             } else if (agentAction is AgentAction.TaskChain || agentAction is AgentAction.WebSearch) {
-                startToolAnswer(q, agentAction, turnSysOverride)
+                startToolAnswer(q, agentAction, turnSysOverride, turnAgentId)
             } else if (agentAction is AgentAction.DocumentSummary) {
                 if (attachedDoc == null) {
                     startAnswer(q, "Belum ada dokumen yang dilampirkan. Ketuk \u201cPilih dokumen\u201d di halaman Agen, pilih berkasnya, lalu minta ringkasannya.")
                 } else {
-                    startToolAnswer(q, agentAction, turnSysOverride)
+                    startToolAnswer(q, agentAction, turnSysOverride, turnAgentId)
                 }
             } else if (agentAction != null) {
                 scope.launch {
@@ -1665,7 +1676,7 @@ fun LightOSScreen() {
                 }
             } else if (teachMatch == null && attachedDoc != null) {
                 // A document is attached: answer chat questions from it.
-                startToolAnswer(q, AgentAction.DocumentAsk(q), turnSysOverride)
+                startToolAnswer(q, AgentAction.DocumentAsk(q), turnSysOverride, turnAgentId)
             } else {
                 val useReal = teachMatch == null && asSource != "api" && LocalLlm.isModelReady(ctx, LocalLlm.modelById(asModelId))
                 val cloudCfg = CloudLlm.load(ctx)
@@ -3724,6 +3735,28 @@ fun LightOSScreen() {
                                         item {
                                             SettingsNoteRow("Bola AI adalah tombol AI yang melayang di atas aplikasi lain. Tahan lalu seret untuk memindahkan; sekali ketuk membuka panel AI LightOS. Membutuhkan izin “Tampilkan di atas aplikasi lain”.", settingsSp, appFont, pageW)
                                         }
+                                        item {
+                                            SettingsToggleRow("Panel AI (uji sekarang)", "Buka panel", com.letmemidd.lightos.FloatingAi.canShow(ctx), settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                if (com.letmemidd.lightos.FloatingAi.canShow(ctx)) {
+                                                    com.letmemidd.lightos.FloatingAi.showPanel(ctx)
+                                                    setStrip("Panel AI dibuka")
+                                                } else {
+                                                    try {
+                                                        val pi = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        ctx.startActivity(pi)
+                                                        setStrip("Izinkan tampil di atas aplikasi lain, lalu aktifkan Bola AI")
+                                                    } catch (e: Exception) { setStrip("Tidak bisa membuka pengaturan izin") }
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Tile Panel AI (QS)", "Tambahkan", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                Toast.makeText(ctx, "Ubin \u201cPanel AI LightOS\u201d bisa ditambahkan dari editor ubin Pengaturan Cepat (ikon pensil setelah tarik panel ke bawah dua kali).", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow("GT Trigger (GT 30 Pro): buka Pengaturan GT Trigger, pilih aksi kustom / slot aplikasi pihak ketiga, lalu pilih shortcut \u201cPanel AI\u201d LightOS (tekan lama ikon LightOS untuk melihatnya). Hasilnya sama seperti ketukan pada Bola AI: panel tampil di atas aplikasi yang sedang dibuka. Bola AI harus aktif (izin tampil di atas aplikasi lain).", settingsSp, appFont, pageW)
+                                        }
                                         item { SettingsSectionLabel("Memori & Pelajaran", settingsSp, appFont, pageW) }
                                         item {
                                             SettingsToggleRow("Ingatan Aktif", if (asMemory) "Aktif" else "Mati", asMemory, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
@@ -4026,6 +4059,160 @@ fun LightOSScreen() {
                                             fontFamily = appFont,
                                             modifier = Modifier.fillMaxWidth()
                                         )
+                                    }
+                                    val runTaskSteps: (String, List<String>) -> Unit = { title, steps ->
+                                        val clean = steps.map { it.trim() }.filter { it.isNotEmpty() }.take(6)
+                                        if (clean.isNotEmpty() && !aiBusy) {
+                                            val sys = agentSysFor(agent.id)
+                                            if (clean.size == 1) {
+                                                val act = AgentCore.parse(clean[0])
+                                                when {
+                                                    act is AgentAction.DocumentSummary -> {
+                                                        if (attachedDoc == null) {
+                                                            startAnswer(title, "Belum ada dokumen yang dilampirkan. Ketuk \u201cPilih dokumen\u201d di atas, pilih berkasnya, lalu jalankan tugas ini lagi.")
+                                                        } else {
+                                                            startToolAnswer(title, act, sys, agent.id)
+                                                        }
+                                                    }
+                                                    act != null && act !is AgentAction.TaskChain -> startToolAnswer(title, act, sys, agent.id)
+                                                    else -> startToolAnswer(title, AgentAction.TaskChain(clean[0]), sys, agent.id)
+                                                }
+                                            } else {
+                                                val rawSteps = clean.joinToString(" lalu ")
+                                                val act = AgentCore.parse("kerjakan bertahap: " + rawSteps)
+                                                startToolAnswer(title, act ?: AgentAction.TaskChain(rawSteps), sys, agent.id)
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(previewH * 0.014f))
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Tugas untuk " + agent.name, color = GrayText, fontSize = (previewH.value * 0.03f * fontScaleFix).sp, fontFamily = appFont, modifier = Modifier.weight(1f))
+                                        Box(
+                                            Modifier.clip(RoundedCornerShape(50))
+                                                .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                                .clickable { showTaskForm = !showTaskForm }
+                                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(if (showTaskForm) "Tutup" else "Atur tugas", color = Color.White, fontSize = (previewH.value * 0.028f * fontScaleFix).sp, fontFamily = appFont, maxLines = 1)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(
+                                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AgentProfiles.defaults(agent.id).forEach { preset ->
+                                            Box(
+                                                Modifier.clip(RoundedCornerShape(50))
+                                                    .background(Color.White.copy(alpha = 0.10f))
+                                                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                                    .clickable { runTaskSteps(preset.title, preset.steps) }
+                                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                                            ) {
+                                                Text(preset.title, color = Color.White, fontSize = (previewH.value * 0.03f * fontScaleFix).sp, fontFamily = appFont, maxLines = 1)
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                        }
+                                        customAgentTasks.forEach { task ->
+                                            Box(
+                                                Modifier.clip(RoundedCornerShape(50))
+                                                    .background(Color.White)
+                                                    .clickable { runTaskSteps(task.name, task.steps) }
+                                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                                            ) {
+                                                Text(task.name, color = Color.Black, fontSize = (previewH.value * 0.03f * fontScaleFix).sp, fontWeight = FontWeight.Bold, fontFamily = appFont, maxLines = 1)
+                                            }
+                                            Spacer(Modifier.width(6.dp))
+                                            Box(
+                                                Modifier.size(28.dp)
+                                                    .clip(CircleShape)
+                                                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                                    .clickable {
+                                                        customAgentTasks = AgentProfiles.deleteCustom(ctx, agent.id, task.id)
+                                                        taskMsg = "Tugas \u201c" + task.name + "\u201d dihapus."
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text("✕", color = Color.White, fontSize = (previewH.value * 0.026f * fontScaleFix).sp, fontFamily = appFont)
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                        }
+                                    }
+                                    if (showTaskForm) {
+                                        Spacer(Modifier.height(8.dp))
+                                        BasicTextField(
+                                            value = newTaskName,
+                                            onValueChange = { newTaskName = it },
+                                            singleLine = true,
+                                            textStyle = TextStyle(color = Color.White, fontSize = (previewH.value * 0.032f * fontScaleFix).sp, fontFamily = appFont),
+                                            modifier = Modifier.fillMaxWidth()
+                                                .clip(RoundedCornerShape(50))
+                                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                                                .background(Color.White.copy(alpha = 0.06f))
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            decorationBox = { inner ->
+                                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                                    if (newTaskName.isEmpty()) {
+                                                        Text("Nama tugas, mis. Briefing pagi", color = GrayDim, fontSize = (previewH.value * 0.032f * fontScaleFix).sp, fontFamily = appFont, maxLines = 1)
+                                                    }
+                                                    inner()
+                                                }
+                                            }
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        BasicTextField(
+                                            value = newTaskSteps,
+                                            onValueChange = { newTaskSteps = it },
+                                            singleLine = true,
+                                            textStyle = TextStyle(color = Color.White, fontSize = (previewH.value * 0.032f * fontScaleFix).sp, fontFamily = appFont),
+                                            modifier = Modifier.fillMaxWidth()
+                                                .clip(RoundedCornerShape(50))
+                                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                                                .background(Color.White.copy(alpha = 0.06f))
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            decorationBox = { inner ->
+                                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                                    if (newTaskSteps.isEmpty()) {
+                                                        Text("Langkah-langkah, pisahkan dengan \u201clalu\u201d atau \u201c;\u201d", color = GrayDim, fontSize = (previewH.value * 0.032f * fontScaleFix).sp, fontFamily = appFont, maxLines = 1)
+                                                    }
+                                                    inner()
+                                                }
+                                            }
+                                        )
+                                        Spacer(Modifier.height(8.dp))
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                Modifier.clip(RoundedCornerShape(50))
+                                                    .background(Color.White)
+                                                    .clickable {
+                                                        val steps = AgentTasks.splitSteps(newTaskSteps)
+                                                        if (steps.isEmpty()) {
+                                                            taskMsg = "Isi langkah tugas dulu."
+                                                        } else {
+                                                            customAgentTasks = AgentProfiles.addCustom(ctx, agent.id, newTaskName, steps)
+                                                            newTaskName = ""
+                                                            newTaskSteps = ""
+                                                            showTaskForm = false
+                                                            taskMsg = "Tugas tersimpan untuk " + agent.name + "."
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 16.dp, vertical = 9.dp)
+                                            ) {
+                                                Text("Tambah tugas", color = Color.Black, fontSize = (previewH.value * 0.03f * fontScaleFix).sp, fontWeight = FontWeight.Bold, fontFamily = appFont, maxLines = 1)
+                                            }
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            "Tugas bawaan mengikuti peran agen ini. Tugas tambahanmu tersimpan khusus untuk agen ini — ketuk tugasnya untuk menjalankannya, ✕ untuk menghapus.",
+                                            color = GrayDim,
+                                            fontSize = (previewH.value * 0.028f * fontScaleFix).sp,
+                                            fontFamily = appFont,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    if (taskMsg.isNotBlank()) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(taskMsg, color = GrayText, fontSize = (previewH.value * 0.028f * fontScaleFix).sp, fontFamily = appFont, modifier = Modifier.fillMaxWidth())
                                     }
                                     Spacer(Modifier.height(previewH * 0.014f))
                                     LazyColumn(state = aiLogState, modifier = Modifier.weight(1f).fillMaxWidth()) {

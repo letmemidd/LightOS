@@ -1062,6 +1062,7 @@ object AgentCore {
         documentText: String? = null,
         onProgress: (suspend (String) -> Unit)? = null,
         openBareApp: ((String) -> String?)? = null,
+        plannerHint: String? = null,
         navigate: (String) -> Unit
     ): String {
         return when (action) {
@@ -1110,7 +1111,8 @@ object AgentCore {
                 aiAnswer = aiAnswer,
                 documentText = documentText,
                 openBareApp = openBareApp,
-                onProgress = onProgress
+                onProgress = onProgress,
+                plannerHint = plannerHint
             )
             is AgentAction.ForceCloud -> "" // handled by the UI before execute (needs a network call)
         }
