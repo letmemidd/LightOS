@@ -29,8 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.haptic.HapticFeedbackType
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -204,21 +202,21 @@ fun FloatingKeyboard(
 
             Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 5.dp, vertical = 2.dp)) {
                 if (!symbolsPage && showNumbers) {
-                    KbRow(KbLayout.numbers, 1f, fontFamily, shifted = false) { t, letter -> typeText(t, letter) }
+                    KbRow(Modifier.weight(1f), KbLayout.numbers, fontFamily, shifted = false) { t, letter -> typeText(t, letter) }
                 }
                 if (!symbolsPage) {
-                    KbRow(KbLayout.lettersRow1, 1f, fontFamily, shifted = shift > 0) { t, letter -> typeText(t, letter) }
-                    KbRow(KbLayout.lettersRow2, 1f, fontFamily, shifted = shift > 0) { t, letter -> typeText(t, letter) }
+                    KbRow(Modifier.weight(1f), KbLayout.lettersRow1, fontFamily, shifted = shift > 0) { t, letter -> typeText(t, letter) }
+                    KbRow(Modifier.weight(1f), KbLayout.lettersRow2, fontFamily, shifted = shift > 0) { t, letter -> typeText(t, letter) }
                     Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp)) {
-                        KbShiftKey(shift, fontFamily) {
+                        KbShiftKey(shift, fontFamily, Modifier.weight(1.5f).fillMaxHeight()) {
                             shift = when (shift) { 0 -> 1; 1 -> 2; else -> 0 }
                         }
                         KbRowKeys(KbLayout.lettersRow3, 1f, fontFamily, shifted = shift > 0, modifier = Modifier.weight(7f)) { t, letter -> typeText(t, letter) }
-                        KbBackspaceKey(fontFamily, onBackspace)
+                        KbBackspaceKey(fontFamily, onBackspace, Modifier.weight(1.5f).fillMaxHeight())
                     }
                 } else {
-                    KbRow(KbLayout.symbolsRow1, 1f, fontFamily, shifted = false) { t, letter -> typeText(t, letter) }
-                    KbRow(KbLayout.symbolsRow2, 1f, fontFamily, shifted = false) { t, letter -> typeText(t, letter) }
+                    KbRow(Modifier.weight(1f), KbLayout.symbolsRow1, fontFamily, shifted = false) { t, letter -> typeText(t, letter) }
+                    KbRow(Modifier.weight(1f), KbLayout.symbolsRow2, fontFamily, shifted = false) { t, letter -> typeText(t, letter) }
                     Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp)) {
                         KbRowKeys(KbLayout.symbolsRow3, 1f, fontFamily, shifted = false, modifier = Modifier.weight(10f)) { t, letter -> typeText(t, letter) }
                     }
@@ -264,13 +262,13 @@ fun FloatingKeyboard(
 
 @Composable
 private fun KbRow(
+    modifier: Modifier,
     keys: List<KbKey>,
-    rowWeight: Float,
     fontFamily: FontFamily,
     shifted: Boolean,
     onTyped: (String, Boolean) -> Unit
 ) {
-    Row(Modifier.fillMaxWidth().weight(rowWeight).padding(vertical = 2.dp)) {
+    Row(modifier.padding(vertical = 2.dp)) {
         KbRowKeys(keys, 1f, fontFamily, shifted, Modifier.fillMaxWidth()) { t, letter -> onTyped(t, letter) }
     }
 }
@@ -306,7 +304,6 @@ private fun KbKeyView(
     centerLabel: String? = null,
     onTyped: (String, Boolean) -> Unit
 ) {
-    val haptic = LocalHapticFeedback.current
     val displayMain = if (shifted && key.main.length == 1 && key.main[0].isLetter()) {
         key.main.uppercase()
     } else {
@@ -318,7 +315,6 @@ private fun KbKeyView(
             .then(kbChrome(false))
             .pointerInput(key, displayMain) {
                 detectTapGestures(onTap = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onTyped(displayMain, isLetterMain)
                 })
             }
@@ -369,9 +365,9 @@ private fun KbKeyView(
 }
 
 @Composable
-private fun KbShiftKey(shift: Int, fontFamily: FontFamily, onTap: () -> Unit) {
+private fun KbShiftKey(shift: Int, fontFamily: FontFamily, modifier: Modifier, onTap: () -> Unit) {
     Box(
-        Modifier.weight(1.5f).fillMaxHeight()
+        modifier
             .then(kbChrome(shift > 0))
             .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) },
         contentAlignment = Alignment.Center
@@ -387,9 +383,9 @@ private fun KbShiftKey(shift: Int, fontFamily: FontFamily, onTap: () -> Unit) {
 }
 
 @Composable
-private fun KbBackspaceKey(fontFamily: FontFamily, onBackspace: () -> Unit, modifier: Modifier = Modifier) {
+private fun KbBackspaceKey(fontFamily: FontFamily, onBackspace: () -> Unit, modifier: Modifier) {
     Box(
-        (if (modifier == Modifier) Modifier.weight(1.5f).fillMaxHeight() else modifier)
+        modifier
             .then(kbChrome(false))
             .pointerInput(Unit) {
                 awaitPointerEventScope {
