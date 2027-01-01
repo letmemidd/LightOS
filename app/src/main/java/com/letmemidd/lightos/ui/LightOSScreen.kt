@@ -1136,6 +1136,21 @@ fun LightOSScreen() {
         aiInput = TextFieldValue(newText, TextRange(c))
     }
 
+    fun kbPushUndo() {
+        val snap = aiInput.text to aiInput.selection.min
+        kbUndoStack = (kbUndoStack + snap).takeLast(20)
+    }
+
+    fun kbDoUndo() {
+        if (kbUndoStack.isEmpty()) return
+        val (text, cursor) = kbUndoStack.last()
+        kbUndoStack = kbUndoStack.dropLast(1)
+        kbPendingCorr = null
+        kbSetText(text, cursor)
+        kbResetTracker(text.substring(0, cursor.coerceIn(0, text.length)))
+    }
+
+
     fun kbResetTracker(prefix: String) {
         kbCurWord = KbSuggest.currentPartial(prefix)
         val toks = prefix.trim().split(Regex("\\s+"))
@@ -1259,20 +1274,6 @@ fun LightOSScreen() {
         kbCurWord = ""
         kbLastChar = ' '
         kbSentenceStart = false
-    }
-
-    fun kbPushUndo() {
-        val snap = aiInput.text to aiInput.selection.min
-        kbUndoStack = (kbUndoStack + snap).takeLast(20)
-    }
-
-    fun kbDoUndo() {
-        if (kbUndoStack.isEmpty()) return
-        val (text, cursor) = kbUndoStack.last()
-        kbUndoStack = kbUndoStack.dropLast(1)
-        kbPendingCorr = null
-        kbSetText(text, cursor)
-        kbResetTracker(text.substring(0, cursor.coerceIn(0, text.length)))
     }
 
     fun kbMoveCursor(delta: Int) {

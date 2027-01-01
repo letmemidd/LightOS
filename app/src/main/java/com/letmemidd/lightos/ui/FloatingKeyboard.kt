@@ -863,7 +863,7 @@ private class KbGlideSession {
 }
 
 /** Keyboard colour themes (v1.2.69): dark (default) and light. */
-private data class KbColors(
+data class KbColors(
     val keyBg: Color,
     val keyBgSel: Color,
     val keyBorder: Color,
@@ -882,7 +882,7 @@ private data class KbColors(
     val handleText: Color
 )
 
-private val KbDarkColors = KbColors(
+val KbDarkColors = KbColors(
     keyBg = Color(0xFF1D1D21), keyBgSel = Color.White,
     keyBorder = Color.White.copy(alpha = 0.14f),
     keyText = Color.White, keyTextSel = Color.Black,
@@ -1459,7 +1459,10 @@ fun FloatingKeyboard(
     oneHandMode: Int = 0,
     lightTheme: Boolean = false,
     fontScale: Float = 1f,
-    onUndo: (() -> Unit)? = null
+    onUndo: (() -> Unit)? = null,
+    snippets: List<String> = emptyList(),
+    onSnippet: ((String) -> Unit)? = null,
+    onSnippetRemove: ((String) -> Unit)? = null
 ) {
     var offX by remember { mutableStateOf(initialOffX.dp) }
     var offY by remember { mutableStateOf(initialOffY.dp) }
@@ -1518,6 +1521,9 @@ fun FloatingKeyboard(
                 lightTheme = lightTheme,
                 fontScale = fontScale,
                 onUndo = onUndo,
+                snippets = snippets,
+                onSnippet = onSnippet,
+                onSnippetRemove = onSnippetRemove,
                 onCursorLeft = onCursorLeft,
                 onCursorRight = onCursorRight,
                 onDragBy = { dx, dy ->

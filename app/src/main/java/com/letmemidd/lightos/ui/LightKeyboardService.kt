@@ -568,8 +568,8 @@ class LightKeyboardService : InputMethodService() {
             snippets = snippetsState,
             onSnippet = { typeInsert(it) },
             onSnippetRemove = { snip ->
-                KbSnippets.remove(this, snip)
-                snippetsState = KbSnippets.load(this)
+                KbSnippets.remove(this@LightKeyboardService, snip)
+                snippetsState = KbSnippets.load(this@LightKeyboardService)
             },
             onPreviewTap = { refreshPreview() },
             voiceActive = voiceState,
@@ -629,8 +629,8 @@ class LightKeyboardService : InputMethodService() {
             snippets = snippetsState,
             onSnippet = { typeInsert(it) },
             onSnippetRemove = { snip ->
-                KbSnippets.remove(this, snip)
-                snippetsState = KbSnippets.load(this)
+                KbSnippets.remove(this@LightKeyboardService, snip)
+                snippetsState = KbSnippets.load(this@LightKeyboardService)
             },
             onPreviewTap = { refreshPreview() },
             voiceActive = voiceState,
