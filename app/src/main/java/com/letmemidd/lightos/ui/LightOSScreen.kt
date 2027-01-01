@@ -1204,7 +1204,7 @@ fun LightOSScreen() {
             else -> {
                 kbPendingCorr = null
                 var ins = t
-                if (kbAutocap && t.length == 1 && t[0].isLetter() && t[0].islowercase() && kbSentenceStart) {
+                if (kbAutocap && t.length == 1 && t[0].isLetter() && t[0].isLowerCase() && kbSentenceStart) {
                     ins = t.uppercase()
                 }
                 if (!ins.all { it.isLetter() } && kbCurWord.isNotEmpty()) kbLearnWord(kbCurWord)

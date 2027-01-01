@@ -335,7 +335,7 @@ class LightKeyboardService : InputMethodService() {
                 pendingCorr = null
                 var ins = text
                 if (prefs.getBoolean("kb_autocap", true) && text.length == 1 &&
-                    text[0].isLetter() && text[0].islowercase() && sentenceStart
+                    text[0].isLetter() && text[0].isLowerCase() && sentenceStart
                 ) {
                     ins = text.uppercase()
                 }
