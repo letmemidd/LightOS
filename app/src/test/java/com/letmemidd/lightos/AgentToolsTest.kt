@@ -235,9 +235,12 @@ class AgentToolsTest {
         // Next-word prediction after a trailing space.
         val bg = mapOf("saya" to listOf("mau", "pergi"))
         assertTrue(sg.suggestionsFor("saya ", emptyList(), bg).contains("mau"))
-        assertTrue(sg.suggestionsFor("dia ", emptyList(), bg).isEmpty())
-        // Without learned pairs there is no prediction.
-        assertTrue(sg.suggestionsFor("saya ").isEmpty())
+        assertTrue(sg.suggestionsFor("meja ", emptyList(), bg).isEmpty())
+        // Built-in pairs predict even before anything is learned.
+        assertTrue(sg.suggestionsFor("saya ").contains("mau"))
+        assertTrue(sg.suggestionsFor("terima ").contains("kasih"))
+        assertTrue(sg.suggestionsFor("selamat ").contains("pagi"))
+        assertTrue(sg.suggestionsFor(sampai jumpa ").contains("lagi"))
     }
 
     @Test
@@ -252,6 +255,15 @@ class AgentToolsTest {
         assertEquals("Sekolah", sg.autocorrect("Sekola"))
         assertNull(sg.autocorrect("sekolah"))
         assertNull(sg.autocorrect("xyzabc"))
+    }
+
+    @Test
+    fun clipboardHistoryRoundTrips() {
+        val clip = com.letmemidd.lightos.ui.KbClip
+        val items = listOf("halo dunia", "baris pertama\nbaris kedua", "ketiga")
+        assertEquals(items, clip.decode(clip.encode(items)))
+        assertEquals(emptyList<String>(), clip.decode(""))
+        assertEquals(listOf("satu"), clip.decode(clip.encode(listOf("satu"))))
     }
 
     @Test

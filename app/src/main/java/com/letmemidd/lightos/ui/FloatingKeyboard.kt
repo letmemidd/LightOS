@@ -174,6 +174,102 @@ object KbSuggest {
         (DICT + " " + DICT2).split(' ').filter { it.isNotEmpty() }.distinct()
     }
 
+    /**
+     * Built-in next-word pairs for very common collocations, so
+     * prediction works from day one; learned pairs (passed in as
+     * [bigrams]) always rank ahead of these.
+     */
+    private val BUILTIN_NEXT: Map<String, List<String>> = mapOf(
+        "saya" to listOf("mau", "ingin", "akan", "sudah", "tidak"),
+        "terima" to listOf("kasih"),
+        "selamat" to listOf("pagi", "siang", "sore", "malam"),
+        "sama" to listOf("sama"),
+        "tidak" to listOf("bisa", "ada", "tahu", "akan", "perlu"),
+        "sudah" to listOf("makan", "selesai", "siap", "datang", "pergi"),
+        "mau" to listOf("pergi", "makan", "belajar", "tidur", "pulang", "bertanya"),
+        "ingin" to listOf("belajar", "pergi", "makan", "tahu", "bertanya"),
+        "akan" to listOf("pergi", "belajar", "datang", "mulai", "segera"),
+        "bisa" to listOf("belajar", "membantu", "membaca", "menulis", "menghitung"),
+        "kamu" to listOf("mau", "bisa", "sudah", "ingin"),
+        "dia" to listOf("pergi", "datang", "sudah", "tidak", "sedang"),
+        "kami" to listOf("akan", "mau", "sudah", "pergi"),
+        "kita" to listOf("akan", "belajar", "pergi", "harus"),
+        "mereka" to listOf("akan", "sudah", "pergi", "sedang"),
+        "guru" to listOf("menjelaskan", "mengajar", "bertanya", "memberi", "menulis"),
+        "siswa" to listOf("belajar", "membaca", "menulis", "bertanya", "mengerjakan"),
+        "hari" to listOf("ini", "kemarin", "besok"),
+        "besok" to listOf("pagi", "kita", "akan", "saya"),
+        "kemarin" to listOf("saya", "kami", "guru", "siswa", "dia"),
+        "pagi" to listOf("ini", "hari", "yang", "kita", "saya"),
+        "siang" to listOf("ini", "hari", "yang", "saya"),
+        "sore" to listOf("ini", "hari", "yang", "saya"),
+        "malam" to listOf("ini", "hari", "yang", "saya"),
+        "ini" to listOf("adalah", "hari", "itu", "sudah", "bagus"),
+        "itu" to listOf("adalah", "hari", "sangat", "bagus", "benar"),
+        "yang" to listOf("terbaik", "benar", "sudah", "akan", "sangat"),
+        "adalah" to listOf("guru", "siswa", "hari", "kata", "soal"),
+        "untuk" to listOf("belajar", "saya", "kita", "semua", "hari"),
+        "dengan" to listOf("hati", "senang", "baik", "guru", "teman"),
+        "dari" to listOf("saya", "guru", "sekolah", "rumah", "pagi"),
+        "ke" to listOf("sekolah", "rumah", "pasar", "kantor"),
+        "di" to listOf("mana", "sekolah", "rumah", "kelas", "kantor"),
+        "ada" to listOf("di", "yang", "beberapa", "banyak", "guru"),
+        "dan" to listOf("teman", "saya", "guru", "lalu", "kemudian"),
+        "atau" to listOf("teman", "guru", "besok", "nanti"),
+        "jika" to listOf("hujan", "besok", "saya", "ada", "tidak"),
+        "ketika" to listOf("saya", "hujan", "pagi", "datang", "pulang"),
+        "saat" to listOf("ini", "pagi", "siang", "sore", "malam"),
+        "setelah" to listOf("saya", "makan", "pulang", "belajar", "selesai"),
+        "sebelum" to listOf("pulang", "makan", "belajar", "ujian", "besok"),
+        "sampai" to listOf("jumpa", "besok", "nanti", "sore", "malam"),
+        "jumpa" to listOf("lagi", "besok", "nanti"),
+        "hati" to listOf("hati"),
+        "jangan" to listOf("lupa", "khawatir", "takut", "sedih"),
+        "selalu" to listOf("belajar", "semangat", "berdoa", "berusaha"),
+        "harus" to listOf("belajar", "semangat", "berangkat", "pulang", "makan"),
+        "perlu" to listOf("belajar", "bantuan", "waktu", "persiapan"),
+        "sedang" to listOf("belajar", "membaca", "menulis", "bekerja", "bermain"),
+        "hasil" to listOf("dari", "adalah", "yang", "belajar", "ujian"),
+        "soal" to listOf("ini", "itu", "yang", "ujian", "latihan"),
+        "ujian" to listOf("besok", "hari", "ini", "sudah", "selesai"),
+        "pelajaran" to listOf("besok", "hari", "ini", "adalah", "matematika"),
+        "matematika" to listOf("adalah", "itu", "hari", "besok"),
+        "sekolah" to listOf("kita", "kami", "saya", "besok", "hari"),
+        "rumah" to listOf("saya", "kami", "guru"),
+        "buku" to listOf("ini", "itu", "saya", "guru", "yang"),
+        "kata" to listOf("ini", "itu", "yang", "dari", "adalah"),
+        "gambar" to listOf("ini", "yang", "itu", "adalah"),
+        "cerita" to listOf("ini", "yang", "tentang", "adalah"),
+        "teman" to listOf("saya", "kami", "guru", "kelas"),
+        "kelas" to listOf("kita", "kami", "ini", "besok", "pelajaran"),
+        "nanti" to listOf("saya", "kita", "guru", "akan", "saja"),
+        "saja" to listOf("dulu", "nanti", "ya"),
+        "dulu" to listOf("ya", "saja", "saya", "pernah"),
+        "lagi" to listOf("ya", "dong", "saja", "tidak"),
+        "juga" to listOf("tidak", "akan", "sudah", "sangat", "bisa"),
+        "sangat" to listOf("baik", "besar", "penting", "mudah", "senang"),
+        "lebih" to listOf("baik", "besar", "penting", "cepat", "mudah"),
+        "paling" to listOf("baik", "besar", "penting", "cepat", "mudah"),
+        "baik" to listOf("sekali", "saja", "lalu"),
+        "sekali" to listOf("lagi", "ini", "itu", "saya"),
+        "minta" to listOf("maaf", "tolong", "izin", "bantuan"),
+        "maaf" to listOf("ya", "saya", "atas"),
+        "tolong" to listOf("saya", "bantu", "ambillah", "jelaskan"),
+        "permisi" to listOf("saya", "pak", "bu"),
+        "halo" to listOf("teman", "semua", "pak", "bu"),
+        "apa" to listOf("kabar", "itu", "ini", "yang", "saja"),
+        "kabar" to listOf("baik", "saya", "kamu", "hari"),
+        "bagaimana" to listOf("kabar", "harinya", "belajar", "cuaca"),
+        "kapan" to listOf("besok", "nanti", "kita", "saya", "mulai"),
+        "mana" to listOf("buku", "rumah", "sekolah", "guru", "teman"),
+        "siapa" to listOf("guru", "dia", "namanya", "yang", "saja"),
+        "kenapa" to listOf("kamu", "dia", "bisa", "tidak", "harus"),
+        "mengapa" to listOf("kamu", "bisa", "harus", "dia"),
+        "berapa" to listOf("harga", "banyak", "kali", "orang", "umur"),
+        "harga" to listOf("ini", "itu", "yang", "adalah", "berapa"),
+        "nomor" to listOf("satu", "dua", "telepon", "urut", "absen")
+    )
+
     private fun capped(w: String, cap: Boolean): String =
         if (cap) w.replaceFirstChar { c -> c.uppercaseChar() } else w
 
@@ -197,8 +293,8 @@ object KbSuggest {
             val prev = text.trimEnd().split(Regex("\\s+")).lastOrNull()
                 ?.filter { it.isLetter() }?.lowercase().orEmpty()
             if (prev.length < 2) return emptyList()
-            val nexts = bigrams[prev].orEmpty()
-                .filter { it.length >= 2 && it.lowercase() != prev }
+            val nexts = (bigrams[prev].orEmpty() + BUILTIN_NEXT[prev].orEmpty())
+                .filter { it.length >= 2 }
                 .distinct()
             return nexts.take(3)
         }
@@ -384,6 +480,16 @@ object KbLearn {
         } catch (e: Exception) { }
     }
 
+    /** Forget everything learned (words and pairs). */
+    fun clearAll(ctx: Context) {
+        wordsCache = mutableMapOf()
+        pairsCache = mutableMapOf()
+        try {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove(KEY_WORDS).remove(KEY_PAIRS).apply()
+        } catch (e: Exception) { }
+    }
+
     fun loadBigrams(ctx: Context): Map<String, List<String>> {
         val grouped = mutableMapOf<String, MutableList<Pair<String, Int>>>()
         for ((k, c) in pairs(ctx)) {
@@ -418,6 +524,60 @@ object KbLearn {
                 m.keys.retainAll(keep)
             }
         } catch (e: Exception) { }
+    }
+}
+
+/**
+ * Clipboard history for the paste button (v1.2.67): texts pasted via
+ * the keyboard are remembered (max 10, on-device only). Tapping the
+ * paste button pastes the current clipboard (and records it);
+ * long-pressing cycles through history entries.
+ */
+object KbClip {
+
+    private const val PREFS = "lightos_prefs"
+    private const val KEY = "kb_clip_v1"
+    private const val MAX = 10
+    private const val SEP = "\u001E"
+
+    private var lastServed: String? = null
+
+    fun encode(list: List<String>): String =
+        list.joinToString(SEP) { it.replace(SEP, "").take(500) }
+
+    fun decode(raw: String): List<String> =
+        if (raw.isEmpty()) emptyList() else raw.split(SEP).filter { it.isNotBlank() }
+
+    fun load(ctx: Context): List<String> = try {
+        decode(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "") ?: "")
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun record(ctx: Context, text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        val list = load(ctx).toMutableList()
+        list.removeAll { it == t }
+        list.add(0, t)
+        try {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY, encode(list.take(MAX))).apply()
+        } catch (e: Exception) { }
+        lastServed = null
+    }
+
+    /** Next history entry in cycle order, or null when empty. */
+    fun next(ctx: Context): String? {
+        val list = load(ctx)
+        if (list.isEmpty()) return null
+        val idx = lastServed?.let {
+            val i = list.indexOf(it)
+            if (i >= 0) (i + 1) % list.size else 0
+        } ?: 0
+        val t = list[idx]
+        lastServed = t
+        return t
     }
 }
 
@@ -467,6 +627,10 @@ fun KeyboardPad(
     voiceActive: Boolean = false,
     learnedWords: List<String> = emptyList(),
     onGlideWord: ((String) -> Unit)? = null,
+    onPasteNext: (() -> Unit)? = null,
+    onCursorLeft: (() -> Unit)? = null,
+    onCursorRight: (() -> Unit)? = null,
+    onGlidePreview: ((String?) -> Unit)? = null,
     onDragBy: ((dxPx: Float, dyPx: Float) -> Unit)? = null,
     onDragEnd: (() -> Unit)? = null
 ) {
@@ -478,7 +642,12 @@ fun KeyboardPad(
             if (onPaste != null) {
                 Box(
                     Modifier.size(width = 44.dp, height = 32.dp)
-                        .pointerInput(Unit) { detectTapGestures(onTap = { onPaste() }) },
+                        .pointerInput(onPasteNext) {
+                            detectTapGestures(
+                                onTap = { onPaste() },
+                                onLongPress = { (onPasteNext ?: onPaste)() }
+                            )
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Text("📋", fontSize = 14.sp, fontFamily = fontFamily)
@@ -578,7 +747,10 @@ fun KeyboardPad(
             onBackspace,
             onEnter,
             learnedWords = learnedWords,
-            onGlideWord = onGlideWord
+            onGlideWord = onGlideWord,
+            onCursorLeft = onCursorLeft,
+            onCursorRight = onCursorRight,
+            onGlidePreview = onGlidePreview
         )
     }
 }
@@ -593,7 +765,10 @@ fun KeyboardKeysArea(
     onBackspace: () -> Unit,
     onEnter: () -> Unit,
     learnedWords: List<String> = emptyList(),
-    onGlideWord: ((String) -> Unit)? = null
+    onGlideWord: ((String) -> Unit)? = null,
+    onCursorLeft: (() -> Unit)? = null,
+    onCursorRight: (() -> Unit)? = null,
+    onGlidePreview: ((String?) -> Unit)? = null
 ) {
     var shift by remember { mutableStateOf(0) } // 0 off, 1 once, 2 locked
     var page by remember { mutableStateOf(0) } // 0 letters, 1 symbols, 2 emoji
@@ -601,6 +776,7 @@ fun KeyboardKeysArea(
     val glideCb by rememberUpdatedState(onGlideWord)
     val learnedNow by rememberUpdatedState(learnedWords)
     val shiftNow by rememberUpdatedState(shift)
+    val glidePreviewCb by rememberUpdatedState(onGlidePreview)
 
     fun typeText(text: String, isLetterMain: Boolean) {
         onInsert(text)
@@ -643,6 +819,7 @@ fun KeyboardKeysArea(
                         if (!first.pressed || first.previousPressed) continue
                         glideSession.active = false
                         path.clear()
+                        glidePreviewCb?.invoke(null)
                         letterAt(size.width, size.height, first.position.x, first.position.y)
                             ?.let { path.add(it) }
                         val start = first.position
@@ -655,12 +832,29 @@ fun KeyboardKeysArea(
                                 val dx = c.position.x - start.x
                                 val dy = c.position.y - start.y
                                 if (dx * dx + dy * dy > slop2) moved = true
+                                var grew = false
                                 letterAt(size.width, size.height, c.position.x, c.position.y)
-                                    ?.let { if (path.lastOrNull() != it) path.add(it) }
+                                    ?.let {
+                                        if (path.lastOrNull() != it) {
+                                            path.add(it)
+                                            grew = true
+                                        }
+                                    }
+                                if (grew && path.size >= 3) {
+                                    // Live glide candidate for the preview bar.
+                                    val cand = KbSuggest.glideWord(path.joinToString(""), learnedNow)
+                                    val shown = when {
+                                        cand == null -> null
+                                        shiftNow > 0 -> cand.replaceFirstChar { ch -> ch.uppercaseChar() }
+                                        else -> cand
+                                    }
+                                    glidePreviewCb?.invoke(shown)
+                                }
                             } else {
                                 released = true
                             }
                         }
+                        glidePreviewCb?.invoke(null)
                         if (moved && path.size >= 3) {
                             glideSession.active = true
                             val cand = KbSuggest.glideWord(path.joinToString(""), learnedNow)
@@ -754,7 +948,9 @@ fun KeyboardKeysArea(
                 baseModifier = Modifier.weight(5f).fillMaxHeight(),
                 fontFamily = fontFamily,
                 shifted = false,
-                centerLabel = "space"
+                centerLabel = "space",
+                onSwipeLeft = onCursorLeft,
+                onSwipeRight = onCursorRight
             ) { t, letter -> typeText(t, letter) }
             Spacer(Modifier.width(4.dp))
             if (page != 0) {
@@ -793,7 +989,8 @@ fun FloatingKeyboard(
     suggestions: List<String> = emptyList(),
     onSuggestion: ((String) -> Unit)? = null,
     learnedWords: List<String> = emptyList(),
-    onGlideWord: ((String) -> Unit)? = null
+    onGlideWord: ((String) -> Unit)? = null,
+    onGlidePreview: ((String?) -> Unit)? = null
 ) {
     var offX by remember { mutableStateOf(initialOffX.dp) }
     var offY by remember { mutableStateOf(initialOffY.dp) }
@@ -823,7 +1020,17 @@ fun FloatingKeyboard(
                 onBackspace = onBackspace,
                 onEnter = onEnter,
                 onClose = onClose,
-                onPaste = { clipboardText(ctx)?.let(onInsert) },
+                onPaste = {
+                    clipboardText(ctx)?.let {
+                        KbClip.record(ctx, it)
+                        onInsert(it)
+                    }
+                },
+                onPasteNext = {
+                    val t = KbClip.next(ctx)
+                        ?: clipboardText(ctx)?.also { KbClip.record(ctx, it) }
+                    if (t != null) onInsert(t)
+                },
                 onVoice = onVoice,
                 previewText = previewText,
                 showPreview = showPreview,
@@ -831,6 +1038,7 @@ fun FloatingKeyboard(
                 onSuggestion = onSuggestion,
                 learnedWords = learnedWords,
                 onGlideWord = onGlideWord,
+                onGlidePreview = onGlidePreview,
                 onDragBy = { dx, dy ->
                     // dx/dy arrive in px; convert through the density of this composition.
                     val density = ctx.resources.displayMetrics.density
@@ -889,6 +1097,8 @@ private fun KbKeyView(
     shifted: Boolean,
     centerLabel: String? = null,
     glideSession: KbGlideSession? = null,
+    onSwipeLeft: (() -> Unit)? = null,
+    onSwipeRight: (() -> Unit)? = null,
     onTyped: (String, Boolean) -> Unit
 ) {
     val displayMain = if (shifted && key.main.length == 1 && key.main[0].isLetter()) {
@@ -911,8 +1121,17 @@ private fun KbKeyView(
                     onDragEnd = {
                         // A glide gesture owns this drag: no corner char.
                         if (glideSession?.active != true) {
-                            val hit = KbLayout.resolveSwipe(key, totalX, totalY, 26.dp.toPx())
-                            if (hit != null) onTyped(hit, false)
+                            val thr = 26.dp.toPx()
+                            when {
+                                onSwipeLeft != null && totalX < -thr && abs(totalX) > abs(totalY) ->
+                                    onSwipeLeft.invoke()
+                                onSwipeRight != null && totalX > thr && abs(totalX) > abs(totalY) ->
+                                    onSwipeRight.invoke()
+                                else -> {
+                                    val hit = KbLayout.resolveSwipe(key, totalX, totalY, thr)
+                                    if (hit != null) onTyped(hit, false)
+                                }
+                            }
                         }
                     },
                     onDragCancel = { totalX = 0f; totalY = 0f }

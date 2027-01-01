@@ -1096,6 +1096,8 @@ fun LightOSScreen() {
     var kbBigrams by remember { mutableStateOf(KbLearn.loadBigrams(ctx)) }
     var kbCurWord by remember { mutableStateOf("") }
     var kbPrevWord by remember { mutableStateOf("") }
+    var kbGlidePreview by remember { mutableStateOf("") }
+    var kbClearArmed by remember { mutableStateOf(false) }
     LaunchedEffect(kbOn, view) {
         if (kbOn && (view == LpView.AiFull || view == LpView.Agent)) kbVisible = true
     }
@@ -4220,6 +4222,31 @@ fun LightOSScreen() {
                                         }
                                         item {
                                             SettingsToggleRow(
+                                                "Hapus Kata Terpelajar",
+                                                if (kbClearArmed) "Tap lagi!" else "${kbLearnedWords.size} kata",
+                                                kbClearArmed, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f
+                                            ) {
+                                                if (!kbClearArmed) {
+                                                    kbClearArmed = true
+                                                    setStrip("Tap sekali lagi untuk menghapus semua kata terpelajar")
+                                                } else {
+                                                    KbLearn.clearAll(ctx)
+                                                    kbLearnedWords = emptyList()
+                                                    kbBigrams = emptyMap()
+                                                    kbClearArmed = false
+                                                    kbPrevWord = ""
+                                                    setStrip("Kata terpelajar dan prediksi kata berikutnya dihapus")
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow(
+                                                "Kata terpelajar terbanyak: " + kbLearnedWords.take(30).joinToString(", ").ifEmpty { "(belum ada — muncul setelah Anda mengetik dengan keyboard ini)" },
+                                                settingsSp, appFont, pageW
+                                            )
+                                        }
+                                        item {
+                                            SettingsToggleRow(
                                                 "Keyboard Sistem",
                                                 when {
                                                     imeIsDefault(ctx) -> "Default ✓"
@@ -5197,7 +5224,7 @@ fun LightOSScreen() {
                         },
                         onClose = { kbVisible = false },
                         onVoice = { onMic() },
-                        previewText = aiInput,
+                        previewText = if (kbGlidePreview.isNotEmpty()) kbGlidePreview else aiInput,
                         showPreview = kbPreview,
                         suggestions = KbSuggest.suggestionsFor(aiInput, kbLearnedWords, kbBigrams),
                         onSuggestion = { w ->
@@ -5206,7 +5233,8 @@ fun LightOSScreen() {
                             kbLearnWord(w)
                         },
                         learnedWords = kbLearnedWords,
-                        onGlideWord = if (kbGlide) ({ w: String -> kbGlideCommit(w) }) else null
+                        onGlideWord = if (kbGlide) ({ w: String -> kbGlideCommit(w) }) else null,
+                        onGlidePreview = if (kbGlide) ({ kbGlidePreview = it ?: "" }) else null
                     )
                 }
                 if (screenOff) {

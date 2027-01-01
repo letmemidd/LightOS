@@ -67,6 +67,7 @@ class LightKeyboardService : InputMethodService() {
     private var createdInputView: View? = null
     private var previewState by mutableStateOf("")
     private var voiceState by mutableStateOf(false)
+    private var glidePreviewState by mutableStateOf("")
     private var learnedState by mutableStateOf<List<String>>(emptyList())
     private var bigramsState by mutableStateOf<Map<String, List<String>>>(emptyMap())
     private var curWord = ""
@@ -106,6 +107,8 @@ class LightKeyboardService : InputMethodService() {
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         refreshPreview()
+        learnedState = KbLearn.loadWords(this)
+        bigramsState = KbLearn.loadBigrams(this)
         resetTracker()
         if (useFloating()) showFloating()
     }
@@ -382,8 +385,32 @@ class LightKeyboardService : InputMethodService() {
         ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0))
     }
 
+    /** Space-bar swipe cursor movement (v1.2.67). */
+    private fun moveCursor(delta: Int) {
+        val ic = currentInputConnection ?: return
+        try {
+            val req = ExtractedTextRequest().apply {
+                token = (SystemClock.uptimeMillis() % 100000).toInt()
+            }
+            val et = ic.getExtractedText(req, 0) ?: return
+            val target = et.startOffset + et.selectionStart + delta
+            if (target < 0) return
+            ic.setSelection(target, target)
+        } catch (e: Exception) { }
+        mainHandler.postDelayed({ refreshPreview(); resetTracker() }, 200)
+    }
+
+    private fun pasteNextHistory() {
+        val t = KbClip.next(this)
+            ?: clipboardText(this)?.also { KbClip.record(this, it) }
+        if (t != null) typeInsert(t)
+    }
+
     private fun pasteClipboard() {
-        clipboardText(this)?.let { typeInsert(it) }
+        clipboardText(this)?.let {
+            KbClip.record(this, it)
+            typeInsert(it)
+        }
     }
 
     // ---- Compose pads ----
@@ -402,7 +429,7 @@ class LightKeyboardService : InputMethodService() {
             onClose = { hideKeyboard() },
             onPaste = { pasteClipboard() },
             onVoice = { toggleVoice() },
-            previewText = previewState,
+            previewText = if (glidePreviewState.isNotEmpty()) glidePreviewState else previewState,
             showPreview = prefs.getBoolean("kb_preview", true),
             suggestions = KbSuggest.suggestionsFor(previewState, learnedState, bigramsState),
             onSuggestion = { replaceSuggestion(it) },
@@ -416,6 +443,10 @@ class LightKeyboardService : InputMethodService() {
                 curWord = ""
                 typeInsert(w + " ")
             }) else null,
+            onPasteNext = { pasteNextHistory() },
+            onCursorLeft = { moveCursor(-1) },
+            onCursorRight = { moveCursor(1) },
+            onGlidePreview = { glidePreviewState = it ?: "" },
             onPreviewTap = { refreshPreview() },
             voiceActive = voiceState,
             onDragBy = { dx, dy -> moveFloatBy(dx, dy) },
@@ -439,7 +470,7 @@ class LightKeyboardService : InputMethodService() {
             onClose = { hideKeyboard() },
             onPaste = { pasteClipboard() },
             onVoice = { toggleVoice() },
-            previewText = previewState,
+            previewText = if (glidePreviewState.isNotEmpty()) glidePreviewState else previewState,
             showPreview = prefs.getBoolean("kb_preview", true),
             suggestions = KbSuggest.suggestionsFor(previewState, learnedState, bigramsState),
             onSuggestion = { replaceSuggestion(it) },
@@ -453,6 +484,10 @@ class LightKeyboardService : InputMethodService() {
                 curWord = ""
                 typeInsert(w + " ")
             }) else null,
+            onPasteNext = { pasteNextHistory() },
+            onCursorLeft = { moveCursor(-1) },
+            onCursorRight = { moveCursor(1) },
+            onGlidePreview = { glidePreviewState = it ?: "" },
             onPreviewTap = { refreshPreview() },
             voiceActive = voiceState,
             onDragBy = { _, dy ->
