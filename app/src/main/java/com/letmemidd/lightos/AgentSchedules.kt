@@ -247,6 +247,20 @@ class MorningBriefingWorker(
             }
         }
 
+        if (AgentProfiles.guruOn(ctx)) {
+            try {
+                val journalLines = JournalStore.todayLines(ctx)
+                if (journalLines.isNotEmpty()) {
+                    sb.append("\n\nJurnal mengajar hari ini:")
+                    for (line in journalLines) sb.append("\n• ").append(line)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Journal is optional in the briefing.
+            }
+        }
+
         if (EmailTools.isOn(ctx) && EmailTools.loadAccount(ctx).configured) {
             try {
                 val mails = EmailTools.fetchRecent(ctx, 5)

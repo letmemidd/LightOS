@@ -1063,6 +1063,8 @@ fun LightOSScreen() {
     var emailHost by remember { mutableStateOf(loadAsString(ctx, "email_host", "imap.gmail.com")) }
     var emailPw by remember { mutableStateOf("") }
     var historyOn by remember { mutableStateOf(loadAsBool(ctx, "task_history_on", true)) }
+    var guruOn by remember { mutableStateOf(loadAsBool(ctx, "guru_on", false)) }
+    var autoAgentOn by remember { mutableStateOf(loadAsBool(ctx, "auto_agent_on", true)) }
 
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
     DisposableEffect(Unit) {
@@ -1205,7 +1207,7 @@ fun LightOSScreen() {
             var failedIsError = false
             try {
                 val sampler = asSamplerFor(asTemp)
-                val sysPrompt = sysOverride ?: asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons, asLen)
+                val sysPrompt = sysOverride ?: (asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons, asLen) + if (guruOn) AgentProfiles.GURU_SUFFIX else "")
                 LocalLlm.generate(
                     ctx, sysPrompt,
                     sampler.first, sampler.second, sampler.third, q
@@ -1282,7 +1284,7 @@ fun LightOSScreen() {
                 var completed = false
                 var answer: String? = null
                 try {
-                    val sysPrompt = sysOverride ?: asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons, asLen)
+                    val sysPrompt = sysOverride ?: (asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons, asLen) + if (guruOn) AgentProfiles.GURU_SUFFIX else "")
                     var cloudPartial = ""
                     answer = CloudLlm.chat(cfgNow, sysPrompt, "Balas selalu dalam Bahasa Indonesia.\n\n" + q, asSamplerFor(asTemp).third) { chunk ->
                         cloudPartial += chunk
@@ -1318,7 +1320,8 @@ fun LightOSScreen() {
     val agentSysFor: (String) -> String? = { agentId ->
         AGENTS[agentId]?.let {
             val goal = loadAsString(ctx, "agent_goal_" + it.id, "").trim()
-            val roleFull = if (goal.isNotBlank()) it.role + ". Tujuan khusus dari pengguna: " + goal + ". Utamakan tujuan ini." else it.role
+            val baseRole = if (goal.isNotBlank()) it.role + ". Tujuan khusus dari pengguna: " + goal + ". Utamakan tujuan ini." else it.role
+            val roleFull = baseRole + if (guruOn) AgentProfiles.GURU_SUFFIX else ""
             buildAssistantSystemPrompt(it.name, roleFull, asStyle, asHumor, asEmoji, asMemory, asHonest, asLen, lessons)
         }
     }
@@ -1332,7 +1335,7 @@ fun LightOSScreen() {
         val sampler = asSamplerFor(asTemp)
         val srcNow = asSource
         val modelIdNow = asModelId
-        val sysPrompt = sysOverride ?: asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons, asLen)
+        val sysPrompt = sysOverride ?: (asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons, asLen) + if (guruOn) AgentProfiles.GURU_SUFFIX else "")
         val docTextNow = attachedDoc?.text
         val askAi: suspend (String) -> String? = { prompt ->
             var answer: String? = null
@@ -1417,6 +1420,10 @@ fun LightOSScreen() {
                         is AgentAction.WebSearch -> "Pencarian web"
                         is AgentAction.DocumentSummary, is AgentAction.DocumentAsk -> "Dokumen"
                         is AgentAction.EmailList, is AgentAction.EmailSearch -> "Email"
+                        is AgentAction.JournalSave -> "Jurnal mengajar"
+                        is AgentAction.JournalList -> "Jurnal mengajar"
+                        is AgentAction.BankSave, is AgentAction.BankList, is AgentAction.BankSearch -> "Bank soal"
+                        is AgentAction.GradeRecap -> "Rekap nilai/absen"
                         else -> "Perintah agen"
                     }
                     TaskHistory.add(ctx, q, kindLabel)
@@ -1673,8 +1680,12 @@ fun LightOSScreen() {
             // Agen app integration (v1.2.57): sends from the Agen page run
             // through this same pipeline with the selected agent's persona
             // (plus its user-set goal) as the system prompt override.
-            val turnAgentId = if (view == LpView.Agent) selectedAgentId else null
+            val routedId = if (autoAgentOn) AgentProfiles.routeAgent(q) else null
+            val turnAgentId = if (view == LpView.Agent) (routedId ?: selectedAgentId) else routedId
             val turnSysOverride = turnAgentId?.let { agentSysFor(it) }
+            if (routedId != null && autoAgentOn) {
+                setStrip("Agen otomatis: " + (AGENTS[routedId]?.name ?: routedId))
+            }
             val teachMatch = Regex("pelajari\\s*:\\s*(.+)", RegexOption.IGNORE_CASE).find(q)
             // Agent rung (Fase 1, v1.2.35): deterministic command
             // routing before the LLM. Matched commands execute tools
@@ -1689,6 +1700,14 @@ fun LightOSScreen() {
                 startAnswer(q, "Membuka ${bareApp.label}.")
             } else if (agentAction is AgentAction.TaskChain || agentAction is AgentAction.WebSearch || agentAction is AgentAction.AgentChain) {
                 startToolAnswer(q, agentAction, turnSysOverride, turnAgentId)
+            } else if (agentAction is AgentAction.GradeRecap) {
+                // Deterministic recap executed directly (document-aware).
+                scope.launch {
+                    val reply = withContext(Dispatchers.IO) {
+                        AgentCore.execute(ctx, agentAction, agentId = turnAgentId, documentText = attachedDoc?.text, navigate = {})
+                    }
+                    startAnswer(q, reply)
+                }
             } else if (agentAction is AgentAction.DocumentSummary) {
                 if (attachedDoc == null) {
                     startAnswer(q, "Belum ada dokumen yang dilampirkan. Ketuk \u201cPilih dokumen\u201d di halaman Agen, pilih berkasnya, lalu minta ringkasannya.")
@@ -4028,6 +4047,24 @@ fun LightOSScreen() {
                                         item {
                                             SettingsNoteRow("Email dibaca lewat IMAP SSL dengan kata sandi aplikasi (Gmail: myaccount.google.com > Keamanan > Kata sandi aplikasi; Outlook/Yahoo serupa). Kata sandi tersimpan terenkripsi di perangkat dan tidak pernah ditampilkan lagi. Perintah: \u201cbaca email\u201d, \u201ccari email tentang rapat\u201d.", settingsSp, appFont, pageW)
                                         }
+                                        item { SettingsSectionLabel("Mode Guru & Agen Otomatis", settingsSp, appFont, pageW) }
+                                        item {
+                                            SettingsToggleRow("Mode Guru", if (guruOn) "Aktif" else "Mati", guruOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                guruOn = !guruOn
+                                                saveAsBool(ctx, "guru_on", guruOn)
+                                                setStrip(if (guruOn) "Mode Guru aktif — soal, materi, jurnal dibantu dengan format guru" else "Mode Guru mati")
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Agen Otomatis", if (autoAgentOn) "Aktif" else "Mati", autoAgentOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                autoAgentOn = !autoAgentOn
+                                                saveAsBool(ctx, "auto_agent_on", autoAgentOn)
+                                                setStrip(if (autoAgentOn) "Agen dipilih otomatis sesuai tugas — Anda tidak perlu memilih agen" else "Agen manual (pakai agen terpilih)")
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow("Dengan Agen Otomatis, Hermes menangani materi/soal/riset/ringkasan, OpenClaw menangani eksekusi aplikasi dan tugas bertahap, OpenBot menangani kontrol perangkat cepat. Bila pengenalan ragu, agen terpilih di halaman Agen yang dipakai. Perintah guru: \u201ccatat jurnal: ...\u201d, \u201cjurnal hari ini\u201d, \u201csimpan soal: ...\u201d, \u201ctampilkan bank soal\u201d, \u201ccari bank soal tentang turunan\u201d. Lampirkan Excel (.xlsx) atau CSV di halaman Agen lalu \u201crekap nilai KKM 75\u201d / \u201crekap absen\u201d; foto tabel juga bisa (OCR). Untuk data siswa (nama+nilai), pertimbangkan Sumber=Lokal.", settingsSp, appFont, pageW)
+                                        }
                                         item { SettingsSectionLabel("Memori & Pelajaran", settingsSp, appFont, pageW) }
                                         item {
                                             SettingsToggleRow("Ingatan Aktif", if (asMemory) "Aktif" else "Mati", asMemory, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
@@ -4277,6 +4314,17 @@ fun LightOSScreen() {
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth()
                                     )
+                                    if (autoAgentOn) {
+                                        Text(
+                                            "Agen otomatis aktif — tugasmu langsung dikerjakan agen yang tepat (Hermes: materi & soal · OpenClaw: aplikasi & tugas · OpenBot: kontrol perangkat). Ketuk agen hanya untuk fallback manual.",
+                                            color = GrayDim,
+                                            fontSize = (previewH.value * 0.027f * fontScaleFix).sp,
+                                            fontFamily = appFont,
+                                            lineHeight = (previewH.value * 0.034f * fontScaleFix).sp,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                    }
                                     Spacer(Modifier.height(previewH * 0.021f))
                                     Text("Tujuan untuk " + agent.name, color = GrayText, fontSize = (previewH.value * 0.03f * fontScaleFix).sp, fontFamily = appFont, modifier = Modifier.fillMaxWidth())
                                     Spacer(Modifier.height(6.dp))
@@ -4372,7 +4420,7 @@ fun LightOSScreen() {
                                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        AgentProfiles.defaults(agent.id).forEach { preset ->
+                                        AgentProfiles.defaultsFor(ctx, agent.id).forEach { preset ->
                                             Box(
                                                 Modifier.clip(RoundedCornerShape(50))
                                                     .background(Color.White.copy(alpha = 0.10f))

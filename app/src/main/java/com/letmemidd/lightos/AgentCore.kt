@@ -74,6 +74,12 @@ sealed class AgentAction {
     data class DocumentAsk(val question: String) : AgentAction()
     data class TaskChain(val raw: String) : AgentAction()
     data class AgentChain(val raw: String) : AgentAction()
+    data class JournalSave(val text: String) : AgentAction()
+    data class JournalList(val days: Int) : AgentAction()
+    data class BankSave(val text: String) : AgentAction()
+    object BankList : AgentAction()
+    data class BankSearch(val query: String) : AgentAction()
+    data class GradeRecap(val kkm: Int) : AgentAction()
     object EmailList : AgentAction()
     data class EmailSearch(val query: String) : AgentAction()
 }
@@ -149,6 +155,11 @@ object AgentCore {
 
         // Live web search (v1.2.58): explicit web requests, breaking
         // news and current prices go to the web, not model memory.
+        // Teacher tools (v1.2.61): journal, question bank, grade recap.
+        // Before web/calendar so "catat jurnal: ..." is not read as a
+        // calendar event and "rekap ..." stays deterministic.
+        parseTeacherCommand(q, s)?.let { return it }
+
         parseWebSearch(q, s)?.let { return it }
 
         // Calendar: create first ("jadwalkan ..."), then read agendas.
@@ -934,6 +945,54 @@ object AgentCore {
         return ans.trim() + "\n\nDaftar email:\n" + listText.take(1400)
     }
 
+    // ---- v1.2.61: teacher commands (journal, bank soal, grade recap) ----
+
+    private fun parseTeacherCommand(q: String, s: String): AgentAction? {
+        // Grade/attendance recap from the attached sheet.
+        if (s.contains("rekap") && (s.contains("nilai") || s.contains("absen") || s.contains("excel") ||
+                s.contains("dokumen") || s.contains("data") || s == "rekap") ||
+            s.startsWith("statistik nilai") || s.startsWith("statistik absen")
+        ) {
+            val kkm = Regex("kkm\\s*(\\d{1,3})").find(s)?.groupValues?.get(1)?.toIntOrNull() ?: 75
+            return AgentAction.GradeRecap(kkm.coerceIn(0, 100))
+        }
+        // Teaching journal.
+        val journalSave = Regex(
+            "^(?:catat|tulis|simpan)\\s+jurnal\\s*[:\\-]?\\s*(.+)$",
+            RegexOption.IGNORE_CASE
+        ).find(q)
+        if (journalSave != null) {
+            val text = journalSave.groupValues[1].trim()
+            if (text.isNotEmpty()) return AgentAction.JournalSave(text)
+        }
+        if (s == "jurnal hari ini" || s == "jurnal hari ini dong") return AgentAction.JournalList(1)
+        if (s.contains("jurnal") && (s.contains("minggu ini") || s.contains("tampilkan jurnal") ||
+                s.contains("lihat jurnal") || s.contains("jurnal 7 hari"))) {
+            return AgentAction.JournalList(7)
+        }
+        // Question bank.
+        for (prefix in listOf("simpan soal:", "simpan ke bank soal:", "tambahkan soal:", "tambahkan ke bank soal:", "simpan di bank soal:")) {
+            if (s.startsWith(prefix)) {
+                val text = q.substring(prefix.length).trim()
+                if (text.isNotEmpty()) return AgentAction.BankSave(text)
+            }
+        }
+        if (s == "bank soal" || s == "daftar soal" || s == "tampilkan bank soal" ||
+            s == "lihat bank soal" || s == "isi bank soal"
+        ) {
+            return AgentAction.BankList
+        }
+        val bankSearch = Regex(
+            "^(?:cari|search)\\s+(?:di\\s+)?bank soal\\s*(?:tentang|soal)?\\s*[:\\-]?\\s*(.+)$",
+            RegexOption.IGNORE_CASE
+        ).find(q)
+        if (bankSearch != null) {
+            val query = cleanQuery(bankSearch.groupValues[1])
+            if (query.length >= 2) return AgentAction.BankSearch(query)
+        }
+        return null
+    }
+
     private fun listenerGranted(ctx: Context): Boolean {
         return try {
             val enabled = Settings.Secure.getString(
@@ -1228,6 +1287,16 @@ object AgentCore {
             )
             AgentAction.EmailList -> emailText(ctx, null, aiAnswer)
             is AgentAction.EmailSearch -> emailText(ctx, action.query, aiAnswer)
+            is AgentAction.JournalSave -> JournalStore.add(ctx, action.text)
+            is AgentAction.JournalList -> JournalStore.list(ctx, action.days)
+            is AgentAction.BankSave -> BankSoal.add(ctx, action.text)
+            AgentAction.BankList -> BankSoal.list(ctx)
+            is AgentAction.BankSearch -> BankSoal.search(ctx, action.query)
+            is AgentAction.GradeRecap -> if (documentText.isNullOrBlank()) {
+                "Lampirkan dulu berkas nilai/absennya (Excel .xlsx, CSV, atau foto tabel) lewat tombol \u201cPilih dokumen\u201d di halaman Agen, lalu minta rekap lagi."
+            } else {
+                GradeRecap.compute(documentText, action.kkm)
+            }
             is AgentAction.ForceCloud -> "" // handled by the UI before execute (needs a network call)
         }
     }

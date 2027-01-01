@@ -21,3 +21,7 @@
 -dontwarn javax.activation.**
 -dontwarn java.awt.**
 -dontwarn com.sun.mail.**
+
+# v1.2.61: ML Kit text recognition loads models reflectively.
+-keep class com.google.mlkit.vision.** { *; }
+-keep class com.google.android.gms.internal.mlkit.** { *; }
