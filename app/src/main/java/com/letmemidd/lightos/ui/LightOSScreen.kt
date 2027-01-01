@@ -1369,6 +1369,37 @@ fun LightOSScreen() {
         kbResetTracker(aiInput.text.substring(0, nc))
     }
 
+    fun kbMoveCursorLine(dir: Int) {
+        val text = aiInput.text
+        val cur = aiInput.selection.min.coerceIn(0, text.length)
+        val lineStart = if (cur <= 0) 0 else {
+            val i = text.lastIndexOf('\n', cur - 1)
+            if (i < 0) 0 else i + 1
+        }
+        val col = cur - lineStart
+        val target = if (dir < 0) {
+            if (lineStart == 0) 0 else {
+                val prevEnd = lineStart - 1
+                val prevStart = if (prevEnd <= 0) 0 else {
+                    val i = text.lastIndexOf('\n', prevEnd - 1)
+                    if (i < 0) 0 else i + 1
+                }
+                (prevStart + col).coerceAtMost(prevEnd)
+            }
+        } else {
+            val lineEndIdx = text.indexOf('\n', cur)
+            val lineEnd = if (lineEndIdx < 0) text.length else lineEndIdx
+            if (lineEnd >= text.length) text.length else {
+                val nextStart = lineEnd + 1
+                val nextEndIdx = text.indexOf('\n', nextStart)
+                val nextEnd = if (nextEndIdx < 0) text.length else nextEndIdx
+                (nextStart + col).coerceAtMost(nextEnd)
+            }
+        }
+        aiInput = aiInput.copy(selection = TextRange(target))
+        kbResetTracker(text.substring(0, target))
+    }
+
     LaunchedEffect(kbVisible) {
         if (kbVisible) {
             kbResetTracker(aiInput.text.substring(0, aiInput.selection.min))
@@ -5926,6 +5957,8 @@ fun LightOSScreen() {
                         },
                         onCursorLeft = { kbMoveCursor(-1) },
                         onCursorRight = { kbMoveCursor(1) },
+                        onCursorUp = { kbMoveCursorLine(-1) },
+                        onCursorDown = { kbMoveCursorLine(1) },
                         oneHandMode = kbOneHand,
                         lightTheme = kbThemeLight,
                         fontScale = kbFontScale,
