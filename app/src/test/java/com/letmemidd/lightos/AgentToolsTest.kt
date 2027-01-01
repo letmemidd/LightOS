@@ -205,9 +205,10 @@ class AgentToolsTest {
         assertEquals(".", kb.resolveSwipe(a, 60f, 0f, 20f))
         assertEquals(".", kb.resolveSwipe(a, 0f, -60f, 20f))
         assertEquals("£", kb.resolveSwipe(a, 0f, 60f, 20f))
-        // m swipe down gives ;
-        val m = kb.lettersRow3[6]
-        assertEquals(";", kb.resolveSwipe(m, 0f, 60f, 20f))
+        // n swipe down gives ; (m carries only tr/bl corners)
+        val n = kb.lettersRow3[5]
+        assertEquals(";", kb.resolveSwipe(n, 0f, 60f, 20f))
+        assertNull(kb.resolveSwipe(kb.lettersRow3[6], 0f, 60f, 20f))
         // number row: 1 swipe down gives !
         assertEquals("!", kb.resolveSwipe(kb.numbers[0], 0f, 60f, 20f))
         assertEquals(10, kb.numbers.size)
