@@ -26,7 +26,7 @@ Prototype v1.0.0 (grid aplikasi generik) sudah digantikan MVP ini. Logika cek pe
 
 ## LightOS Keyboard
 
-LightOS menyertakan keyboard sistem sendiri (**LightOS Keyboard**, locale `id-ID`) bergaya Unexpected Keyboard: tombol huruf memiliki karakter kecil di sudutnya yang didapat dengan menggeser dari tombol ke sudut itu. Pad yang sama dipakai sebagai panel melayang di dalam aplikasi (tombol ⌨ di halaman AI/Agen) dan sebagai IME untuk semua aplikasi. **Fitur keyboard dibekukan per v1.2.69** — versi setelahnya hanya berisi perbaikan dari hasil uji perangkat.
+LightOS menyertakan keyboard sistem sendiri (**LightOS Keyboard**, locale `id-ID`) bergaya Unexpected Keyboard: tombol huruf memiliki karakter kecil di sudutnya yang didapat dengan menggeser dari tombol ke sudut itu. Pad yang sama dipakai sebagai panel melayang di dalam aplikasi — tampil otomatis saat kolom perintah di halaman AI/Agen disentuh, tanpa tombol khusus — dan sebagai IME untuk semua aplikasi. **Fitur keyboard dibekukan per v1.2.69** — versi setelahnya hanya berisi perbaikan dari hasil uji perangkat.
 
 ### Cara mengaktifkan sebagai keyboard default
 
@@ -34,7 +34,7 @@ LightOS menyertakan keyboard sistem sendiri (**LightOS Keyboard**, locale `id-ID
 2. Di Pengaturan Android (Bahasa & masukan / Keyboard), aktifkan **LightOS Keyboard**.
 3. Pilih LightOS Keyboard sebagai keyboard aktif/default.
 
-Tampilan diatur di baris **Mode Keyboard Sistem**: **Melayang** (jendela di dasar layar, diseret lewat ✥; otomatis turun ke mode menempel bila ROM menolak jendela IME) atau **Menempel bawah** (tinggi diatur dengan menyeret ✥). Pengaturan tinggi, baris angka, dan perilaku enter berlaku untuk keduanya; posisi melayang terakhir tersimpan.
+Tampilan diatur di baris **Mode Keyboard Sistem**: secara default **Menempel bawah** seperti keyboard Android biasa agar pasti tampil di semua aplikasi (tinggi diatur dengan menyeret ✥), atau **Melayang** (jendela di dasar layar, diseret lewat ✥; otomatis turun ke mode menempel bila ROM menolak jendela IME). Pengaturan tinggi, baris angka, dan perilaku enter berlaku untuk keduanya; posisi melayang terakhir tersimpan.
 
 ### Gestur dan fitur
 

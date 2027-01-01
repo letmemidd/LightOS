@@ -128,7 +128,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1090,14 +1092,16 @@ fun LightOSScreen() {
     var historyOn by remember { mutableStateOf(loadAsBool(ctx, "task_history_on", true)) }
     var guruOn by remember { mutableStateOf(loadAsBool(ctx, "guru_on", false)) }
     var autoAgentOn by remember { mutableStateOf(loadAsBool(ctx, "auto_agent_on", true)) }
-    var kbOn by remember { mutableStateOf(loadAsBool(ctx, "kb_on", false)) }
+    var kbOn by remember { mutableStateOf(loadAsBool(ctx, "kb_on", true)) }
     var kbHeightFrac by remember { mutableStateOf(loadAsFloat(ctx, "kb_height_frac", 0.38f)) }
     var kbNumbers by remember { mutableStateOf(loadAsBool(ctx, "kb_numbers", true)) }
     var kbEnterSend by remember { mutableStateOf(loadAsBool(ctx, "kb_enter_send", true)) }
     var kbOffX by remember { mutableStateOf(loadAsFloat(ctx, "kb_off_x", 0f)) }
     var kbOffY by remember { mutableStateOf(loadAsFloat(ctx, "kb_off_y", 0f)) }
     var kbVisible by remember { mutableStateOf(false) }
-    var kbSysFloating by remember { mutableStateOf(loadAsBool(ctx, "kb_sys_floating", true)) }
+    var aiInputFocused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    var kbSysFloating by remember { mutableStateOf(loadAsBool(ctx, "kb_sys_floating", false)) }
     var kbPreview by remember { mutableStateOf(loadAsBool(ctx, "kb_preview", true)) }
     var kbAutocorrect by remember { mutableStateOf(loadAsBool(ctx, "kb_autocorrect", false)) }
     var kbGlide by remember { mutableStateOf(loadAsBool(ctx, "kb_glide", true)) }
@@ -1123,8 +1127,8 @@ fun LightOSScreen() {
     var kbSnippetDialog by remember { mutableStateOf(false) }
     var kbSnippetDraft by remember { mutableStateOf("") }
     var kbUndoStack by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
-    LaunchedEffect(kbOn, view) {
-        if (kbOn && (view == LpView.AiFull || view == LpView.Agent)) kbVisible = true
+    LaunchedEffect(aiInputFocused, kbOn, view) {
+        kbVisible = aiInputFocused && kbOn && (view == LpView.AiFull || view == LpView.Agent)
     }
 
     // Word learning + cursor-aware insertion for the in-app keyboard
@@ -1287,6 +1291,11 @@ fun LightOSScreen() {
     LaunchedEffect(kbVisible) {
         if (kbVisible) {
             kbResetTracker(aiInput.text.substring(0, aiInput.selection.min))
+            val activity = ctx as? Activity ?: return@LaunchedEffect
+            try {
+                WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                    .hide(WindowInsetsCompat.Type.ime())
+            } catch (e: Exception) { }
         }
     }
 
@@ -4223,11 +4232,10 @@ fun LightOSScreen() {
                                                 kbOn = !kbOn
                                                 saveAsBool(ctx, "kb_on", kbOn)
                                                 if (kbOn) {
-                                                    kbVisible = true
-                                                    setStrip("Keyboard melayang aktif — tampil di halaman AI/Agen")
+                                                    setStrip("Keyboard LightOS aktif — tampil otomatis saat kolom perintah disentuh")
                                                 } else {
                                                     kbVisible = false
-                                                    setStrip("Keyboard melayang mati")
+                                                    setStrip("Keyboard LightOS mati — kolom perintah memakai keyboard Android")
                                                 }
                                             }
                                         }
@@ -4406,10 +4414,10 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
-                                            SettingsNoteRow("Keyboard Sistem membuat LightOS bisa dipilih sebagai keyboard default untuk semua aplikasi (setelah diaktifkan di pengaturan Android, pilih LightOS Keyboard sebagai keyboard aktif). Mode Melayang menampilkannya sebagai jendela melayang yang bisa diseret lewat ✥; mode Menempel bawah menempel di dasar layar dan tingginya bisa diatur dengan menyeret ✥ ke atas/bawah. Pengaturan ukuran/angka/enter di atas berlaku untuk keduanya.", settingsSp, appFont, pageW)
+                                            SettingsNoteRow("Keyboard Sistem membuat LightOS bisa dipilih sebagai keyboard default untuk semua aplikasi (setelah diaktifkan di pengaturan Android, pilih LightOS Keyboard sebagai keyboard aktif). Secara default **Menempel bawah** seperti keyboard Android biasa (pasti tampil di semua aplikasi); **Melayang** menampilkannya sebagai jendela melayang yang bisa diseret lewat ✥, dan tingginya bisa diatur dengan menyeret ✥ ke atas/bawah. Pengaturan ukuran/angka/enter di atas berlaku untuk keduanya.", settingsSp, appFont, pageW)
                                         }
                                         item {
-                                            SettingsNoteRow("Keyboard melayang tampil di halaman AI dan Agen (tombol ⌨ di baris input, atau otomatis bila diaktifkan). Seret tombol ✥ di sudut kanan atas keyboard untuk memindahkannya; ✕ menutupnya. Geser dari tombol huruf ke sudutnya untuk karakter kecil di sudut itu (mis. ke atas dari q = 1, ke bawah dari m = !). Ketuk ⇧ sekali untuk huruf besar berikutnya, dua kali untuk kunci huruf besar. Posisi terakhir tersimpan otomatis. Keyboard juga belajar kata yang Anda ketik (tersimpan hanya di perangkat, maksimal 3.000 kata) dan menyarankan kata berikutnya setelah spasi; geser melintasi huruf untuk glide typing. Koreksi Otomatis memperbaiki kata yang tidak dikenal bila sangat mirip kata kamus saat spasi ditekan (default mati). Geser spasi ke kiri/kanan memindah kursor. Huruf Besar Otomatis mengkapitalkan awal kalimat. Mode Satu Tangan menyusutkan keyboard ke kiri/kanan. Kata terpelajar bisa diekspor/diimpor sebagai teks biasa.", settingsSp, appFont, pageW)
+                                            SettingsNoteRow("Keyboard LightOS tampil otomatis di halaman AI dan Agen saat kolom perintah disentuh (tanpa tombol khusus) bila Keyboard Melayang aktif; bila mati, kolom perintah memakai keyboard Android yang sedang aktif. Seret tombol ✥ di sudut kanan atas keyboard untuk memindahkannya; ✕ menutupnya. Geser dari tombol huruf ke sudutnya untuk karakter kecil di sudut itu (mis. ke atas dari q = 1, ke bawah dari m = !). Ketuk ⇧ sekali untuk huruf besar berikutnya, dua kali untuk kunci huruf besar. Posisi terakhir tersimpan otomatis. Keyboard juga belajar kata yang Anda ketik (tersimpan hanya di perangkat, maksimal 3.000 kata) dan menyarankan kata berikutnya setelah spasi; geser melintasi huruf untuk glide typing. Koreksi Otomatis memperbaiki kata yang tidak dikenal bila sangat mirip kata kamus saat spasi ditekan (default mati). Geser spasi ke kiri/kanan memindah kursor. Huruf Besar Otomatis mengkapitalkan awal kalimat. Mode Satu Tangan menyusutkan keyboard ke kiri/kanan. Kata terpelajar bisa diekspor/diimpor sebagai teks biasa.", settingsSp, appFont, pageW)
                                         }
                                     }
                                 }
@@ -5449,18 +5457,6 @@ fun LightOSScreen() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
-                        Box(
-                            Modifier.size(controlsH).clip(RoundedCornerShape(50))
-                                .border(1.dp, if (kbVisible) Color.White else Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
-                                .background(if (kbVisible) Color.White else Color.Transparent)
-                                .clickable {
-                                    if (kbOn) kbVisible = !kbVisible
-                                    else setStrip("Aktifkan dulu di Pengaturan > Keyboard")
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("\u2328", color = if (kbVisible) Color.Black else Color.White, fontSize = (controlsH.value * 0.45f).sp, fontFamily = appFont, maxLines = 1)
-                        }
                         MicAiButton(aiListening, micAnimKey, controlsH) { micAnimKey++; onMic() }
                         BasicTextField(
                             value = aiInput,
@@ -5475,6 +5471,7 @@ fun LightOSScreen() {
                             keyboardActions = KeyboardActions(onSend = { if (aiBusy) stopAi() else if (asrRecording) stopOwnRecording() else if (aiListening) { try { onDeviceRecog?.stopListening() } catch (e: Exception) { } } else { sendAnimKey++; onSendText() } }),
                             modifier = Modifier
                                 .weight(1f)
+                                .onFocusChanged { aiInputFocused = it.isFocused }
                                 .height(controlsH)
                                 .clip(RoundedCornerShape(50))
                                 .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
@@ -5547,7 +5544,7 @@ fun LightOSScreen() {
                                 kbTypeInsert("\n")
                             }
                         },
-                        onClose = { kbVisible = false },
+                        onClose = { kbVisible = false; focusManager.clearFocus() },
                         onVoice = { onMic() },
                         previewText = if (kbGlidePreview.isNotEmpty()) kbGlidePreview else aiInput.text,
                         showPreview = kbPreview,
