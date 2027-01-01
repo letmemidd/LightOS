@@ -194,7 +194,7 @@ private val TOOL_ORDER = listOf(
     "telepon", "alarm", "album", "kalender", "kamera", "catatan",
     "pesan", "musik", "rute", "kalkulator", "timer", "cuaca",
     "hotspot", "authenticator", "game", "absensi", "nilai",
-    "jurnal-ajar", "materi", "soal", "openclaw", "hermes", "openbot", "pengaturan"
+    "jurnal-ajar", "materi", "soal", "agen", "pengaturan"
 )
 
 private val TOOLS: Map<String, ToolDef> = listOf(
@@ -218,9 +218,7 @@ private val TOOLS: Map<String, ToolDef> = listOf(
     ToolDef("jurnal-ajar", "Jurnal Ajar", "Membuka jurnal mengajar harian."),
     ToolDef("materi", "Materi", "Membuka bahan dan dokumen materi ajar."),
     ToolDef("soal", "Soal", "Membuka kumpulan soal dan latihan."),
-    ToolDef("openclaw", "OpenClaw", "Aplikasi agen bawaan: operator perangkat LightOS — perintah perangkat, buka aplikasi, baca layar."),
-    ToolDef("hermes", "Hermes Agent", "Aplikasi agen bawaan: perencana dan penalar LightOS — rencana, hitungan, ringkasan."),
-    ToolDef("openbot", "OpenBot", "Aplikasi agen bawaan: pengendali perangkat LightOS — senter, timer, notifikasi."),
+    ToolDef("agen", "Agen", "Satu aplikasi agen AI bawaan LightOS: pilih OpenClaw (operator), Hermes Agent (perencana), atau OpenBot (pengendali perangkat)."),
     ToolDef("pengaturan", "Pengaturan LightOS", "Mengatur tools yang tampil, urutan daftar, dan tampilan. Membuka layar Pengaturan Tools.")
 ).associateBy { it.id }
 
@@ -259,7 +257,7 @@ private fun defaultFolders(): List<FolderDef> = listOf(
     FolderDef("kerja", "Kerja", listOf("absensi", "nilai", "jurnal-ajar", "materi", "soal")),
     FolderDef("media", "Media", listOf("kamera", "album", "musik", "game")),
     FolderDef("waktu", "Waktu", listOf("alarm", "timer", "kalender", "cuaca")),
-    FolderDef("alat", "Alat", listOf("catatan", "kalkulator", "rute", "hotspot", "authenticator", "openclaw", "hermes", "openbot", "pengaturan"))
+    FolderDef("alat", "Alat", listOf("catatan", "kalkulator", "rute", "hotspot", "authenticator", "agen", "pengaturan"))
 )
 
 private fun loadFolders(ctx: Context): List<FolderDef> {
@@ -289,20 +287,25 @@ private fun loadFolders(ctx: Context): List<FolderDef> {
             }
             out.add(FolderDef(id, label, tools, pkgTools))
         }
-        // v1.2.55 migration: built-in agents join the Alat folder on
-        // existing installs too (persisted once, so edits still stick).
+        // v1.2.56 migration (one-time): the three separate agent entries
+        // merge into a single "Agen" app in the Alat folder. The flag
+        // makes this run once, so removing it from the folder sticks.
         var changed = false
-        val alatIdx = out.indexOfFirst { it.id == "alat" }
-        if (alatIdx >= 0) {
-            val f = out[alatIdx]
-            val missing = listOf("openclaw", "hermes", "openbot").filter { it !in f.tools }
-            if (missing.isNotEmpty()) {
-                val tools = f.tools.toMutableList()
-                val pos = tools.indexOf("pengaturan").let { if (it >= 0) it else tools.size }
-                tools.addAll(pos, missing)
-                out[alatIdx] = f.copy(tools = tools)
-                changed = true
+        if (!prefs.getBoolean("mig_agen_folder", false)) {
+            val alatIdx = out.indexOfFirst { it.id == "alat" }
+            if (alatIdx >= 0) {
+                val f = out[alatIdx]
+                val tools = f.tools.filter { it != "openclaw" && it != "hermes" && it != "openbot" }.toMutableList()
+                if ("agen" !in tools) {
+                    val pos = tools.indexOf("pengaturan").let { if (it >= 0) it else tools.size }
+                    tools.add(pos, "agen")
+                }
+                if (tools != f.tools) {
+                    out[alatIdx] = f.copy(tools = tools)
+                    changed = true
+                }
             }
+            prefs.edit().putBoolean("mig_agen_folder", true).apply()
         }
         val merged = if (out.isEmpty()) defaultFolders() else out
         if (changed) saveFolders(ctx, merged)
@@ -371,11 +374,14 @@ private fun loadVisibleTools(ctx: Context): Set<String> {
     val prefs = ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
     val saved = prefs.getStringSet("visible_tools", null)
     if (saved == null) return TOOL_ORDER.toSet()
-    // v1.2.55 migration: built-in agent tools start visible; the merged
-    // set is persisted so hiding them later still sticks.
-    val merged = saved.toSet() + setOf("openclaw", "hermes", "openbot")
-    if (merged.size != saved.size) prefs.edit().putStringSet("visible_tools", merged).apply()
-    return merged
+    // v1.2.56 migration (one-time): the single "Agen" tool starts visible;
+    // the flag keeps this from re-adding it after the user hides it.
+    if (!prefs.getBoolean("mig_agen_visible", false)) {
+        val merged = saved.toSet() + "agen"
+        prefs.edit().putStringSet("visible_tools", merged).putBoolean("mig_agen_visible", true).apply()
+        return merged
+    }
+    return saved.toSet()
 }
 
 private fun saveVisibleTools(ctx: Context, set: Set<String>) {
@@ -992,6 +998,7 @@ fun LightOSScreen() {
     var agentOutput by remember { mutableStateOf("") }
     var agentBusy by remember { mutableStateOf(false) }
     var agentJob by remember { mutableStateOf<Job?>(null) }
+    var selectedAgentId by remember { mutableStateOf("openclaw") }
     var aiListening by remember { mutableStateOf(false) }
     var aiStreamingText by remember { mutableStateOf("") }
     var aiCurrentQ by remember { mutableStateOf("") }
@@ -1556,7 +1563,7 @@ fun LightOSScreen() {
         selectedId = tool.id
         when (tool.id) {
             "pengaturan" -> view = LpView.Config
-            "openclaw", "hermes", "openbot" -> {
+            "agen" -> {
                 agentReturnView = view
                 view = LpView.Agent
             }
@@ -1615,7 +1622,7 @@ fun LightOSScreen() {
     fun runAgentCommand(raw: String) {
         val q = raw.trim()
         if (q.isEmpty() || agentBusy) return
-        val agent = AGENTS[selectedId] ?: AGENTS["openclaw"] ?: return
+        val agent = AGENTS[selectedAgentId] ?: AGENTS["openclaw"] ?: return
         agentBusy = true
         agentOutput = "…"
         agentJob?.cancel()
@@ -3848,10 +3855,10 @@ fun LightOSScreen() {
                             }
 
                             LpView.Agent -> {
-                                val agent = AGENTS[selectedId]
+                                val agent = AGENTS[selectedAgentId] ?: AGENTS["openclaw"] ?: AGENTS.values.first()
                                 Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f, start = pageW * 0.0474f, end = pageW * 0.0474f)) {
                                     Text(
-                                        agent?.name ?: "Agen",
+                                        "Agen",
                                         color = Color.White,
                                         fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
                                         fontWeight = FontWeight.ExtraLight,
@@ -3860,18 +3867,41 @@ fun LightOSScreen() {
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = agentReturnView }
                                     )
-                                    if (agent != null) {
-                                        Text(
-                                            agent.tagline,
-                                            color = GrayText,
-                                            fontSize = (previewH.value * 0.034f * fontScaleFix).sp,
-                                            fontWeight = FontWeight.ExtraLight,
-                                            fontFamily = appFont,
-                                            lineHeight = (previewH.value * 0.0425f * fontScaleFix).sp,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
+                                    Spacer(Modifier.height(previewH * 0.014f))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                                        AGENTS.values.forEach { cand ->
+                                            val isSel = cand.id == selectedAgentId
+                                            Box(
+                                                Modifier.padding(horizontal = 4.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(if (isSel) Color.White else Color.Transparent)
+                                                    .border(1.dp, if (isSel) Color.White else Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                                    .clickable {
+                                                        if (!isSel) {
+                                                            agentJob?.cancel()
+                                                            agentBusy = false
+                                                            selectedAgentId = cand.id
+                                                            agentOutput = ""
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(cand.name, color = if (isSel) Color.Black else Color.White, fontSize = (previewH.value * 0.03f * fontScaleFix).sp, fontWeight = FontWeight.Bold, fontFamily = appFont, maxLines = 1)
+                                            }
+                                        }
                                     }
+                                    Spacer(Modifier.height(previewH * 0.014f))
+                                    Text(
+                                        agent.tagline,
+                                        color = GrayText,
+                                        fontSize = (previewH.value * 0.034f * fontScaleFix).sp,
+                                        fontWeight = FontWeight.ExtraLight,
+                                        fontFamily = appFont,
+                                        lineHeight = (previewH.value * 0.0425f * fontScaleFix).sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                     Spacer(Modifier.height(previewH * 0.021f))
                                     if (agent != null) {
                                         agent.chips.forEach { chip ->
