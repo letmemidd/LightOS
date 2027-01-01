@@ -159,6 +159,10 @@ import com.letmemidd.lightos.ModelDownloadState
 import com.letmemidd.lightos.OwnAsr
 import com.letmemidd.lightos.AgentCore
 import com.letmemidd.lightos.OwnTts
+import com.letmemidd.lightos.buildAssistantSystemPrompt
+import com.letmemidd.lightos.samplerForTemp
+import com.letmemidd.lightos.sanitizeLessons
+import com.letmemidd.lightos.stripModelThinking
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -430,7 +434,7 @@ private fun loadAsLessons(ctx: Context): List<String> {
     } catch (e: Exception) { emptyList() }
 }
 private fun saveAsLessons(ctx: Context, lessons: List<String>) =
-    lightosPrefs(ctx).edit().putString("as_lessons", JSONArray(lessons).toString()).apply()
+    lightosPrefs(ctx).edit().putString("as_lessons", JSONArray(sanitizeLessons(lessons)).toString()).apply()
 
 private val GESTURE_OPTIONS = listOf(
     "none" to "Tidak ada", "back" to "Kembali", "drawer" to "Semua Aplikasi",
@@ -720,58 +724,11 @@ private fun aiMockAnswer(
 private fun asSystemPrompt(
     name: String, role: String, style: String, humor: Boolean, emoji: Boolean,
     memory: Boolean, honest: Boolean, lessons: List<String>, len: String = "sedang"
-): String {
-    val sb = StringBuilder()
-    sb.append("Kamu adalah ").append(name).append(", asisten pribadi di aplikasi LightOS.")
-    if (role.isNotBlank()) sb.append(" Peranmu: ").append(role).append(".")
-    sb.append(" Balas dalam Bahasa Indonesia yang natural, kecuali pengguna memakai bahasa lain.")
-    when (style) {
-        "formal" -> sb.append(" Gunakan gaya formal dan sopan.")
-        "santai" -> sb.append(" Gunakan gaya santai seperti teman, tapi tetap jelas.")
-        else -> sb.append(" Gunakan gaya hangat dan jelas.")
-    }
-    if (humor) sb.append(" Sesekali boleh bercanda ringan bila cocok.")
-    if (emoji) sb.append(" Kamu boleh memakai emoji secukupnya.") else sb.append(" Jangan memakai emoji.")
-    if (honest) sb.append(" Jika tidak tahu jawabannya, akui dengan jujur dan jangan mengarang.")
-    when (len) {
-        "singkat" -> sb.append(" Jawab ringkas: maksimal sekitar 2-3 kalimat, kecuali pengguna meminta panjang.")
-        "panjang" -> sb.append(" Jawaban boleh panjang dan terperinci bila topiknya memang kompleks.")
-    }
-    if (memory && lessons.isNotEmpty()) {
-        sb.append("\nHal berikut sudah kamu pelajari dari pengguna, anggap benar:")
-        lessons.take(30).forEach { sb.append("\n- ").append(it) }
-    }
-    return sb.toString()
-}
+): String = buildAssistantSystemPrompt(name, role, style, humor, emoji, memory, honest, len, lessons)
 
-private fun asSamplerFor(temp: String): Triple<Int, Double, Double> = when (temp) {
-    "rendah" -> Triple(20, 0.85, 0.3)
-    "tinggi" -> Triple(60, 0.98, 1.1)
-    else -> Triple(40, 0.95, 0.8)
-}
+private fun asSamplerFor(temp: String): Triple<Int, Double, Double> = samplerForTemp(temp)
 
-private fun stripAsThinking(text: String): String {
-    var t = text
-    // Qwen3-style <think>...</think> blocks (the floating panel already
-    // strips these; the assistant page must too).
-    if (t.contains("<think>")) {
-        t = Regex("<think>.*?</think>", RegexOption.DOT_MATCHES_ALL).replace(t, "")
-        val ti = t.indexOf("<think>")
-        if (ti >= 0) t = t.substring(0, ti)
-    }
-    // Gemma <|channel> segments.
-    while (true) {
-        val sIdx = t.indexOf("<|channel>")
-        if (sIdx < 0) break
-        val eIdx = t.indexOf("<|channel>", sIdx + 10)
-        if (eIdx < 0) {
-            t = t.substring(0, sIdx)
-            break
-        }
-        t = t.removeRange(sIdx, eIdx + 10)
-    }
-    return t.trim()
-}
+private fun stripAsThinking(text: String): String = stripModelThinking(text)
 
 private val GrayText = Color(0xFFA1A1AA)
 private val GrayDim = Color(0xFF71717A)
@@ -1145,6 +1102,7 @@ fun LightOSScreen() {
             var full = ""
             var completed = false
             var failed: String? = null
+            var failedIsError = false
             try {
                 val sampler = asSamplerFor(asTemp)
                 val sysPrompt = asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons, asLen)
@@ -1157,7 +1115,10 @@ fun LightOSScreen() {
                 }
                 full = stripAsThinking(full).trim()
                 completed = true
-                if (full.isEmpty()) failed = "Model tidak menghasilkan jawaban. Coba tanya dengan cara lain."
+                if (full.isEmpty()) {
+                    failed = "Model tidak menghasilkan jawaban. Coba tanya dengan cara lain."
+                    failedIsError = true
+                }
                 if (failed == null && asAutoLearn) {
                     val fact = AgentCore.extractFact(q)
                     if (fact != null && lessons.none { it.equals(fact, ignoreCase = true) }) {
@@ -1186,14 +1147,19 @@ fun LightOSScreen() {
             } catch (e: Throwable) {
                 // Keep any partial streamed answer instead of discarding it.
                 val partial = stripAsThinking(full).trim()
-                failed = if (partial.isNotEmpty()) partial
-                    else "Mesin AI gagal berjalan (" + (e.message ?: e.javaClass.simpleName) + "). Coba lagi, atau hapus lalu unduh ulang modelnya di Pengaturan › Asisten."
+                if (partial.isNotEmpty()) {
+                    failed = partial
+                } else {
+                    failed = "Mesin AI gagal berjalan (" + (e.message ?: e.javaClass.simpleName) + "). Coba lagi, atau hapus lalu unduh ulang modelnya di Pengaturan › Asisten."
+                    failedIsError = true
+                }
                 completed = true
             } finally {
                 if (completed) {
                     val shown = failed ?: full
                     exchanges = exchanges + Exchange(q, shown)
-                    speak(shown)
+                    // Error messages stay silent; real answers are read aloud.
+                    if (!failedIsError) speak(shown.removePrefix("(dari cloud) "))
                 }
             }
             if (completed) {
@@ -1239,7 +1205,7 @@ fun LightOSScreen() {
                         }
                     }
                     exchanges = exchanges + Exchange(q, shown)
-                    speak(shown)
+                    if (answer != null) speak(shown.removePrefix("(dari cloud) "))
                     aiBusy = false
                     aiJob = null
                 }
