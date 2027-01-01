@@ -51,10 +51,11 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
  * System keyboard (v1.2.64): LightOS as a regular Android IME, so it
  * can be enabled in system settings and chosen as the default
  * keyboard for every app. Two modes share the app's keyboard settings:
- *  - Floating (default): the IME's own input view is a 2dp strip and
+ *  - Floating (optional): the IME's own input view is a 2dp strip and
  *    the real keyboard lives in a TYPE_INPUT_METHOD floating window
  *    anchored at the bottom, draggable via its ✥ handle.
- *  - Docked: the pad is the input view itself, pinned to the bottom;
+ *  - Docked (default, like a standard Android keyboard): the pad is
+ *    the input view itself, pinned to the bottom;
  *    dragging the handle vertically resizes it.
  */
 class LightKeyboardService : InputMethodService() {
@@ -95,7 +96,7 @@ class LightKeyboardService : InputMethodService() {
     }
 
     private fun useFloating(): Boolean =
-        !floatingFailed && prefs.getBoolean("kb_sys_floating", true)
+        !floatingFailed && prefs.getBoolean("kb_sys_floating", false)
 
     private fun heightFraction(): Float =
         prefs.getFloat("kb_height_frac", 0.38f).coerceIn(0.18f, 0.62f)
