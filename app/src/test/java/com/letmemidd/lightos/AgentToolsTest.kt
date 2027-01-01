@@ -240,7 +240,7 @@ class AgentToolsTest {
         assertTrue(sg.suggestionsFor("saya ").contains("mau"))
         assertTrue(sg.suggestionsFor("terima ").contains("kasih"))
         assertTrue(sg.suggestionsFor("selamat ").contains("pagi"))
-        assertTrue(sg.suggestionsFor(sampai jumpa ").contains("lagi"))
+        assertTrue(sg.suggestionsFor("sampai jumpa ").contains("lagi"))
     }
 
     @Test
