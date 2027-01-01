@@ -106,7 +106,7 @@ class LightKeyboardService : InputMethodService() {
 
     private fun dummyView(): View {
         val v = View(this)
-        v.layoutParams = android.view.ViewGroup.LayoutParams(
+        v.layoutParams = android.widget.FrameLayout.LayoutParams(
             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
             (2 * density()).toInt().coerceAtLeast(1)
         )
@@ -139,8 +139,12 @@ class LightKeyboardService : InputMethodService() {
     private fun dockHeightPx(): Int =
         (resources.displayMetrics.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
 
+    // v1.2.84: MUST be FrameLayout.LayoutParams (a MarginLayoutParams).
+    // Plain ViewGroup.LayoutParams assigned after the pad is already
+    // in the IME window crashes FrameLayout.measureChildWithMargins
+    // with ClassCastException (device crash log, 2027-01-02).
     private fun applyDockedHeight(pad: ImeKeyboardView) {
-        pad.layoutParams = android.view.ViewGroup.LayoutParams(
+        pad.layoutParams = android.widget.FrameLayout.LayoutParams(
             android.view.ViewGroup.LayoutParams.MATCH_PARENT, dockHeightPx()
         )
     }
@@ -159,7 +163,7 @@ class LightKeyboardService : InputMethodService() {
         val dm = resources.displayMetrics
         val minH = (180 * dm.density).toInt()
         val maxH = (dm.heightPixels * 0.62f).toInt()
-        val lp = pad.layoutParams ?: android.view.ViewGroup.LayoutParams(
+        val lp = pad.layoutParams ?: android.widget.FrameLayout.LayoutParams(
             android.view.ViewGroup.LayoutParams.MATCH_PARENT, dockHeightPx()
         )
         lp.height = (lp.height + dyPx).toInt().coerceIn(minH, maxH)
