@@ -1089,6 +1089,7 @@ fun LightOSScreen() {
     var kbOffY by remember { mutableStateOf(loadAsFloat(ctx, "kb_off_y", 0f)) }
     var kbVisible by remember { mutableStateOf(false) }
     var kbSysFloating by remember { mutableStateOf(loadAsBool(ctx, "kb_sys_floating", true)) }
+    var kbPreview by remember { mutableStateOf(loadAsBool(ctx, "kb_preview", true)) }
     LaunchedEffect(kbOn, view) {
         if (kbOn && (view == LpView.AiFull || view == LpView.Agent)) kbVisible = true
     }
@@ -4129,6 +4130,12 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
+                                            SettingsToggleRow("Kotak Pratinjau", if (kbPreview) "Aktif" else "Mati", kbPreview, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbPreview = !kbPreview
+                                                saveAsBool(ctx, "kb_preview", kbPreview)
+                                            }
+                                        }
+                                        item {
                                             SettingsToggleRow(
                                                 "Keyboard Sistem",
                                                 when {
@@ -5103,7 +5110,11 @@ fun LightOSScreen() {
                             }
                         },
                         onClose = { kbVisible = false },
-                        onVoice = { onMic() }
+                        onVoice = { onMic() },
+                        previewText = aiInput,
+                        showPreview = kbPreview,
+                        suggestions = KbSuggest.suggestionsFor(aiInput),
+                        onSuggestion = { w -> aiInput = KbSuggest.replaceLastWord(aiInput, w) + " " }
                     )
                 }
                 if (screenOff) {
