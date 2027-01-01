@@ -493,6 +493,22 @@ private fun looksLikeLocalFailure(ans: String): Boolean {
     return markers.any { a.contains(it) }
 }
 
+private fun imeServiceId(): String = "com.letmemidd.lightos.ui.LightKeyboardService"
+
+private fun imeEnabled(ctx: Context): Boolean = try {
+    Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_INPUT_METHODS)
+        ?.contains(imeServiceId()) == true
+} catch (e: Exception) {
+    false
+}
+
+private fun imeIsDefault(ctx: Context): Boolean = try {
+    Settings.Secure.getString(ctx.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        ?.contains(imeServiceId()) == true
+} catch (e: Exception) {
+    false
+}
+
 private fun loadAsLessons(ctx: Context): List<String> {
     val raw = lightosPrefs(ctx).getString("as_lessons", "[]") ?: "[]"
     return try {
@@ -1072,6 +1088,7 @@ fun LightOSScreen() {
     var kbOffX by remember { mutableStateOf(loadAsFloat(ctx, "kb_off_x", 0f)) }
     var kbOffY by remember { mutableStateOf(loadAsFloat(ctx, "kb_off_y", 0f)) }
     var kbVisible by remember { mutableStateOf(false) }
+    var kbSysFloating by remember { mutableStateOf(loadAsBool(ctx, "kb_sys_floating", true)) }
     LaunchedEffect(kbOn, view) {
         if (kbOn && (view == LpView.AiFull || view == LpView.Agent)) kbVisible = true
     }
@@ -4112,6 +4129,33 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
+                                            SettingsToggleRow(
+                                                "Keyboard Sistem",
+                                                when {
+                                                    imeIsDefault(ctx) -> "Default ✓"
+                                                    imeEnabled(ctx) -> "Aktif"
+                                                    else -> "Pasang"
+                                                },
+                                                imeEnabled(ctx), settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f
+                                            ) {
+                                                try {
+                                                    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS))
+                                                } catch (e: Exception) {
+                                                    setStrip("Buka Pengaturan Android > Bahasa & masukan > Keyboard, aktifkan LightOS Keyboard")
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Mode Keyboard Sistem", if (kbSysFloating) "Melayang" else "Menempel bawah", kbSysFloating, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbSysFloating = !kbSysFloating
+                                                saveAsBool(ctx, "kb_sys_floating", kbSysFloating)
+                                                setStrip(if (kbSysFloating) "Keyboard sistem: mode melayang" else "Keyboard sistem: menempel di dasar layar")
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow("Keyboard Sistem membuat LightOS bisa dipilih sebagai keyboard default untuk semua aplikasi (setelah diaktifkan di pengaturan Android, pilih LightOS Keyboard sebagai keyboard aktif). Mode Melayang menampilkannya sebagai jendela melayang yang bisa diseret lewat ✥; mode Menempel bawah menempel di dasar layar dan tingginya bisa diatur dengan menyeret ✥ ke atas/bawah. Pengaturan ukuran/angka/enter di atas berlaku untuk keduanya.", settingsSp, appFont, pageW)
+                                        }
+                                        item {
                                             SettingsNoteRow("Keyboard melayang tampil di halaman AI dan Agen (tombol ⌨ di baris input, atau otomatis bila diaktifkan). Seret tombol ✥ di sudut kanan atas keyboard untuk memindahkannya; ✕ menutupnya. Geser dari tombol huruf ke sudutnya untuk karakter kecil di sudut itu (mis. ke atas dari q = 1, ke bawah dari m = !). Ketuk ⇧ sekali untuk huruf besar berikutnya, dua kali untuk kunci huruf besar. Posisi terakhir tersimpan otomatis.", settingsSp, appFont, pageW)
                                         }
                                         item { SettingsSectionLabel("Memori & Pelajaran", settingsSp, appFont, pageW) }
@@ -5058,7 +5102,8 @@ fun LightOSScreen() {
                                 aiInput += "\n"
                             }
                         },
-                        onClose = { kbVisible = false }
+                        onClose = { kbVisible = false },
+                        onVoice = { onMic() }
                     )
                 }
                 if (screenOff) {

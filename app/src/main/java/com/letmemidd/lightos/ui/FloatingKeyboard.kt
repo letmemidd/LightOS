@@ -1,5 +1,8 @@
 package com.letmemidd.lightos.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -9,6 +12,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +21,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -40,14 +48,13 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Floating on-screen keyboard (v1.2.63) styled after Unexpected
+ * Shared keyboard pad (v1.2.63 in-app floating panel; v1.2.64 also as
+ * a system IME in LightKeyboardService). Styled after Unexpected
  * Keyboard: QWERTY with edge/corner swipes — dragging a key toward a
- * corner inserts the small character printed in that corner; a plain
- * tap inserts the main character. The panel floats over the bottom of
- * the screen (height configurable in settings), can be dragged with
- * the move handle at its top-right corner, and closes with the ✕.
- * Text goes to the caller's input field (append/backspace at end,
- * which matches the chat field's behaviour).
+ * corner inserts the small character printed there; a plain tap
+ * inserts the main character. Improvements over Unexpected Keyboard:
+ * emoji page, clipboard paste button (handle row), configurable
+ * height/number-row/enter behaviour, and floating drag positioning.
  */
 data class KbKey(
     val main: String,
@@ -104,6 +111,18 @@ object KbLayout {
         KbKey(">"), KbKey("/"), KbKey("?"), KbKey("~"), KbKey("`")
     )
 
+    /** A compact set of everyday emoji (Unexpected Keyboard has none). */
+    val emojis: List<String> = listOf(
+        "😀", "😁", "😂", "🤣", "😊", "😍", "😘", "😎",
+        "🤔", "😅", "😭", "😡", "🥺", "😴", "🤗", "🫡",
+        "👍", "👎", "👏", "🙏", "👌", "✌️", "🤝", "💪",
+        "❤", "💔", "🔥", "✨", "🎉", "💯", "✅", "⭐",
+        "💡", "📌", "📚", "✏️", "📝", "💻", "📱", "⏰",
+        "📅", "💰", "🎓", "🏫", "👨", "👩", "👦", "👧",
+        "🧑", "👨‍🏫", "👩‍🏫", "🧮", "📐", "🔢", "➗", "➕",
+        "➖", "✖️", "🟰", "📊", "📈", "🏆", "🎯", "🚀"
+    )
+
     /**
      * Corner resolution for a swipe: dominant axis decides —
      * right/up → top-right corner char, left → top-left,
@@ -128,6 +147,216 @@ private fun kbChrome(selected: Boolean): Modifier = Modifier
     .background(if (selected) Color.White else Color(0xFF1D1D21))
     .border(0.5.dp, Color.White.copy(alpha = if (selected) 0f else 0.14f), RoundedCornerShape(8.dp))
 
+/** Reads the clipboard primary text (capped), or null when empty. */
+fun clipboardText(ctx: Context): String? {
+    return try {
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
+        val clip: ClipData = cm.primaryClip ?: return null
+        if (clip.itemCount <= 0) return null
+        clip.getItemAt(0).coerceToText(ctx)?.toString()?.trim()?.take(1000)?.ifEmpty { null }
+    } catch (e: Exception) {
+        null
+    }
+}
+
+/**
+ * Handle row + keys area. The move handle (top-right, ✥) reports drag
+ * deltas in px through [onDragBy]; visibility of close/paste/voice
+ * buttons depends on which callbacks are provided.
+ */
+@Composable
+fun KeyboardPad(
+    modifier: Modifier,
+    fontFamily: FontFamily,
+    showNumbers: Boolean,
+    onInsert: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onEnter: () -> Unit,
+    onClose: (() -> Unit)? = null,
+    onPaste: (() -> Unit)? = null,
+    onVoice: (() -> Unit)? = null,
+    onDragBy: ((dxPx: Float, dyPx: Float) -> Unit)? = null,
+    onDragEnd: (() -> Unit)? = null
+) {
+    Column(modifier) {
+        Row(
+            Modifier.fillMaxWidth().height(32.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onPaste != null) {
+                Box(
+                    Modifier.size(width = 44.dp, height = 32.dp)
+                        .pointerInput(Unit) { detectTapGestures(onTap = { onPaste() }) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("📋", fontSize = 14.sp, fontFamily = fontFamily)
+                }
+            }
+            if (onVoice != null) {
+                Box(
+                    Modifier.size(width = 44.dp, height = 32.dp)
+                        .pointerInput(Unit) { detectTapGestures(onTap = { onVoice() }) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("🎤", fontSize = 14.sp, fontFamily = fontFamily)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (onClose != null) {
+                Box(
+                    Modifier.size(width = 40.dp, height = 32.dp)
+                        .pointerInput(Unit) { detectTapGestures(onTap = { onClose() }) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("✕", color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, fontFamily = fontFamily)
+                }
+            }
+            Box(
+                Modifier
+                    .size(width = 48.dp, height = 32.dp)
+                    .then(
+                        if (onDragBy != null) {
+                            Modifier.pointerInput(Unit) {
+                                detectDragGestures(
+                                    onDragEnd = { onDragEnd?.invoke() },
+                                    onDragCancel = { onDragEnd?.invoke() }
+                                ) { change, drag ->
+                                    change.consume()
+                                    onDragBy(drag.x, drag.y)
+                                }
+                            }
+                        } else Modifier
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("✥", color = Color.White, fontSize = 16.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
+            }
+        }
+        KeyboardKeysArea(
+            Modifier.weight(1f),
+            fontFamily,
+            showNumbers,
+            onInsert,
+            onBackspace,
+            onEnter
+        )
+    }
+}
+
+/** Letter/symbol/emoji pages plus the bottom row. */
+@Composable
+fun KeyboardKeysArea(
+    modifier: Modifier,
+    fontFamily: FontFamily,
+    showNumbers: Boolean,
+    onInsert: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onEnter: () -> Unit
+) {
+    var shift by remember { mutableStateOf(0) } // 0 off, 1 once, 2 locked
+    var page by remember { mutableStateOf(0) } // 0 letters, 1 symbols, 2 emoji
+
+    fun typeText(text: String, isLetterMain: Boolean) {
+        onInsert(text)
+        if (isLetterMain && shift == 1) shift = 0
+    }
+
+    Column(modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 2.dp)) {
+        when (page) {
+            0 -> {
+                if (showNumbers) {
+                    KbRow(Modifier.weight(1f), KbLayout.numbers, fontFamily, shifted = false) { t, letter -> typeText(t, letter) }
+                }
+                KbRow(Modifier.weight(1f), KbLayout.lettersRow1, fontFamily, shifted = shift > 0) { t, letter -> typeText(t, letter) }
+                KbRow(Modifier.weight(1f), KbLayout.lettersRow2, fontFamily, shifted = shift > 0) { t, letter -> typeText(t, letter) }
+                Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp)) {
+                    KbShiftKey(shift, fontFamily, Modifier.weight(1.5f).fillMaxHeight()) {
+                        shift = when (shift) { 0 -> 1; 1 -> 2; else -> 0 }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    KbRowKeys(KbLayout.lettersRow3, 1f, fontFamily, shifted = shift > 0, modifier = Modifier.weight(7f)) { t, letter -> typeText(t, letter) }
+                    Spacer(Modifier.width(4.dp))
+                    KbBackspaceKey(fontFamily, onBackspace, Modifier.weight(1.5f).fillMaxHeight())
+                }
+            }
+            1 -> {
+                KbRow(Modifier.weight(1f), KbLayout.symbolsRow1, fontFamily, shifted = false) { t, letter -> typeText(t, letter) }
+                KbRow(Modifier.weight(1f), KbLayout.symbolsRow2, fontFamily, shifted = false) { t, letter -> typeText(t, letter) }
+                Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp)) {
+                    KbRowKeys(KbLayout.symbolsRow3, 1f, fontFamily, shifted = false, modifier = Modifier.weight(10f)) { t, letter -> typeText(t, letter) }
+                }
+            }
+            else -> {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(8),
+                    modifier = Modifier.fillMaxWidth().weight(3f).padding(4.dp)
+                ) {
+                    items(KbLayout.emojis) { emoji ->
+                        Box(
+                            Modifier.aspectRatio(1f).padding(2.dp)
+                                .then(kbChrome(false))
+                                .pointerInput(emoji) { detectTapGestures(onTap = { onInsert(emoji) }) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(emoji, fontSize = 20.sp, fontFamily = fontFamily)
+                        }
+                    }
+                }
+            }
+        }
+        // Bottom row on every page.
+        Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp)) {
+            Box(
+                Modifier.weight(1.4f).fillMaxHeight()
+                    .then(kbChrome(page == 1))
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { page = if (page == 1) 0 else 1 })
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (page == 1) "ABC" else "?123",
+                    color = if (page == 1) Color.Black else Color.White,
+                    fontSize = 13.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            Box(
+                Modifier.weight(1f).fillMaxHeight()
+                    .then(kbChrome(page == 2))
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { page = if (page == 2) 0 else 2 })
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("😀", fontSize = 15.sp, fontFamily = fontFamily)
+            }
+            Spacer(Modifier.width(4.dp))
+            KbKeyView(
+                key = KbKey(" ", bl = ",", br = "."),
+                baseModifier = Modifier.weight(5f).fillMaxHeight(),
+                fontFamily = fontFamily,
+                shifted = false,
+                centerLabel = "space"
+            ) { t, letter -> typeText(t, letter) }
+            Spacer(Modifier.width(4.dp))
+            if (page != 0) {
+                KbBackspaceKey(fontFamily, onBackspace, Modifier.weight(1.4f).fillMaxHeight())
+                Spacer(Modifier.width(4.dp))
+            }
+            Box(
+                Modifier.weight(1.4f).fillMaxHeight()
+                    .then(kbChrome(false))
+                    .pointerInput(Unit) { detectTapGestures(onTap = { onEnter() }) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("↵", color = Color.White, fontSize = 16.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** In-app floating panel (v1.2.63): same pad, positioned/dragged here. */
 @Composable
 fun FloatingKeyboard(
     fontFamily: FontFamily,
@@ -139,23 +368,18 @@ fun FloatingKeyboard(
     onInsert: (String) -> Unit,
     onBackspace: () -> Unit,
     onEnter: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onVoice: (() -> Unit)? = null
 ) {
-    var shift by remember { mutableStateOf(0) } // 0 off, 1 once, 2 locked
-    var symbolsPage by remember { mutableStateOf(false) }
     var offX by remember { mutableStateOf(initialOffX.dp) }
     var offY by remember { mutableStateOf(initialOffY.dp) }
-
-    fun typeText(text: String, isLetterMain: Boolean) {
-        onInsert(text)
-        if (isLetterMain && shift == 1) shift = 0
-    }
+    val ctx = LocalContext.current
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenW = maxWidth
         val screenH = maxHeight
         val kbH = screenH * heightFraction.coerceIn(0.18f, 0.62f)
-        Column(
+        Box(
             Modifier
                 .align(Alignment.BottomCenter)
                 .offset { IntOffset(offX.roundToPx(), offY.roundToPx()) }
@@ -165,97 +389,26 @@ fun FloatingKeyboard(
                 .background(Color(0xFF0E0E10).copy(alpha = 0.97f))
                 .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
         ) {
-            // Handle row: close (left of handle) + move handle at top-right.
-            Row(
-                Modifier.fillMaxWidth().height(32.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Spacer(Modifier.weight(1f))
-                Box(
-                    Modifier
-                        .size(width = 40.dp, height = 32.dp)
-                        .pointerInput(Unit) { detectTapGestures(onTap = { onClose() }) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("✕", color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, fontFamily = fontFamily)
-                }
-                Box(
-                    Modifier
-                        .size(width = 48.dp, height = 32.dp)
-                        .pointerInput(screenW, screenH) {
-                            detectDragGestures(
-                                onDragEnd = { onMoved(offX.value, offY.value) },
-                                onDragCancel = { onMoved(offX.value, offY.value) }
-                            ) { change, drag ->
-                                change.consume()
-                                val maxX = screenW * 0.10f
-                                val minY = -(screenH * 0.55f)
-                                offX = (offX + drag.x.toDp()).coerceIn(-maxX, maxX)
-                                offY = (offY + drag.y.toDp()).coerceIn(minY, 0.dp)
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("✥", color = Color.White, fontSize = 16.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
-                }
-            }
-
-            Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 5.dp, vertical = 2.dp)) {
-                if (!symbolsPage && showNumbers) {
-                    KbRow(Modifier.weight(1f), KbLayout.numbers, fontFamily, shifted = false) { t, letter -> typeText(t, letter) }
-                }
-                if (!symbolsPage) {
-                    KbRow(Modifier.weight(1f), KbLayout.lettersRow1, fontFamily, shifted = shift > 0) { t, letter -> typeText(t, letter) }
-                    KbRow(Modifier.weight(1f), KbLayout.lettersRow2, fontFamily, shifted = shift > 0) { t, letter -> typeText(t, letter) }
-                    Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp)) {
-                        KbShiftKey(shift, fontFamily, Modifier.weight(1.5f).fillMaxHeight()) {
-                            shift = when (shift) { 0 -> 1; 1 -> 2; else -> 0 }
-                        }
-                        KbRowKeys(KbLayout.lettersRow3, 1f, fontFamily, shifted = shift > 0, modifier = Modifier.weight(7f)) { t, letter -> typeText(t, letter) }
-                        KbBackspaceKey(fontFamily, onBackspace, Modifier.weight(1.5f).fillMaxHeight())
-                    }
-                } else {
-                    KbRow(Modifier.weight(1f), KbLayout.symbolsRow1, fontFamily, shifted = false) { t, letter -> typeText(t, letter) }
-                    KbRow(Modifier.weight(1f), KbLayout.symbolsRow2, fontFamily, shifted = false) { t, letter -> typeText(t, letter) }
-                    Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp)) {
-                        KbRowKeys(KbLayout.symbolsRow3, 1f, fontFamily, shifted = false, modifier = Modifier.weight(10f)) { t, letter -> typeText(t, letter) }
-                    }
-                }
-                // Bottom row: page toggle, space, enter / backspace on symbols page.
-                Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp)) {
-                    Box(
-                        Modifier.weight(1.6f).fillMaxHeight()
-                            .then(kbChrome(false))
-                            .pointerInput(Unit) {
-                                detectTapGestures(onTap = { symbolsPage = !symbolsPage })
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(if (symbolsPage) "ABC" else "?123", color = Color.White, fontSize = 13.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    KbKeyView(
-                        key = KbKey(" ", bl = ",", br = "."),
-                        baseModifier = Modifier.weight(5f).fillMaxHeight(),
-                        fontFamily = fontFamily,
-                        shifted = false,
-                        centerLabel = "space"
-                    ) { t, letter -> typeText(t, letter) }
-                    Spacer(Modifier.width(4.dp))
-                    if (symbolsPage) {
-                        KbBackspaceKey(fontFamily, onBackspace, Modifier.weight(1.6f).fillMaxHeight())
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    Box(
-                        Modifier.weight(1.6f).fillMaxHeight()
-                            .then(kbChrome(false))
-                            .pointerInput(Unit) { detectTapGestures(onTap = { onEnter() }) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("↵", color = Color.White, fontSize = 16.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
+            val maxX = screenW * 0.10f
+            val minY = -(screenH * 0.55f)
+            KeyboardPad(
+                Modifier.fillMaxSize(),
+                fontFamily = fontFamily,
+                showNumbers = showNumbers,
+                onInsert = onInsert,
+                onBackspace = onBackspace,
+                onEnter = onEnter,
+                onClose = onClose,
+                onPaste = { clipboardText(ctx)?.let(onInsert) },
+                onVoice = onVoice,
+                onDragBy = { dx, dy ->
+                    // dx/dy arrive in px; convert through the density of this composition.
+                    val density = ctx.resources.displayMetrics.density
+                    offX = (offX + (dx / density).dp).coerceIn(-maxX, maxX)
+                    offY = (offY + (dy / density).dp).coerceIn(minY, 0.dp)
+                },
+                onDragEnd = { onMoved(offX.value, offY.value) }
+            )
         }
     }
 }
@@ -314,9 +467,7 @@ private fun KbKeyView(
         baseModifier
             .then(kbChrome(false))
             .pointerInput(key, displayMain) {
-                detectTapGestures(onTap = {
-                    onTyped(displayMain, isLetterMain)
-                })
+                detectTapGestures(onTap = { onTyped(displayMain, isLetterMain) })
             }
             .pointerInput(key) {
                 var totalX = 0f
@@ -408,4 +559,10 @@ private fun KbBackspaceKey(fontFamily: FontFamily, onBackspace: () -> Unit, modi
     ) {
         Text("⌫", color = Color.White, fontSize = 15.sp, fontFamily = fontFamily)
     }
+}
+
+private fun Dp.coerceIn(min: Dp, max: Dp): Dp = when {
+    this < min -> min
+    this > max -> max
+    else -> this
 }
