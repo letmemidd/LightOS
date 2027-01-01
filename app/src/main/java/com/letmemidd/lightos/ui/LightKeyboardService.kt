@@ -41,7 +41,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
@@ -680,12 +683,19 @@ class LightKeyboardService : InputMethodService() {
  * kind 1 = correction (text = wrong word, len = corrected word + space). */
 private data class ImeUndo(val kind: Int, val text: String, val len: Int)
 
-private class ImeOwners : LifecycleOwner, SavedStateRegistryOwner {
+private class ImeOwners : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
     val registry = LifecycleRegistry(this)
     private val controller = SavedStateRegistryController.create(this)
+    private val store = ViewModelStore()
 
     override val lifecycle: Lifecycle get() = registry
     override val savedStateRegistry: SavedStateRegistry get() = controller.savedStateRegistry
+    // v1.2.75: ComposeView looks up a ViewModelStoreOwner in the
+    // ViewTree when the first composition is created and throws
+    // IllegalStateException if none is present. The IME host used to
+    // provide only lifecycle + saved-state owners, so showing the
+    // keyboard crashed the app process on first composition.
+    override val viewModelStore: ViewModelStore get() = store
 
     init {
         controller.performAttach()
@@ -740,6 +750,7 @@ private class ImeOwners : LifecycleOwner, SavedStateRegistryOwner {
             }
         } catch (ignored: Exception) {
         }
+        try { store.clear() } catch (ignored: Exception) { }
     }
 }
 
@@ -749,6 +760,7 @@ private fun imeComposeView(ctx: Context, content: @Composable () -> Unit): Pair<
     view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnLifecycleDestroyed(owners))
     view.setViewTreeLifecycleOwner(owners)
     view.setViewTreeSavedStateRegistryOwner(owners)
+    view.setViewTreeViewModelStoreOwner(owners)
     view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) { owners.onAttach() }
         override fun onViewDetachedFromWindow(v: View) { owners.onDetach() }
