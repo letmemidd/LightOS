@@ -1171,7 +1171,11 @@ fun LightOSScreen() {
                 val cloudCfgNow = CloudLlm.load(ctx)
                 if (CloudLlm.usable(cloudCfgNow) && cloudCfgNow.auto && (failed != null || looksLikeLocalFailure(full))) {
                     aiStreamingText = "Lokal tidak bisa — bertanya ke cloud…"
-                    val cloudAns = CloudLlm.chat(cloudCfgNow, sysPrompt, "Balas selalu dalam Bahasa Indonesia.\n\n" + q, sampler.third)
+                    var cloudPartial = ""
+                    val cloudAns = CloudLlm.chat(cloudCfgNow, sysPrompt, "Balas selalu dalam Bahasa Indonesia.\n\n" + q, sampler.third) { chunk ->
+                        cloudPartial += chunk
+                        aiStreamingText = cloudPartial
+                    }
                     if (cloudAns != null) {
                         full = "(dari cloud) " + cloudAns
                         failed = null
@@ -1213,7 +1217,11 @@ fun LightOSScreen() {
                 var answer: String? = null
                 try {
                     val sysPrompt = asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons, asLen)
-                    answer = CloudLlm.chat(cfgNow, sysPrompt, "Balas selalu dalam Bahasa Indonesia.\n\n" + q, asSamplerFor(asTemp).third)
+                    var cloudPartial = ""
+                    answer = CloudLlm.chat(cfgNow, sysPrompt, "Balas selalu dalam Bahasa Indonesia.\n\n" + q, asSamplerFor(asTemp).third) { chunk ->
+                        cloudPartial += chunk
+                        aiStreamingText = cloudPartial
+                    }
                     completed = true
                 } catch (e: CancellationException) {
                     throw e
@@ -3215,6 +3223,7 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item { SettingsSectionLabel("Model", settingsSp, appFont, pageW) }
+                                        if (asSource != "api") {
                                         item {
                                             SettingsToggleRow(
                                                 "Pilihan Model",
@@ -3235,6 +3244,7 @@ fun LightOSScreen() {
                                                 ModelDownloadService.cancel(ctx)
                                                 scope.launch(Dispatchers.IO) { LocalLlm.closeEngine() }
                                             }
+                                        }
                                         }
                                         item {
                                             SettingsToggleRow("Sumber", if (asSource == "api") "API Eksternal" else "Model Lokal", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {

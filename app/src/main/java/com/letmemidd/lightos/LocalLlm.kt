@@ -187,7 +187,20 @@ object LocalLlm {
                 val part = File(dir, model.fileName + ".part")
                 val exp0 = expectedBytes(model)
                 var existing = if (part.exists()) part.length() else 0L
-                if (exp0 > 0 && existing >= exp0) { part.delete(); existing = 0L }
+                if (exp0 > 0 && existing == exp0) {
+                    // A previous download finished but the app died before
+                    // finalizing: adopt the complete .part as-is.
+                    val finalFile0 = modelFile(ctx, model)
+                    if (part.renameTo(finalFile0)) {
+                        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                            .edit().putLong(KEY_SIZE_PREFIX + model.id, finalFile0.length()).apply()
+                        clearProbe(ctx)
+                        onProgress(100)
+                        return@withContext true
+                    }
+                    existing = 0L
+                }
+                if (exp0 > 0 && existing > exp0) { part.delete(); existing = 0L }
                 val resume = existing > 0 && exp0 > 0
                 val conn = (URL(model.url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 30000
