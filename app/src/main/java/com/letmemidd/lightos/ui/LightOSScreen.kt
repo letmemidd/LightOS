@@ -4469,8 +4469,8 @@ fun LightOSScreen() {
                                         item {
                                             Column(Modifier.fillMaxWidth().padding(horizontal = settingsPad)) {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Text("Tinggi Keyboard", color = Color.White, fontSize = settingsSp, fontFamily = appFont, modifier = Modifier.weight(1f))
-                                                    Text("${(kbHeightFrac * 100).toInt()}% layar", color = Color.White, fontSize = settingsSp, fontFamily = appFont)
+                                                    Text("Tinggi Keyboard", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.weight(1f))
+                                                    Text("${(kbHeightFrac * 100).toInt()}% layar", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont)
                                                 }
                                                 Slider(
                                                     value = kbHeightFrac,

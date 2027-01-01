@@ -100,14 +100,11 @@ class LightKeyboardService : InputMethodService() {
         glideOn = prefs.getBoolean("kb_glide", true)
         // v1.2.90: overlay-first migration. Floating (dummy 2dp input
         // view + separate window) never shifts/pans the target screen;
-        // older stored docked choices are migrated once. The IME
-        // window itself is ADJUST_NOTHING so the target is not panned
-        // even while docked on systems that honour it.
+        // older stored docked choices are migrated once.
         try {
             if (!prefs.contains("kb_float_v90")) {
                 prefs.edit().putBoolean("kb_sys_floating", true).putBoolean("kb_float_v90", true).commit()
             }
-            window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         } catch (ignored: Exception) { }
         try { prefs.registerOnSharedPreferenceChangeListener(prefsListener) } catch (ignored: Exception) { }
     }
