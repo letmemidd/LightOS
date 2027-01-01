@@ -1,7 +1,15 @@
 package com.letmemidd.lightos
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import android.util.Log
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -96,7 +104,7 @@ object CloudLlm {
         val base = if (preset.id == "custom") customBase else preset.base
         val modelPref = (p.getString("cloud_model", "") ?: "").trim()
         val model = modelPref.ifBlank { preset.defaultModel }
-        val key = (p.getString("as_api_key", "") ?: "").trim()
+        val key = readApiKey(ctx)
         return Config(
             enabled = source == "api" || auto,
             auto = auto,
@@ -108,6 +116,70 @@ object CloudLlm {
 
     fun usable(cfg: Config): Boolean =
         cfg.enabled && cfg.base.isNotBlank() && cfg.apiKey.isNotBlank() && cfg.model.isNotBlank()
+
+    // ---- API key vault (v1.2.53): the key is stored AES/GCM-encrypted
+    // with a key held by the Android Keystore, never as plaintext.
+    // Format: "enc:v1:<base64 iv>:<base64 ciphertext>". Legacy plaintext
+    // values (written by older builds) are still readable and migrate to
+    // ciphertext on the next write. If the Keystore is unavailable the
+    // write falls back to plaintext instead of losing the key. ----
+
+    private const val VAULT_ALIAS = "lightos_api_key_v1"
+    private const val VAULT_PREFIX = "enc:v1:"
+
+    private fun vaultKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore")
+        ks.load(null)
+        val existing = ks.getEntry(VAULT_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            VAULT_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .build()
+        gen.init(spec)
+        return gen.generateKey()
+    }
+
+    fun readApiKey(ctx: Context): String {
+        val raw = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString("as_api_key", "") ?: ""
+        if (!raw.startsWith(VAULT_PREFIX)) return raw.trim()
+        return try {
+            val parts = raw.removePrefix(VAULT_PREFIX).split(":")
+            if (parts.size != 2) return ""
+            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+            val ct = Base64.decode(parts[1], Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, vaultKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ct), Charsets.UTF_8).trim()
+        } catch (t: Throwable) {
+            // Unreadable (key rotated/invalidated): treat as not configured.
+            ""
+        }
+    }
+
+    fun writeApiKey(ctx: Context, key: String) {
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (key.isBlank()) {
+            prefs.edit().putString("as_api_key", "").apply()
+            return
+        }
+        try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, vaultKey())
+            val ct = cipher.doFinal(key.toByteArray(Charsets.UTF_8))
+            val stored = VAULT_PREFIX +
+                Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
+                Base64.encodeToString(ct, Base64.NO_WRAP)
+            prefs.edit().putString("as_api_key", stored).apply()
+        } catch (t: Throwable) {
+            prefs.edit().putString("as_api_key", key).apply()
+        }
+    }
 
     /** Returns the assistant reply text, or null on any failure. */
     suspend fun chat(

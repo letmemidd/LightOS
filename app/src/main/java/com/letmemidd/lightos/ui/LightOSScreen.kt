@@ -944,7 +944,7 @@ fun LightOSScreen() {
     var asSource by remember { mutableStateOf(loadAsString(ctx, "as_source", "lokal")) }
     var asModelReady by remember { mutableStateOf(LocalLlm.isModelReady(ctx, LocalLlm.selectedModel(ctx))) }
     var asModelId by remember { mutableStateOf(LocalLlm.selectedModel(ctx).id) }
-    var asApiKey by remember { mutableStateOf(loadAsString(ctx, "as_api_key", "")) }
+    var asApiKey by remember { mutableStateOf(CloudLlm.readApiKey(ctx)) }
     var asTemp by remember { mutableStateOf(loadAsString(ctx, "as_temp", "sedang")) }
     var asLen by remember { mutableStateOf(loadAsString(ctx, "as_len", "sedang")) }
     var asVoiceName by remember { mutableStateOf(loadAsString(ctx, "as_voice_name", "")) }
@@ -3268,7 +3268,7 @@ fun LightOSScreen() {
                                             item {
                                                 SettingsTextRow("Kunci API", asApiKey, settingsSp, settingsPad, appFont, pageW, password = true) { v ->
                                                     asApiKey = v
-                                                    saveAsString(ctx, "as_api_key", v)
+                                                    CloudLlm.writeApiKey(ctx, v)
                                                 }
                                             }
                                             item {
@@ -3564,6 +3564,38 @@ fun LightOSScreen() {
                                         item {
                                             SettingsToggleRow("Simpan Pelajaran", "Simpan", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 saveTeach()
+                                            }
+                                        }
+                                        item { SettingsSectionLabel("Katalog Pelajaran", settingsSp, appFont, pageW) }
+                                        if (lessons.isEmpty()) {
+                                            item {
+                                                SettingsNoteRow("Belum ada pelajaran tersimpan. Tambahkan lewat “Ajari Baru” di atas atau ketik “pelajari: …” di percakapan.", settingsSp, appFont, pageW)
+                                            }
+                                        } else {
+                                            items(lessons.size) { idx ->
+                                                val lesson = lessons[idx]
+                                                Row(
+                                                    Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = settingsPad, bottom = settingsPad),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(lesson, color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.weight(1f))
+                                                    Text(
+                                                        "✕",
+                                                        color = Color.White,
+                                                        fontSize = settingsSp.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontFamily = appFont,
+                                                        modifier = Modifier.clickable {
+                                                            lessons = lessons.filterIndexed { i, _ -> i != idx }
+                                                            saveAsLessons(ctx, lessons)
+                                                            setStrip("Pelajaran dihapus")
+                                                        }.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                                Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                                            }
+                                            item {
+                                                SettingsNoteRow("Total " + lessons.size + " pelajaran tersimpan di perangkat ini. Ketuk ✕ untuk menghapus satu pelajaran; daftar dibatasi 100 entri terbaru.", settingsSp, appFont, pageW)
                                             }
                                         }
                                         item {
