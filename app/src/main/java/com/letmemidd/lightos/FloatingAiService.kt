@@ -966,38 +966,15 @@ class FloatingAiService : Service() {
         val emoji = p.getBoolean("as_emoji", false)
         val memory = p.getBoolean("as_memory", true)
         val honest = p.getBoolean("as_honest", true)
+        val len = p.getString("as_len", "sedang") ?: "sedang"
         val lessons = loadLessonsSvc(ctx)
-        val sb = StringBuilder()
-        sb.append("Kamu adalah ").append(name).append(", asisten pribadi di aplikasi LightOS.")
-        if (role.isNotBlank()) sb.append(" Peranmu: ").append(role).append(".")
-        sb.append(" Balas dalam Bahasa Indonesia yang natural, kecuali pengguna memakai bahasa lain.")
-        when (style) {
-            "formal" -> sb.append(" Gunakan gaya formal dan sopan.")
-            "santai" -> sb.append(" Gunakan gaya santai seperti teman, tapi tetap jelas.")
-            else -> sb.append(" Gunakan gaya hangat dan jelas.")
-        }
-        if (humor) sb.append(" Sesekali boleh bercanda ringan bila cocok.")
-        if (emoji) sb.append(" Kamu boleh memakai emoji secukupnya.") else sb.append(" Jangan memakai emoji.")
-        if (honest) sb.append(" Jika tidak tahu jawabannya, akui dengan jujur dan jangan mengarang.")
-        when (p.getString("as_len", "sedang") ?: "sedang") {
-            "singkat" -> sb.append(" Jawab ringkas: maksimal sekitar 2-3 kalimat, kecuali pengguna meminta panjang.")
-            "panjang" -> sb.append(" Jawaban boleh panjang dan terperinci bila topiknya memang kompleks.")
-        }
-        if (memory && lessons.isNotEmpty()) {
-            sb.append("\nHal berikut sudah kamu pelajari dari pengguna, anggap benar:")
-            lessons.take(30).forEach { sb.append("\n- ").append(it) }
-        }
-        return sb.toString()
+        return buildAssistantSystemPrompt(name, role, style, humor, emoji, memory, honest, len, lessons)
     }
 
     private fun samplerForSvc(ctx: Context): Triple<Int, Double, Double> {
         val t = ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
             .getString("as_temp", "sedang") ?: "sedang"
-        return when (t) {
-            "rendah" -> Triple(20, 0.85, 0.3)
-            "tinggi" -> Triple(60, 0.98, 1.1)
-            else -> Triple(40, 0.95, 0.8)
-        }
+        return samplerForTemp(t)
     }
 
     private fun loadLessonsSvc(ctx: Context): MutableList<String> {
@@ -1011,7 +988,7 @@ class FloatingAiService : Service() {
 
     private fun saveLessonsSvc(ctx: Context, list: List<String>) {
         ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).edit()
-            .putString("as_lessons", JSONArray(list).toString()).apply()
+            .putString("as_lessons", JSONArray(sanitizeLessons(list)).toString()).apply()
     }
 
     private fun bareAppMatchSvc(ctx: Context, q: String): LauncherApp? {
@@ -1036,12 +1013,7 @@ class FloatingAiService : Service() {
         return null
     }
 
-    private fun stripThinkingSvc(text: String): String {
-        var t = Regex("<think>.*?</think>", RegexOption.DOT_MATCHES_ALL).replace(text, "")
-        val idx = t.indexOf("<think>")
-        if (idx >= 0) t = t.substring(0, idx)
-        return t
-    }
+    private fun stripThinkingSvc(text: String): String = stripModelThinking(text)
 
     private fun looksLikeLocalFailureSvc(ans: String): Boolean {
         val a = ans.trim().lowercase()

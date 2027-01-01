@@ -31,6 +31,93 @@ data class LlmModel(
 )
 
 /**
+ * Shared assistant-text helpers (v1.2.52): single source of truth for the
+ * system prompt, sampler mapping, thinking-strip and lesson hygiene used
+ * by both the in-app assistant page and the floating panel, which drifted
+ * apart when they were implemented twice.
+ */
+fun buildAssistantSystemPrompt(
+    name: String, role: String, style: String, humor: Boolean, emoji: Boolean,
+    memory: Boolean, honest: Boolean, len: String, lessons: List<String>
+): String {
+    val sb = StringBuilder()
+    sb.append("Kamu adalah ").append(name).append(", asisten pribadi di aplikasi LightOS.")
+    if (role.isNotBlank()) sb.append(" Peranmu: ").append(role).append(".")
+    sb.append(" Balas dalam Bahasa Indonesia yang natural, kecuali pengguna memakai bahasa lain.")
+    when (style) {
+        "formal" -> sb.append(" Gunakan gaya formal dan sopan.")
+        "santai" -> sb.append(" Gunakan gaya santai seperti teman, tapi tetap jelas.")
+        else -> sb.append(" Gunakan gaya hangat dan jelas.")
+    }
+    if (humor) sb.append(" Sesekali boleh bercanda ringan bila cocok.")
+    if (emoji) sb.append(" Kamu boleh memakai emoji secukupnya.") else sb.append(" Jangan memakai emoji.")
+    if (honest) sb.append(" Jika tidak tahu jawabannya, akui dengan jujur dan jangan mengarang.")
+    when (len) {
+        "singkat" -> sb.append(" Jawab ringkas: maksimal sekitar 2-3 kalimat, kecuali pengguna meminta panjang.")
+        "panjang" -> sb.append(" Jawaban boleh panjang dan terperinci bila topiknya memang kompleks.")
+    }
+    if (memory && lessons.isNotEmpty()) {
+        sb.append("\nHal berikut sudah kamu pelajari dari pengguna, anggap benar:")
+        // Deduped, capped at 30 entries and ~1200 chars so a long lesson
+        // list cannot silently eat the whole context budget.
+        var budget = 1200
+        var count = 0
+        val seen = HashSet<String>()
+        for (lesson in lessons) {
+            if (count >= 30) break
+            val clean = lesson.trim()
+            if (clean.isEmpty() || !seen.add(clean.lowercase())) continue
+            val item = "\n- " + clean
+            if (item.length > budget) break
+            sb.append(item)
+            budget -= item.length
+            count++
+        }
+    }
+    return sb.toString()
+}
+
+fun samplerForTemp(temp: String): Triple<Int, Double, Double> = when (temp) {
+    "rendah" -> Triple(20, 0.85, 0.3)
+    "tinggi" -> Triple(60, 0.98, 1.1)
+    else -> Triple(40, 0.95, 0.8)
+}
+
+/** Strips thinking traces: Gemma `<|channel>` segments and `<think>` blocks. */
+fun stripModelThinking(text: String): String {
+    var t = text
+    if (t.contains("<think>")) {
+        t = Regex("<think>.*?</think>", RegexOption.DOT_MATCHES_ALL).replace(t, "")
+        val ti = t.indexOf("<think>")
+        if (ti >= 0) t = t.substring(0, ti)
+    }
+    while (true) {
+        val sIdx = t.indexOf("<|channel>")
+        if (sIdx < 0) break
+        val eIdx = t.indexOf("<|channel>", sIdx + 10)
+        if (eIdx < 0) {
+            t = t.substring(0, sIdx)
+            break
+        }
+        t = t.removeRange(sIdx, eIdx + 10)
+    }
+    return t.trim()
+}
+
+/** Storage hygiene for lessons: trimmed, single-spaced, deduped, at most 200 chars each and 100 entries (newest kept). */
+fun sanitizeLessons(list: List<String>): List<String> {
+    val out = mutableListOf<String>()
+    val seen = HashSet<String>()
+    for (raw in list) {
+        val t = raw.trim().replace(Regex("\\s+"), " ")
+        if (t.isEmpty()) continue
+        val capped = if (t.length > 200) t.substring(0, 197) + "…" else t
+        if (seen.add(capped.lowercase())) out.add(capped)
+    }
+    return if (out.size > 100) out.takeLast(100) else out
+}
+
+/**
  * Real on-device LLM via LiteRT-LM (Google AI Edge).
  *
  * Models are never bundled in the APK; the user downloads the selected one
