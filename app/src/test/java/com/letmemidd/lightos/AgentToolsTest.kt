@@ -267,6 +267,18 @@ class AgentToolsTest {
     }
 
     @Test
+    fun keyboardEmojiSearchAndSnippets() {
+        val sg = com.letmemidd.lightos.ui.KbSuggest
+        assertTrue(sg.suggestionsFor("seny").contains("😊"))
+        assertTrue(sg.suggestionsFor("sed").contains("😢"))
+        assertTrue(sg.suggestionsFor("matahari").contains("☀️"))
+        val snip = com.letmemidd.lightos.ui.KbSnippets
+        val items = listOf("Terima kasih, Pak/Bu", "Selamat pagi, semuanya")
+        assertEquals(items, snip.decode(snip.encode(items)))
+        assertEquals(emptyList<String>(), snip.decode(""))
+    }
+
+    @Test
     fun keyboardTrigramSentenceStartAndImportParse() {
         val sg = com.letmemidd.lightos.ui.KbSuggest
         val tri = mapOf("terima kasih" to listOf("banyak"))

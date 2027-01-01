@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,9 +25,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
@@ -163,6 +167,125 @@ object KbSuggest {
 
     private const val DICT2 =
         "melihat memperhatikan mengamati memeriksa menguji mencoba berusaha melakukan menyelesaikan mengerjakan menyiapkan menyediakan mengatur menyusun menyimpan menaruh meletakkan membawa mengambil mengangkat mendorong menarik membuka menutup mengunci menghidupkan mematikan menyalakan melanjutkan menghentikan memulai mengakhiri menghadiri mengikuti meninggalkan menunggu mencari menemukan membawa memberikan menerima menawarkan mengirimkan menerima menyerahkan menyambut menemani mengantar menjemput menyusul menyalip berhenti berjalan berlari melompat duduk berdiri bangun tidur beristirahat bekerja belajar bermain bernyanyi menari berolahraga berenang menggambar melukis memasak mencuci menjahit menanam menyiram memetik memotong membelah mengupas mengaduk menggoreng merebus membakar memanggang menyeduh menuang mengepel menyapu membersihkan merapikan menata mengajar mendidik membimbing melatih menilai mengevaluasi menerangkan menjelaskan menunjukkan membacakan menuliskan mencatat meringkas menghafal memahami menguasai mempraktikkan berlatih berdiskusi bertanya bercerita berpidato menguraikan membahas mengulas memuji menyalahkan mengakui menolak menyetujui menyarankan menganjurkan melarang membolehkan mengizinkan meminta memohon mengharapkan menantikan berharap berdoa beribadah bersyukur bersabar berani jujur rendah hati sopan santun ramah tamah mengendarai menyetir berangkat tiba mendarat lepas landas terbang berlayar berlabuh singgah transit berhenti berjalan kaki bersepeda bermotor naik turun masuk keluar pulang pergi mudik merantau berkunjung bertamu mengundang menjamu melayani membantu menolong menyelamatkan melindungi menjaga mengawasi mengintai menguntit mengejar menangkap melepaskan membebaskan mengikat melepaskan menyeret menyeret menggantung menggantung memanjat merayap merangkak berenang menyelam mengapung tenggelam rumah halaman teras pagar gerbang jalan gang lorong ruang dapur gudang garasi balkon tangga jendela pintu kunci gembok engsel tirai karpet lantai dinding atap genting plafon balok tiang fondasi sumur pompa kran bak ember gayung handuk sabun sikat pasta gigi sampo kepala rambut dahi mata alis hidung pipi mulut bibir gigi lidah dagu leher bahu lengan siku tangan jari kuku jempol telunjuk tengah manis kelingking dada punggung perut pinggang pusar kaki lutut betis paha tumit telapak betis otak jantung paru hati ginjal tulang otot kulit darah gunung bukit lembah sungai danau laut pantai pulau hutan rimba padang rumput savana gurun salju es embun kabut awan hujan badai petir kilat pelangi matahari bulan bintang komet meteor langit bumi antariksa planet mars venus jupiter saturnus bumi bulan kucing anjing burung ayam bebek angsa itik puyuh merpati elang rajawali ikan lele mas mujair bandeng tuna tongkol kakap hiu paus lumba singa harimau macan tutul singa kuda zebra jerapah gajah badak kerbau sapi banteng kambing domba babi monyet orangutan gorila simpanse beruang panda koala kanguru rusa kijang kelinci marmut tikus tupai bajing landak ular piton kobra kadal tokek cicak bunglon katak kodok kecebong kupu kumbang lebah tawon semut rayap belalang jangkrik nyamuk lalat capung laba laba kalajengking kelabang cacing lintah udang kepiting lobster cumi gurita ubur ubur kerang mutiara tiram bintang laut teripang nasi jagung singkong ubi kentang roti mie bihun bihun soun gandum beras tepung gula garam minyak kecap saus sambal terasi petis kerupuk emping kacang tanah kedelai hijau merah mete mede kemiri kelapa santan rendang soto bakso siomay batagor sate gule tongseng opor semur balado rica dendeng abon sambal lalapan lauk pauk sayur sop bayam kangkung wortel tomat cabai bawang merah putih jahe kunyit lengkuas serai kemangi ketimun terong labu pare oyong gambas buncis kacang panjang jagung muda tauge kubis kol sawi pakcoy selada seledri daun bawang apel pisang mangga jeruk anggur stroberi ceri persik pir melon semangka pepaya nanas durian rambutan manggis leci kelengkeng salak markisa sirsak jambu duku matoa sawo alpukat lemon jeruk nipis telur daging ayam sapi kambing bebek ikan udang susu keju mentega margarin yoghurt es krim cokelat permen kue bolu roti bakar donat lemper arem risoles pastel lumpia martabak terang bulan kue lapis klepon cenil ongol onde onde petani nelayan pedagang guru dosen dokter perawat bidan apoteker polisi tentara pelaut pilot masinis supir sopir kondektur pengusaha karyawan buruh kuli tukang bangunan arsitek insinyur pengacara hakim jaksa wartawan penulis penyair penyanyi pelukis seniman penari aktor aktris sutradara produser kamerawan fotografer nelayan pemburu peternak pedagang kaki lima pemilik toko kasir pelayan pelayan restoran koki juru masak penjahit tukang cukur tukang kayu tukang besi montir mekanik teknisi programer desainer sastrawan budayawan seniman sekolah madrasah universitas institut sekolah tinggi akademi politeknik perpustakaan laboratorium kelas ruangan kantor ruang guru ruang kepala ruang tata usaha aula lapangan upacara halaman parkir kantin koperasi uks masjid musala toilet kamar mandi gudang rumah sakit puskesmas klinik apotek pasar tradisional modern pertokoan mal plaza stasiun bandara pelabuhan terminal halte museum taman kebun binatang kebun raya sawah ladang tegal hutan kota desa kelurahan kecamatan kabupaten provinsi pulau semenanjung teluk selat samudra benua pagi siang sore malam dini tengah hari tengah malam subuh fajar senja magrib isya zuhur asar waktu saat tempo masa era zaman abad tahun bulan minggu hari jam menit detik milidetik sekarang nanti tadi kemarin besok lusa kini kini besar kecil panjang pendek tinggi rendah luas sempit dalam dangkal tebal tipis berat ringan keras lunak kasar halus tajam tumpul lurus bengkok miring tegak kuat lemah rapuh kokoh stabil goyah cepat lambat segera langsung tiba tiba perlahan pelan cepat kilat secepat hangat panas dingin sejuk segar pengap lembap kering basah beku cair padat gas uap asap api bara arang abu bara bening keruh jernih kotor bersih suci najis haram halal jujur sabar tawakal ikhlas syukur berdoa ibadah masjid gereja pura vihara kelenteng kitab suci alquran injil weda tripitaka tuhan allah dewa malaikat nabi rasul iman takwa dosa pahala surga neraka akhirat dunia setuju setuju tidak yakin ragu bimbang percaya tidak percaya sangsi optimis pesimis realistis idealis senang gembira bahagia sedih kecewa marah kesal jengkel takut cemas khawatir gelisah tenang santai tegang rileks bosan jenuh antusias bersemangat lesu ngantuk lapar kenyang haus segar lelah capek sehat sakit demam flu batuk pilek pusing mual muntah diare luka memar bengkak gatal perih nyeri aljabar geometri trigonometri kalkulus statistika probabilitas peluang persamaan pertidaksamaan fungsi grafik sudut segitiga lingkaran persegi panjang segiempat trapesium jajaran genjang belah ketupat layang layang segi banyak kubus balok prisma limas tabung kerucut bola volume luas keliling diameter jari radius busur tali busur juring tembereng kongruen sebangun sudut siku lancip tumpul refleks lurus berpenyiku berpelurus sejajar tegak lurus kemiringan gradien konstanta variabel koefisien suku suku sejenis diskriminan akar pangkat eksponen logaritma logaritmik natural bilangan bulat cacah asli prima komposit rasional irasional real imajiner kompleks desimal persen permil rasio perbandingan senilai berbalik nilai pecahan campuran persen vektor skalar matriks determinan invers transpos sudut elevasi depresi sinus kosinus tangen kotangen sekan kosekan identitas limit turunan diferensial integral antiturunan aplikasi integral mean median modus kuartil desil persentil jangkauan rentang simpangan variansi standar deviasi frekuensi relatif tabel histogram diagram batang garis lingkaran pencar ogive z skor baku kombinatorik permutasi kombinasi faktorial prinsip cacah kejadian saling lepas bebas bersyarat ekspektasi distribusi frekuensi kumulatif komputer laptop ponsel tablet televisi radio kamera printer proyektor pemindai layar keyboard tetikus pengeras suara mikrofon baterai kabel nirkabel sinyal jaringan internet wifi bluetooth data informasi perangkat lunak keras keras mobil motor sepeda bus kereta api pesawat kapal laut perahu feri becak andong ojek taksi angkot truk pikap jalan raya jembatan terowongan marka lampu lalu lintas rambu tanda peringatan persimpangan bundaran tol gerbang pengetahuan wawasan pengalaman kemampuan keterampilan kecakapan sikap perilaku karakter kepribadian watak emosi perasaan hati batin pikiran akal budi gagasan ide pendapat pandangan sudut pandang persepsi keyakinan kepercayaan prinsip nilai norma aturan hukum undang undang peraturan ketentuan syarat syarat kriteria standar ukuran takaran dosis takaran harapan impian cita cita tujuan sasaran target rencana strategi langkah tahapan cara metode teknik pendekatan prosedur proses tahapan urutan urutan hasil akibat dampak efek pengaruh peran tugas fungsi manfaat kegunaan guna keperluan kebutuhan kekurangan kelebihan kekurangan kekurangan kesalahan kekeliruan kebenaran fakta bukti data bukti nyata dugaan asumsi hipotesis teori dalil aksioma definisi pengertian makna arti maksud tujuan keadilan kesetaraan kebebasan kemerdekaan kedamaian ketertiban keamanan kenyamanan kerukunan persatuan kesatuan keselarasan keseimbangan stabilitas kemakmuran kesejahteraan kebahagiaan kesedihan kegembiraan kemarahan keberanian kejujuran kesabaran kesabaran kerendahan hati kesederhanaan kemewahan kekayaan kemiskinan kelaparan kekeringan banjir gempa tsunami gunung berapi letusan bahasa sastra puisi prosa pantun syair drama novel cerpen dongeng legenda mitos fabel hikayat epos lirik narasi dialog monolog narator tokoh watak alur tema amanat latar konflik klimaks antiklimaks resolution sejarah purba kuno modern kolonial penjajahan kemerdekaan revolusi reformasi kerajaan kesultanan empire geografi peta atlas globe benua samudra iklim cuaca musim hujan kemarau dingin sedang tropis lintang bujur khatulistiwa kutub utara selatan biologi sel jaringan organ sistem rangka otot saraf pencernaan pernapasan sirkulasi ekskresi reproduksi fotosintesis respirasi transpor tumbuhan hewan manusia bakteri virus jamur alga lumut pakis biji buah bunga fisika gerak gaya energi panas listrik magnet cahaya bunyi gelombang frekuensi amplitudo kecepatan percepatan momentum impuls tekanan massa berat volume massa jenis kimia unsur senyawa molekul atom proton neutron elektron ion asam basa garam oksida reduksi oksidasi larutan suspensi koloid perubahan kimia fisika olahraga sepak bola voli basket badminton tenis meja renang lari marathon tinju gulat angkat berat senam pencak silat karate judo taekwondo panahan berkuda layar dayung selancar selancar salju musik lagu nada ritme irama melodi harmoni not balok tangga nada mayor minor alat musik gitar piano biola seruling drum terompet saksofon gamelan angklung kecapi sasando seni lukis gambar sketsa warna corak tekstur komposisi perspektif bayangan cahaya gelap terang kontras budaya adat istiadat tradisi upacara ritual festival perayaan pakaian daerah rumah adat tarian lagu daerah bahasa daerah suku bangsa ras etnis ekonomi pasar permintaan penawaran harga inflasi deflasi investasi tabungan pinjaman bunga kredit debit modal usaha dagang ekspor impor neraca surplus defisit moneter fiskal politik pemerintah negara warga masyarakat sosial budaya hukum peradilan legislatif eksekutif yudikatif pemilu demokrasi partai oposisi koalisi meskipun walaupun agar supaya sehingga karena sebab akibat lalu kemudian setelah sebelum ketika saat sementara selama sampai sejak hingga oleh dengan tanpa untuk kepada pada di ke dari antara melalui terhadap tentang mengenai pertama kedua ketiga keempat kelima keenam ketujuh kedelapan kesembilan kesepuluh terakhir awal akhir berikutnya sebelumnya kemudian satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas dua belas nol ratus ribu juta miliar triliun matahari bulan bintang bumi planet mengambilkan membawakan mengirimkan menunjukkan menampakkan memperlihatkan menyelenggarakan mengadakan mengadakan melakukan melaksanakan menjalankan menempuh melewati melintasi menyeberangi mendaki menuruni mengelilingi menyusuri menjelajahi mengunjungi menyinggahi mendatangi menghadiri mengikuti menyaksikan melihat memperhatikan mengamati menonton menyimak mendengarkan menyerap memahami mengerti mengetahui menyadari menyimpulkan memutuskan menentukan menetapkan memastikan menjamin menjanjikan mengancam memperingatkan mengingatkan memberitahu kabari kabar berita kabar laporkan melaporkan mengabarkan mengumumkan memberitakan menyiarkan menerbitkan mencetak menuliskan mengetik mengetik menyalin menggandakan memfotokopi memindai menggambar melukis mewarnai melukis memahat mengukir membentuk mencetak merajut merenda menyulam menjahit membordir membaca membaca menulis menulis mendengar mendengar berbicara berbicara bertanya bertanya menjawab menjawab berpikir berpikir bekerja bekerja bermain bermain belajar belajar mengajar mengajar berdoa berdoa mengaji mengaji membaca membaca berjalan berjalan berlari berlari duduk duduk berdiri berdiri berbaring berbaring bangun bangun tidur tidur memasak memasak mencuci mencuci menjahit menjahit menanam menanam menyiram menyiram memetik memetik memotong memotong mengupas mengupas mengaduk mengaduk menggoreng menggoreng merebus merebus membakar membakar memanggang memanggang menyeduh menyeduh menuang menuang mengepel mengepel menyapu menyapu membersihkan membersihkan merapikan merapikan menata menata menyimpan menyimpan mengambil mengambil menaruh menaruh meletakkan meletakkan membawa membawa mengangkat mengangkat mendorong mendorong menarik menarik membuka membuka menutup menutup mengunci mengunci menghidupkan menghidupkan mematikan mematikan menyalakan menyalakan menerima menerima memberikan memberikan menawarkan menawarkan mengirimkan mengirimkan menyerahkan menyerahkan menyambut menyambut menemani menemani mengantar mengantar menjemput menjemput menyusul menyusul menyalip menyalip berhenti berhenti berangkat berangkat tiba tiba mendarat mendarat terbang terbang berlayar berlayar berlabuh berlabuh singgah singgah transit transit pulang pulang pergi pergi mudik mudik merantau merantau berkunjung berkunjung bertamu bertamu mengundang mengundang menjamu menjamu melayani melayani membantu membantu menolong menolong menyelamatkan menyelamatkan melindungi melindungi menjaga menjaga mengawasi mengawasi mengejar mengejar menangkap menangkap melepaskan melepaskan membebaskan membebaskan mengikat mengikat menyeret menyeret menggantung menggantung memanjat memanjat merayap merayap merangkak merangkak menyelam menyelam mengapung mengapung tenggelam tenggelam mencari mencari menemukan menemukan menunggu menunggu berpikir berpikir bertanya bertanya menjawab menjawab mengingat mengingat melupakan melupakan mengenang mengenang merindukan merindukan mengharapkan mengharapkan mencintai mencintai menyayangi menyayangi mengasihi mengasihi membenci membenci menyukai menyukai menggemari menggemari marah marah kesal kesal kecewa kecewa sedih sedih senang senang bahagia bahagia gembira gembira takut takut cemas cemas khawatir khawatir gelisah gelisah berani berani malu malu bangga bangga iri iri dengki dengki cemburu cemburu jujur jujur bohong bohong tulus tulus ikhlas ikhlas sabar sabar cepat cepat lambat lambat segera segera langsung langsung perlahan perlahan mudah mudah sulit sulit gampang gampang sukar sukar besar besar kecil kecil panjang panjang pendek pendek tinggi tinggi rendah rendah luas luas sempit sempit dalam dalam dangkal dangkal tebal tebal tipis tipis berat berat ringan ringan keras keras lunak lunak kasar kasar halus halus tajam tajam tumpul tumpul lurus lurus bengkok bengkok miring miring tegak tegak kuat kuat lemah lemah rapuh rapuh kokoh kokoh panas panas dingin dingin hangat hangat sejuk sejuk segar segar pengap pengap lembap lembap kering kering basah basah beku beku terang terang gelap gelap redup redup remang remang cerah cerah mendung mendung bening bening keruh keruh jernih jernih kotor kotor bersih bersih baru baru lama lama tua tua muda muda atas atas bawah bawah depan depan belakang belakang kiri kiri kanan kanan tengah tengah luar luar dalam dalam dekat dekat jauh jauh pagi pagi siang siang sore sore malam malam hari hari ini ini kemarin kemarin besok besok lusa lusa minggu minggu bulan bulan tahun tahun waktu waktu jam jam menit menit detik detik sekarang sekarang nanti nanti dulu dulu tadi tadi selalu selalu sering sering kadang kadang jarang jarang pernah pernah belum belum sudah sudah sedang sedang ingin ingin mau mau perlu perlu harus harus bisa bisa sanggup sanggup mampu mampu boleh boleh silakan silakan coba coba lihat lihat dengar dengar baca baca tulis tulis kata kata bicara bicara tanya tanya jawab jawab pikir pikir ingat ingat lupa lupa tahu tahu paham paham mengerti mengerti siswa siswa guru guru sekolah sekolah kelas kelas pelajaran pelajaran matematika matematika bahasa bahasa indonesia indonesia inggris inggris buku buku pulpen pulpen pensil pensil penghapus penghapus penggaris penggaris tas tas meja meja kursi kursi papan papan tulis tulis kapur kapur spidol spidol ujian ujian soal soal jawaban jawaban latihan latihan tugas tugas materi materi contoh contoh rumus rumus hitung hitung tambah tambah kurang kurang kali kali bagi bagi hasil hasil benar benar salah salah nilai nilai angka angka satu satu dua dua tiga tiga empat empat lima lima enam enam tujuh tujuh delapan delapan sembilan sembilan sepuluh sepuluh nol nol ratus ratus ribu ribu juta juta titik titik koma koma persen persen rumah rumah jalan jalan kota kota desa desa kantor kantor pasar pasar toko toko uang uang harga harga mahal mahal murah murah beli beli jual jual makan makan minum minum nasi nasi air air teh teh kopi kopi susu susu buah buah apel apel pisang pisang mangga mangga jeruk jeruk telur telur daging daging sayur sayur beras beras masak masak dapur dapur kamar kamar mandi mandi pintu pintu jendela jendela atap atap lantai lantai dinding dinding lampu lampu kipas kipas televisi televisi telepon telepon komputer komputer laptop laptop ponsel ponsel baterai baterai layar layar tombol tombol suara suara musik musik lagu lagu film film berita berita surat surat email email pesan pesan kirim kirim terima terima singkat singkat halo halo selamat selamat terima terima kasih kasih sama sama maaf maaf permisi permisi tolong tolong baik baik ya ya tidak tidak iya iya bukan bukan mungkin mungkin tentu tentu pasti pasti harap harap semoga semoga jangan jangan ayah ayah ibu ibu anak anak kakak kakak adik adik orang orang teman teman keluarga keluarga semua semua banyak banyak sedikit sedikit beberapa beberapa setiap setiap lainnya lainnya para para para"
+
+    /** Indonesian keyword -> emojis, for emoji search in the
+     * suggestion row (v1.2.69). */
+    private val EMOJI_KEYWORDS: Map<String, List<String>> = mapOf(
+        "senyum" to listOf("😊", "😄", "😁"),
+        "senang" to listOf("😄", "😊", "🎉"),
+        "sedih" to listOf("😢", "😭", "🥺"),
+        "marah" to listOf("😡", "😠"),
+        "ketawa" to listOf("😂", "🤣", "😅"),
+        "cinta" to listOf("❤️", "😍", "💕"),
+        "suka" to listOf("👍", "😊", "❤️"),
+        "baik" to listOf("👍", "👌", "✅"),
+        "buruk" to listOf("👎", "❌"),
+        "api" to listOf("🔥"),
+        "bintang" to listOf("⭐", "🌟"),
+        "hati" to listOf("❤️", "💔", "💖"),
+        "uang" to listOf("💰", "💵"),
+        "hadiah" to listOf("🎁", "🎉"),
+        "ultah" to listOf("🎂", "🎉", "🎈"),
+        "tahun" to listOf("🎂", "🎉"),
+        "buku" to listOf("📚", "📖"),
+        "belajar" to listOf("📚", "✏️", "🎓"),
+        "sekolah" to listOf("🏫", "🎓"),
+        "guru" to listOf("👨‍🏫", "👩‍🏫"),
+        "sakit" to listOf("🤒", "🤕"),
+        "ngantuk" to listOf("😴", "🥱"),
+        "lapar" to listOf("🍔", "🍚"),
+        "makan" to listOf("🍚", "🍜", "🍔"),
+        "minum" to listOf("☕", "🥤"),
+        "kopi" to listOf("☕"),
+        "teh" to listOf("🍵"),
+        "susu" to listOf("🥛"),
+        "buah" to listOf("🍎", "🍌", "🍊"),
+        "apel" to listOf("🍎"),
+        "pisang" to listOf("🍌"),
+        "jeruk" to listOf("🍊"),
+        "mangga" to listOf("🥭"),
+        "kucing" to listOf("🐱"),
+        "anjing" to listOf("🐶"),
+        "ayam" to listOf("🐔"),
+        "ikan" to listOf("🐟"),
+        "burung" to listOf("🐦"),
+        "bunga" to listOf("🌸", "🌹", "🌺"),
+        "pohon" to listOf("🌳"),
+        "hujan" to listOf("🌧️", "☔"),
+        "matahari" to listOf("☀️", "🌞"),
+        "bulan" to listOf("🌙"),
+        "malam" to listOf("🌙", "✨"),
+        "pagi" to listOf("☀️", "🌅"),
+        "siang" to listOf("☀️"),
+        "laut" to listOf("🌊", "🏖️"),
+        "pantai" to listOf("🏖️", "🌊"),
+        "gunung" to listOf("⛰️", "🏔️"),
+        "mobil" to listOf("🚗"),
+        "motor" to listOf("🏍️"),
+        "sepeda" to listOf("🚲"),
+        "pesawat" to listOf("✈️", "🛫"),
+        "kapal" to listOf("🚢", "⛴️"),
+        "kereta" to listOf("🚆"),
+        "telepon" to listOf("📱", "☎️"),
+        "komputer" to listOf("💻", "🖥️"),
+        "musik" to listOf("🎵", "🎶", "🎧"),
+        "lagu" to listOf("🎵", "🎤"),
+        "film" to listOf("🎬", "🍿"),
+        "bola" to listOf("⚽", "🏀"),
+        "menang" to listOf("🏆", "🥇", "🎉"),
+        "kalah" to listOf("😞", "🥺"),
+        "takut" to listOf("😨", "😱"),
+        "bingung" to listOf("🤔", "😕"),
+        "pusing" to listOf("😵‍💫"),
+        "malu" to listOf("😳", "🙈"),
+        "bangga" to listOf("😌", "🏆"),
+        "peluk" to listOf("🤗"),
+        "cium" to listOf("😘"),
+        "tidur" to listOf("😴", "🛌"),
+        "bangun" to listOf("⏰", "🌅"),
+        "kerja" to listOf("💼"),
+        "rapat" to listOf("💼", "📋"),
+        "catat" to listOf("📝", "✏️"),
+        "tulis" to listOf("✏️", "📝"),
+        "gambar" to listOf("🎨", "🖌️"),
+        "warna" to listOf("🌈", "🎨"),
+        "pelangi" to listOf("🌈"),
+        "salju" to listOf("❄️", "☃️"),
+        "panas" to listOf("🔥", "🥵"),
+        "dingin" to listOf("🥶", "❄️"),
+        "cepat" to listOf("⚡", "💨"),
+        "lambat" to listOf("🐢"),
+        "benar" to listOf("✅", "✔️"),
+        "salah" to listOf("❌", "✖️"),
+        "tanya" to listOf("❓", "🤔"),
+        "jawab" to listOf("💬"),
+        "halo" to listOf("👋"),
+        "dadah" to listOf("👋"),
+        "maaf" to listOf("🙏", "😔"),
+        "tolong" to listOf("🙏"),
+        "terima" to listOf("🙏", "❤️"),
+        "selamat" to listOf("🎉", "🥳"),
+        "pesta" to listOf("🎉", "🥳", "🎈"),
+        "libur" to listOf("🏖️", "🌴"),
+        "jalan" to listOf("🚶", "🛣️"),
+        "rumah" to listOf("🏠"),
+        "kantor" to listOf("🏢"),
+        "pasar" to listOf("🛒"),
+        "toko" to listOf("🛒", "🏪")
+    )
+
+    private fun emojiFor(partialLower: String): List<String> {
+        if (partialLower.length < 2) return emptyList()
+        val out = mutableListOf<String>()
+        for ((kw, ems) in EMOJI_KEYWORDS) {
+            if (kw.startsWith(partialLower) ||
+                (partialLower.length >= 3 && kw.contains(partialLower))
+            ) {
+                for (e in ems) if (e !in out) out.add(e)
+            }
+        }
+        return out
+    }
 
     fun currentPartial(text: String): String {
         var i = text.length
@@ -317,10 +440,14 @@ object KbSuggest {
         val learnedHits = learned
             .filter { it.length > lower.length && it.lowercase().startsWith(lower) }
         val dictHits = WORDS.filter { it.length > lower.length && it.startsWith(lower) }
-        return (learnedHits + dictHits)
+        val wordHits = (learnedHits + dictHits)
             .distinctBy { it.lowercase() }
-            .take(3)
             .map { capped(it, cap) }
+        val emojiHits = emojiFor(lower)
+        val out = mutableListOf<String>()
+        out.addAll(wordHits.take(if (emojiHits.isNotEmpty()) 2 else 3))
+        out.addAll(emojiHits.take(3 - out.size))
+        return out
     }
 
     private fun editDistance(a: String, b: String): Int {
@@ -681,15 +808,121 @@ object KbClip {
     }
 }
 
+/**
+ * User-defined quick phrases (v1.2.69): shown as chips in the
+ * keyboard's suggestion row; tap to insert, long-press a chip to
+ * delete it. Managed in Pengaturan; stored on-device only.
+ */
+object KbSnippets {
+
+    private const val PREFS = "lightos_prefs"
+    private const val KEY = "kb_snippets_v1"
+    private const val MAX = 20
+    private const val SEP = "\u001E"
+
+    fun encode(list: List<String>): String =
+        list.joinToString(SEP) { it.replace(SEP, "").take(200) }
+
+    fun decode(raw: String): List<String> =
+        if (raw.isEmpty()) emptyList() else raw.split(SEP).filter { it.isNotBlank() }
+
+    fun load(ctx: Context): List<String> = try {
+        decode(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "") ?: "")
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun save(ctx: Context, list: List<String>): Boolean = try {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY, encode(list)).apply()
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    /** Add a phrase (trimmed, max 200 chars). False when blank/duplicate. */
+    fun add(ctx: Context, text: String): Boolean {
+        val t = text.trim().take(200)
+        if (t.isEmpty()) return false
+        val list = load(ctx).toMutableList()
+        if (list.any { it.equals(t, ignoreCase = true) }) return false
+        list.add(0, t)
+        return save(ctx, list.take(MAX))
+    }
+
+    fun remove(ctx: Context, text: String): Boolean {
+        val list = load(ctx).toMutableList()
+        if (!list.remove(text)) return false
+        return save(ctx, list)
+    }
+}
+
 /** Shared flag: true while a glide gesture owns the current drag. */
 private class KbGlideSession {
     var active: Boolean = false
 }
 
-private fun kbChrome(selected: Boolean): Modifier = Modifier
+/** Keyboard colour themes (v1.2.69): dark (default) and light. */
+data class KbColors(
+    val keyBg: Color,
+    val keyBgSel: Color,
+    val keyBorder: Color,
+    val keyText: Color,
+    val keyTextSel: Color,
+    val cornerText: Color,
+    val labelText: Color,
+    val panelBg: Color,
+    val panelBorder: Color,
+    val previewBg: Color,
+    val previewBorder: Color,
+    val previewText: Color,
+    val placeholderText: Color,
+    val chipBg: Color,
+    val chipText: Color,
+    val handleText: Color
+)
+
+val KbDarkColors = KbColors(
+    keyBg = Color(0xFF1D1D21), keyBgSel = Color.White,
+    keyBorder = Color.White.copy(alpha = 0.14f),
+    keyText = Color.White, keyTextSel = Color.Black,
+    cornerText = Color.White.copy(alpha = 0.45f),
+    labelText = Color.White.copy(alpha = 0.5f),
+    panelBg = Color(0xFF0E0E10).copy(alpha = 0.97f),
+    panelBorder = Color.White.copy(alpha = 0.28f),
+    previewBg = Color.White.copy(alpha = 0.07f),
+    previewBorder = Color.White.copy(alpha = 0.15f),
+    previewText = Color.White.copy(alpha = 0.9f),
+    placeholderText = Color.White.copy(alpha = 0.35f),
+    chipBg = Color.White.copy(alpha = 0.14f),
+    chipText = Color.White,
+    handleText = Color.White
+)
+
+private val KbLightColors = KbColors(
+    keyBg = Color.White, keyBgSel = Color(0xFF111113),
+    keyBorder = Color.Black.copy(alpha = 0.14f),
+    keyText = Color(0xFF111113), keyTextSel = Color.White,
+    cornerText = Color.Black.copy(alpha = 0.45f),
+    labelText = Color.Black.copy(alpha = 0.5f),
+    panelBg = Color(0xFFF2F2F5).copy(alpha = 0.97f),
+    panelBorder = Color.Black.copy(alpha = 0.18f),
+    previewBg = Color.Black.copy(alpha = 0.06f),
+    previewBorder = Color.Black.copy(alpha = 0.16f),
+    previewText = Color.Black.copy(alpha = 0.87f),
+    placeholderText = Color.Black.copy(alpha = 0.35f),
+    chipBg = Color.Black.copy(alpha = 0.09f),
+    chipText = Color(0xFF111113),
+    handleText = Color(0xFF111113)
+)
+
+private fun kbColorsFor(light: Boolean): KbColors =
+    if (light) KbLightColors else KbDarkColors
+
+private fun kbChrome(selected: Boolean, colors: KbColors): Modifier = Modifier
     .clip(RoundedCornerShape(8.dp))
-    .background(if (selected) Color.White else Color(0xFF1D1D21))
-    .border(0.5.dp, Color.White.copy(alpha = if (selected) 0f else 0.14f), RoundedCornerShape(8.dp))
+    .background(if (selected) colors.keyBgSel else colors.keyBg)
+    .border(0.5.dp, if (selected) Color.Transparent else colors.keyBorder, RoundedCornerShape(8.dp))
 
 /** Reads the clipboard primary text (capped), or null when empty. */
 fun clipboardText(ctx: Context): String? {
@@ -731,9 +964,19 @@ fun KeyboardPad(
     onCursorLeft: (() -> Unit)? = null,
     onCursorRight: (() -> Unit)? = null,
     onGlidePreview: ((String?) -> Unit)? = null,
+    lightTheme: Boolean = false,
+    fontScale: Float = 1f,
+    onUndo: (() -> Unit)? = null,
+    snippets: List<String> = emptyList(),
+    onSnippet: ((String) -> Unit)? = null,
+    onSnippetRemove: ((String) -> Unit)? = null,
     onDragBy: ((dxPx: Float, dyPx: Float) -> Unit)? = null,
     onDragEnd: (() -> Unit)? = null
 ) {
+    val colors = kbColorsFor(lightTheme)
+    val ctx = LocalContext.current
+    var clipOpen by remember { mutableStateOf(false) }
+    var clipItems by remember { mutableStateOf<List<String>>(emptyList()) }
     Column(modifier) {
         Row(
             Modifier.fillMaxWidth().height(32.dp),
@@ -745,7 +988,17 @@ fun KeyboardPad(
                         .pointerInput(onPasteNext) {
                             detectTapGestures(
                                 onTap = { onPaste() },
-                                onLongPress = { (onPasteNext ?: onPaste)() }
+                                onLongPress = {
+                                    if (onPasteNext != null) {
+                                        val items = KbClip.load(ctx)
+                                        if (items.isEmpty()) {
+                                            onPaste()
+                                        } else {
+                                            clipItems = items
+                                            clipOpen = true
+                                        }
+                                    }
+                                }
                             )
                         },
                     contentAlignment = Alignment.Center
@@ -765,13 +1018,22 @@ fun KeyboardPad(
                 }
             }
             Spacer(Modifier.weight(1f))
+            if (onUndo != null) {
+                Box(
+                    Modifier.size(width = 40.dp, height = 32.dp)
+                        .pointerInput(Unit) { detectTapGestures(onTap = { onUndo() }) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("↩", color = colors.handleText, fontSize = 15.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
+                }
+            }
             if (onClose != null) {
                 Box(
                     Modifier.size(width = 40.dp, height = 32.dp)
                         .pointerInput(Unit) { detectTapGestures(onTap = { onClose() }) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("✕", color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, fontFamily = fontFamily)
+                    Text("✕", color = colors.handleText.copy(alpha = 0.8f), fontSize = 14.sp, fontFamily = fontFamily)
                 }
             }
             Box(
@@ -792,7 +1054,48 @@ fun KeyboardPad(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Text("✥", color = Color.White, fontSize = 16.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
+                Text("✥", color = colors.handleText, fontSize = 16.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (clipOpen) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 170.dp)
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.previewBg)
+                    .border(0.5.dp, colors.previewBorder, RoundedCornerShape(10.dp))
+                    .verticalScroll(rememberScrollState())
+            ) {
+                for (item in clipItems) {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .pointerInput(item) {
+                                detectTapGestures(onTap = {
+                                    clipOpen = false
+                                    KbClip.record(ctx, item)
+                                    onInsert(item)
+                                })
+                            }
+                    ) {
+                        val flat = item.replace("\n", " ").trim()
+                        Text(
+                            flat,
+                            color = colors.previewText,
+                            fontSize = 12.sp,
+                            fontFamily = fontFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Box(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .pointerInput(Unit) { detectTapGestures(onTap = { clipOpen = false }) }
+                ) {
+                    Text("✕ tutup riwayat", color = colors.chipText, fontSize = 12.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
+                }
             }
         }
         if (showPreview) {
@@ -809,16 +1112,40 @@ fun KeyboardPad(
                 Box(
                     Modifier.weight(1f).fillMaxHeight()
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color.White.copy(alpha = 0.07f))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                        .background(colors.previewBg)
+                        .border(0.5.dp, colors.previewBorder, RoundedCornerShape(8.dp))
                         .then(if (onPreviewTap != null) Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onPreviewTap() }) } else Modifier)
                         .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     if (shown.isEmpty()) {
-                        Text("ketikan muncul di sini", color = Color.White.copy(alpha = 0.35f), fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1)
+                        Text("ketikan muncul di sini", color = colors.placeholderText, fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1)
                     } else {
-                        Text(shown, color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(shown, color = colors.previewText, fontSize = 12.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (onSnippet != null) {
+                    for (snip in snippets.take(2)) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            Modifier.height(32.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(colors.chipBg)
+                                .border(0.5.dp, colors.previewBorder, RoundedCornerShape(16.dp))
+                                .pointerInput(snip) {
+                                    detectTapGestures(
+                                        onTap = {
+                                            onSnippet(if (snip.endsWith(" ")) snip else snip + " ")
+                                        },
+                                        onLongPress = { onSnippetRemove?.invoke(snip) }
+                                    )
+                                }
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val label = if (snip.length > 18) snip.take(18) + "…" else snip
+                            Text(label, color = colors.chipText, fontSize = 12.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
                     }
                 }
                 if (onSuggestion != null) {
@@ -827,13 +1154,13 @@ fun KeyboardPad(
                         Box(
                             Modifier.height(32.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .border(0.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                                .background(colors.chipBg)
+                                .border(0.5.dp, colors.previewBorder, RoundedCornerShape(16.dp))
                                 .pointerInput(sug) { detectTapGestures(onTap = { onSuggestion(sug) }) }
                                 .padding(horizontal = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(sug, color = Color.White, fontSize = 12.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(sug, color = colors.chipText, fontSize = 12.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
@@ -850,7 +1177,9 @@ fun KeyboardPad(
             onGlideWord = onGlideWord,
             onCursorLeft = onCursorLeft,
             onCursorRight = onCursorRight,
-            onGlidePreview = onGlidePreview
+            onGlidePreview = onGlidePreview,
+            colors = colors,
+            fontScale = fontScale
         )
     }
 }
@@ -868,7 +1197,9 @@ fun KeyboardKeysArea(
     onGlideWord: ((String) -> Unit)? = null,
     onCursorLeft: (() -> Unit)? = null,
     onCursorRight: (() -> Unit)? = null,
-    onGlidePreview: ((String?) -> Unit)? = null
+    onGlidePreview: ((String?) -> Unit)? = null,
+    colors: KbColors = KbDarkColors,
+    fontScale: Float = 1f
 ) {
     var shift by remember { mutableStateOf(0) } // 0 off, 1 once, 2 locked
     var page by remember { mutableStateOf(0) } // 0 letters, 1 symbols, 2 emoji
@@ -877,8 +1208,35 @@ fun KeyboardKeysArea(
     val learnedNow by rememberUpdatedState(learnedWords)
     val shiftNow by rememberUpdatedState(shift)
     val glidePreviewCb by rememberUpdatedState(onGlidePreview)
+    val fbCtx = LocalContext.current
+    var toneGen by remember { mutableStateOf<android.media.ToneGenerator?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            try { toneGen?.release() } catch (e: Exception) { }
+        }
+    }
+    fun kbFeedback() {
+        try {
+            val p = fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+            if (p.getBoolean("kb_vibrate", false)) {
+                val vib = fbCtx.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+                vib?.vibrate(
+                    android.os.VibrationEffect.createOneShot(
+                        8, android.os.VibrationEffect.DEFAULT_AMPLITUDE
+                    )
+                )
+            }
+            if (p.getBoolean("kb_sound", false)) {
+                val tg = toneGen ?: android.media.ToneGenerator(
+                    android.media.AudioManager.STREAM_MUSIC, 30
+                ).also { toneGen = it }
+                tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 25)
+            }
+        } catch (e: Exception) { }
+    }
 
     fun typeText(text: String, isLetterMain: Boolean) {
+        kbFeedback()
         onInsert(text)
         if (isLetterMain && shift == 1) shift = 0
     }
@@ -976,25 +1334,26 @@ fun KeyboardKeysArea(
         when (page) {
             0 -> {
                 if (showNumbers) {
-                    KbRow(Modifier.weight(1f), KbLayout.numbers, fontFamily, shifted = false) { t, letter -> typeText(t, letter) }
+                    KbRow(Modifier.weight(1f), KbLayout.numbers, fontFamily, shifted = false, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
                 }
-                KbRow(Modifier.weight(1f), KbLayout.lettersRow1, fontFamily, shifted = shift > 0, glideSession = glideSession) { t, letter -> typeText(t, letter) }
-                KbRow(Modifier.weight(1f), KbLayout.lettersRow2, fontFamily, shifted = shift > 0, glideSession = glideSession) { t, letter -> typeText(t, letter) }
+                KbRow(Modifier.weight(1f), KbLayout.lettersRow1, fontFamily, shifted = shift > 0, glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
+                KbRow(Modifier.weight(1f), KbLayout.lettersRow2, fontFamily, shifted = shift > 0, glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
                 Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp)) {
-                    KbShiftKey(shift, fontFamily, Modifier.weight(1.5f).fillMaxHeight()) {
+                    KbShiftKey(shift, fontFamily, Modifier.weight(1.5f).fillMaxHeight(), colors = colors, fontScale = fontScale) {
+                        kbFeedback()
                         shift = when (shift) { 0 -> 1; 1 -> 2; else -> 0 }
                     }
                     Spacer(Modifier.width(4.dp))
-                    KbRowKeys(KbLayout.lettersRow3, 1f, fontFamily, shifted = shift > 0, modifier = Modifier.weight(7f), glideSession = glideSession) { t, letter -> typeText(t, letter) }
+                    KbRowKeys(KbLayout.lettersRow3, 1f, fontFamily, shifted = shift > 0, modifier = Modifier.weight(7f), glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
                     Spacer(Modifier.width(4.dp))
-                    KbBackspaceKey(fontFamily, onBackspace, Modifier.weight(1.5f).fillMaxHeight())
+                    KbBackspaceKey(fontFamily, { kbFeedback(); onBackspace() }, Modifier.weight(1.5f).fillMaxHeight(), colors = colors, fontScale = fontScale)
                 }
             }
             1 -> {
-                KbRow(Modifier.weight(1f), KbLayout.symbolsRow1, fontFamily, shifted = false) { t, letter -> typeText(t, letter) }
-                KbRow(Modifier.weight(1f), KbLayout.symbolsRow2, fontFamily, shifted = false) { t, letter -> typeText(t, letter) }
+                KbRow(Modifier.weight(1f), KbLayout.symbolsRow1, fontFamily, shifted = false, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
+                KbRow(Modifier.weight(1f), KbLayout.symbolsRow2, fontFamily, shifted = false, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
                 Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp)) {
-                    KbRowKeys(KbLayout.symbolsRow3, 1f, fontFamily, shifted = false, modifier = Modifier.weight(10f)) { t, letter -> typeText(t, letter) }
+                    KbRowKeys(KbLayout.symbolsRow3, 1f, fontFamily, shifted = false, modifier = Modifier.weight(10f), colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
                 }
             }
             else -> {
@@ -1005,8 +1364,10 @@ fun KeyboardKeysArea(
                     items(KbLayout.emojis) { emoji ->
                         Box(
                             Modifier.aspectRatio(1f).padding(2.dp)
-                                .then(kbChrome(false))
-                                .pointerInput(emoji) { detectTapGestures(onTap = { onInsert(emoji) }) },
+                                .then(kbChrome(false, colors))
+                                .pointerInput(emoji) {
+                                    detectTapGestures(onTap = { kbFeedback(); onInsert(emoji) })
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(emoji, fontSize = 20.sp, fontFamily = fontFamily)
@@ -1019,28 +1380,28 @@ fun KeyboardKeysArea(
         Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp)) {
             Box(
                 Modifier.weight(1.4f).fillMaxHeight()
-                    .then(kbChrome(page == 1))
+                    .then(kbChrome(page == 1, colors))
                     .pointerInput(Unit) {
-                        detectTapGestures(onTap = { page = if (page == 1) 0 else 1 })
+                        detectTapGestures(onTap = { kbFeedback(); page = if (page == 1) 0 else 1 })
                     },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     if (page == 1) "ABC" else "?123",
-                    color = if (page == 1) Color.Black else Color.White,
-                    fontSize = 13.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold
+                    color = if (page == 1) colors.keyTextSel else colors.keyText,
+                    fontSize = (13f * fontScale).sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold
                 )
             }
             Spacer(Modifier.width(4.dp))
             Box(
                 Modifier.weight(1f).fillMaxHeight()
-                    .then(kbChrome(page == 2))
+                    .then(kbChrome(page == 2, colors))
                     .pointerInput(Unit) {
-                        detectTapGestures(onTap = { page = if (page == 2) 0 else 2 })
+                        detectTapGestures(onTap = { kbFeedback(); page = if (page == 2) 0 else 2 })
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text("😀", fontSize = 15.sp, fontFamily = fontFamily)
+                Text("😀", fontSize = (15f * fontScale).sp, fontFamily = fontFamily)
             }
             Spacer(Modifier.width(4.dp))
             KbKeyView(
@@ -1050,20 +1411,22 @@ fun KeyboardKeysArea(
                 shifted = false,
                 centerLabel = "space",
                 onSwipeLeft = onCursorLeft,
-                onSwipeRight = onCursorRight
+                onSwipeRight = onCursorRight,
+                colors = colors,
+                fontScale = fontScale
             ) { t, letter -> typeText(t, letter) }
             Spacer(Modifier.width(4.dp))
             if (page != 0) {
-                KbBackspaceKey(fontFamily, onBackspace, Modifier.weight(1.4f).fillMaxHeight())
+                KbBackspaceKey(fontFamily, { kbFeedback(); onBackspace() }, Modifier.weight(1.4f).fillMaxHeight(), colors = colors, fontScale = fontScale)
                 Spacer(Modifier.width(4.dp))
             }
             Box(
                 Modifier.weight(1.4f).fillMaxHeight()
-                    .then(kbChrome(false))
-                    .pointerInput(Unit) { detectTapGestures(onTap = { onEnter() }) },
+                    .then(kbChrome(false, colors))
+                    .pointerInput(Unit) { detectTapGestures(onTap = { kbFeedback(); onEnter() }) },
                 contentAlignment = Alignment.Center
             ) {
-                Text("↵", color = Color.White, fontSize = 16.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
+                Text("↵", color = colors.keyText, fontSize = (16f * fontScale).sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1093,7 +1456,13 @@ fun FloatingKeyboard(
     onGlidePreview: ((String?) -> Unit)? = null,
     onCursorLeft: (() -> Unit)? = null,
     onCursorRight: (() -> Unit)? = null,
-    oneHandMode: Int = 0
+    oneHandMode: Int = 0,
+    lightTheme: Boolean = false,
+    fontScale: Float = 1f,
+    onUndo: (() -> Unit)? = null,
+    snippets: List<String> = emptyList(),
+    onSnippet: ((String) -> Unit)? = null,
+    onSnippetRemove: ((String) -> Unit)? = null
 ) {
     var offX by remember { mutableStateOf(initialOffX.dp) }
     var offY by remember { mutableStateOf(initialOffY.dp) }
@@ -1103,6 +1472,7 @@ fun FloatingKeyboard(
         val screenW = maxWidth
         val screenH = maxHeight
         val kbH = screenH * heightFraction.coerceIn(0.18f, 0.62f)
+        val colors = kbColorsFor(lightTheme)
         Box(
             Modifier
                 .align(
@@ -1116,8 +1486,8 @@ fun FloatingKeyboard(
                 .width((screenW - 16.dp) * if (oneHandMode != 0) 0.72f else 1f)
                 .height(kbH)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF0E0E10).copy(alpha = 0.97f))
-                .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
+                .background(colors.panelBg)
+                .border(1.dp, colors.panelBorder, RoundedCornerShape(18.dp))
         ) {
             val maxX = screenW * 0.10f
             val minY = -(screenH * 0.55f)
@@ -1148,6 +1518,12 @@ fun FloatingKeyboard(
                 learnedWords = learnedWords,
                 onGlideWord = onGlideWord,
                 onGlidePreview = onGlidePreview,
+                lightTheme = lightTheme,
+                fontScale = fontScale,
+                onUndo = onUndo,
+                snippets = snippets,
+                onSnippet = onSnippet,
+                onSnippetRemove = onSnippetRemove,
                 onCursorLeft = onCursorLeft,
                 onCursorRight = onCursorRight,
                 onDragBy = { dx, dy ->
@@ -1169,10 +1545,15 @@ private fun KbRow(
     fontFamily: FontFamily,
     shifted: Boolean,
     glideSession: KbGlideSession? = null,
+    colors: KbColors = KbDarkColors,
+    fontScale: Float = 1f,
     onTyped: (String, Boolean) -> Unit
 ) {
     Row(modifier.padding(vertical = 2.dp)) {
-        KbRowKeys(keys, 1f, fontFamily, shifted, Modifier.fillMaxWidth(), glideSession = glideSession) { t, letter -> onTyped(t, letter) }
+        KbRowKeys(
+            keys, 1f, fontFamily, shifted, Modifier.fillMaxWidth(),
+            glideSession = glideSession, colors = colors, fontScale = fontScale
+        ) { t, letter -> onTyped(t, letter) }
     }
 }
 
@@ -1184,6 +1565,8 @@ private fun KbRowKeys(
     shifted: Boolean,
     modifier: Modifier,
     glideSession: KbGlideSession? = null,
+    colors: KbColors = KbDarkColors,
+    fontScale: Float = 1f,
     onTyped: (String, Boolean) -> Unit
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -1194,7 +1577,9 @@ private fun KbRowKeys(
                 baseModifier = Modifier.weight(keyWeight).fillMaxHeight(),
                 fontFamily = fontFamily,
                 shifted = shifted,
-                glideSession = glideSession
+                glideSession = glideSession,
+                colors = colors,
+                fontScale = fontScale
             ) { t, letter -> onTyped(t, letter) }
         }
     }
@@ -1208,6 +1593,8 @@ private fun KbKeyView(
     shifted: Boolean,
     centerLabel: String? = null,
     glideSession: KbGlideSession? = null,
+    colors: KbColors = KbDarkColors,
+    fontScale: Float = 1f,
     onSwipeLeft: (() -> Unit)? = null,
     onSwipeRight: (() -> Unit)? = null,
     onTyped: (String, Boolean) -> Unit
@@ -1220,7 +1607,7 @@ private fun KbKeyView(
     val isLetterMain = key.main.length == 1 && key.main[0].isLetter()
     BoxWithConstraints(
         baseModifier
-            .then(kbChrome(false))
+            .then(kbChrome(false, colors))
             .pointerInput(key, displayMain) {
                 detectTapGestures(onTap = { onTyped(displayMain, isLetterMain) })
             }
@@ -1253,27 +1640,27 @@ private fun KbKeyView(
                 }
             }
     ) {
-        val mainSp = (maxHeight.value * 0.40f).coerceAtLeast(11f).sp
-        val cornerSp = (maxHeight.value * 0.24f).coerceAtLeast(8f).sp
+        val mainSp = (maxHeight.value * 0.40f * fontScale).coerceAtLeast(11f * fontScale).sp
+        val cornerSp = (maxHeight.value * 0.24f * fontScale).coerceAtLeast(8f * fontScale).sp
         if (key.tl.isNotEmpty()) {
-            Text(key.tl, color = Color.White.copy(alpha = 0.45f), fontSize = cornerSp, fontFamily = fontFamily,
+            Text(key.tl, color = colors.cornerText, fontSize = cornerSp, fontFamily = fontFamily,
                 modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 2.dp))
         }
         if (key.tr.isNotEmpty()) {
-            Text(key.tr, color = Color.White.copy(alpha = 0.45f), fontSize = cornerSp, fontFamily = fontFamily,
+            Text(key.tr, color = colors.cornerText, fontSize = cornerSp, fontFamily = fontFamily,
                 modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp, top = 2.dp))
         }
         if (key.bl.isNotEmpty()) {
-            Text(key.bl, color = Color.White.copy(alpha = 0.45f), fontSize = cornerSp, fontFamily = fontFamily,
+            Text(key.bl, color = colors.cornerText, fontSize = cornerSp, fontFamily = fontFamily,
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 4.dp, bottom = 2.dp))
         }
         if (key.br.isNotEmpty()) {
-            Text(key.br, color = Color.White.copy(alpha = 0.45f), fontSize = cornerSp, fontFamily = fontFamily,
+            Text(key.br, color = colors.cornerText, fontSize = cornerSp, fontFamily = fontFamily,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 2.dp))
         }
         Text(
             centerLabel ?: displayMain,
-            color = if (centerLabel != null) Color.White.copy(alpha = 0.5f) else Color.White,
+            color = if (centerLabel != null) colors.labelText else colors.keyText,
             fontSize = if (centerLabel != null) cornerSp else mainSp,
             fontFamily = fontFamily,
             fontWeight = FontWeight.Bold,
@@ -1283,17 +1670,24 @@ private fun KbKeyView(
 }
 
 @Composable
-private fun KbShiftKey(shift: Int, fontFamily: FontFamily, modifier: Modifier, onTap: () -> Unit) {
+private fun KbShiftKey(
+    shift: Int,
+    fontFamily: FontFamily,
+    modifier: Modifier,
+    colors: KbColors = KbDarkColors,
+    fontScale: Float = 1f,
+    onTap: () -> Unit
+) {
     Box(
         modifier
-            .then(kbChrome(shift > 0))
+            .then(kbChrome(shift > 0, colors))
             .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) },
         contentAlignment = Alignment.Center
     ) {
         Text(
             "⇧",
-            color = if (shift > 0) Color.Black else Color.White,
-            fontSize = 15.sp,
+            color = if (shift > 0) colors.keyTextSel else colors.keyText,
+            fontSize = (15f * fontScale).sp,
             fontFamily = fontFamily,
             fontWeight = if (shift == 2) FontWeight.ExtraBold else FontWeight.Bold
         )
@@ -1301,10 +1695,16 @@ private fun KbShiftKey(shift: Int, fontFamily: FontFamily, modifier: Modifier, o
 }
 
 @Composable
-private fun KbBackspaceKey(fontFamily: FontFamily, onBackspace: () -> Unit, modifier: Modifier) {
+private fun KbBackspaceKey(
+    fontFamily: FontFamily,
+    onBackspace: () -> Unit,
+    modifier: Modifier,
+    colors: KbColors = KbDarkColors,
+    fontScale: Float = 1f
+) {
     Box(
         modifier
-            .then(kbChrome(false))
+            .then(kbChrome(false, colors))
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -1324,7 +1724,7 @@ private fun KbBackspaceKey(fontFamily: FontFamily, onBackspace: () -> Unit, modi
             },
         contentAlignment = Alignment.Center
     ) {
-        Text("⌫", color = Color.White, fontSize = 15.sp, fontFamily = fontFamily)
+        Text("⌫", color = colors.keyText, fontSize = (15f * fontScale).sp, fontFamily = fontFamily)
     }
 }
 

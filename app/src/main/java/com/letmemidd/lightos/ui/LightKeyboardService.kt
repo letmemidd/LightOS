@@ -69,6 +69,8 @@ class LightKeyboardService : InputMethodService() {
     private var previewState by mutableStateOf("")
     private var voiceState by mutableStateOf(false)
     private var glidePreviewState by mutableStateOf("")
+    private var snippetsState by mutableStateOf<List<String>>(emptyList())
+    private val imeUndoStack = mutableListOf<ImeUndo>()
     private var learnedState by mutableStateOf<List<String>>(emptyList())
     private var bigramsState by mutableStateOf<Map<String, List<String>>>(emptyMap())
     private var trigramsState by mutableStateOf<Map<String, List<String>>>(emptyMap())
@@ -89,6 +91,7 @@ class LightKeyboardService : InputMethodService() {
         learnedState = KbLearn.loadWords(this)
         bigramsState = KbLearn.loadBigrams(this)
         trigramsState = KbLearn.loadTrigrams(this)
+        snippetsState = KbSnippets.load(this)
     }
 
     private fun useFloating(): Boolean =
@@ -118,6 +121,7 @@ class LightKeyboardService : InputMethodService() {
         learnedState = KbLearn.loadWords(this)
         bigramsState = KbLearn.loadBigrams(this)
         trigramsState = KbLearn.loadTrigrams(this)
+        snippetsState = KbSnippets.load(this)
         pendingCorr = null
         resetTracker()
         if (useFloating()) showFloating()
@@ -267,11 +271,45 @@ class LightKeyboardService : InputMethodService() {
         trigramsState = KbLearn.loadTrigrams(this)
     }
 
+    /** Undo the last captured deletion/correction (v1.2.69). */
+    private fun imeUndo() {
+        if (imeUndoStack.isEmpty()) return
+        val u = imeUndoStack.removeAt(imeUndoStack.size - 1)
+        pendingCorr = null
+        val ic = currentInputConnection ?: return
+        try {
+            when (u.kind) {
+                0 -> ic.commitText(u.text, 1)
+                else -> {
+                    ic.deleteSurroundingText(u.len, 0)
+                    ic.commitText(if (u.text.endsWith(" ")) u.text else u.text + " ", 1)
+                }
+            }
+        } catch (e: Exception) { }
+        mainHandler.postDelayed({ refreshPreview(); resetTracker() }, 200)
+    }
+
     /** Accept the pending safe-autocorrect chip (v1.2.68): replace the
      * mistyped word (plus its trailing space) with the correction. */
     private fun acceptCorrection() {
         val corr = pendingCorr ?: return
         val ic = currentInputConnection ?: return
+        var wrong = ""
+        try {
+            val req = ExtractedTextRequest().apply {
+                token = (SystemClock.uptimeMillis() % 100000).toInt()
+            }
+            val et = ic.getExtractedText(req, 0)
+            if (et != null && et.selectionStart > 0) {
+                val upto = et.text.substring(0, minOf(et.selectionStart, et.text.length)).trimEnd()
+                wrong = upto.split(Regex("\\s+")).lastOrNull()
+                    ?.filter { c -> c.isLetter() } ?: ""
+            }
+        } catch (e: Exception) { }
+        if (wrong.isNotEmpty()) {
+            imeUndoStack.add(ImeUndo(1, wrong, pendingCorrLen + 1))
+            while (imeUndoStack.size > 20) imeUndoStack.removeAt(0)
+        }
         try {
             ic.deleteSurroundingText(pendingCorrLen + 1, 0)
             ic.commitText(corr + " ", 1)
@@ -420,6 +458,17 @@ class LightKeyboardService : InputMethodService() {
         if (curWord.isNotEmpty()) curWord = curWord.dropLast(1)
         val ic = currentInputConnection ?: return
         try {
+            val req = ExtractedTextRequest().apply {
+                token = (SystemClock.uptimeMillis() % 100000).toInt()
+            }
+            val et = ic.getExtractedText(req, 0)
+            if (et != null && et.selectionStart > 0 && et.selectionStart <= et.text.length) {
+                val ch = et.text.substring(et.selectionStart - 1, et.selectionStart)
+                imeUndoStack.add(ImeUndo(0, ch, 1))
+                while (imeUndoStack.size > 20) imeUndoStack.removeAt(0)
+            }
+        } catch (e: Exception) { }
+        try {
             if (!ic.deleteSurroundingText(1, 0)) {
                 val now = SystemClock.uptimeMillis()
                 ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL, 0))
@@ -513,6 +562,15 @@ class LightKeyboardService : InputMethodService() {
             onCursorLeft = { moveCursor(-1) },
             onCursorRight = { moveCursor(1) },
             onGlidePreview = { glidePreviewState = it ?: "" },
+            lightTheme = prefs.getBoolean("kb_theme_light", false),
+            fontScale = prefs.getFloat("kb_font_scale", 1f),
+            onUndo = { imeUndo() },
+            snippets = snippetsState,
+            onSnippet = { typeInsert(it) },
+            onSnippetRemove = { snip ->
+                KbSnippets.remove(this@LightKeyboardService, snip)
+                snippetsState = KbSnippets.load(this@LightKeyboardService)
+            },
             onPreviewTap = { refreshPreview() },
             voiceActive = voiceState,
             onDragBy = { dx, dy -> moveFloatBy(dx, dy) },
@@ -565,6 +623,15 @@ class LightKeyboardService : InputMethodService() {
             onCursorLeft = { moveCursor(-1) },
             onCursorRight = { moveCursor(1) },
             onGlidePreview = { glidePreviewState = it ?: "" },
+            lightTheme = prefs.getBoolean("kb_theme_light", false),
+            fontScale = prefs.getFloat("kb_font_scale", 1f),
+            onUndo = { imeUndo() },
+            snippets = snippetsState,
+            onSnippet = { typeInsert(it) },
+            onSnippetRemove = { snip ->
+                KbSnippets.remove(this@LightKeyboardService, snip)
+                snippetsState = KbSnippets.load(this@LightKeyboardService)
+            },
             onPreviewTap = { refreshPreview() },
             voiceActive = voiceState,
             onDragBy = { _, dy ->
@@ -585,6 +652,10 @@ class LightKeyboardService : InputMethodService() {
  * Compose, so the owners live in a plain holder object wired to the
  * view through the ViewTree setters and attach-state callbacks.
  */
+/** Undo entry for the IME (v1.2.69): kind 0 = deleted text to re-commit;
+ * kind 1 = correction (text = wrong word, len = corrected word + space). */
+private data class ImeUndo(val kind: Int, val text: String, val len: Int)
+
 private class ImeOwners : LifecycleOwner, SavedStateRegistryOwner {
     val registry = LifecycleRegistry(this)
     private val controller = SavedStateRegistryController.create(this)
