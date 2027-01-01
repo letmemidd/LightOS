@@ -10,6 +10,7 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.sync.Mutex
@@ -209,6 +210,11 @@ object LocalLlm {
     // to reset it before the 2048-token KV cache overflows on long chats.
     private val genMutex = Mutex()
     private var conversationChars: Long = 0L
+    // Set when a generation is cancelled mid-stream: LiteRT-LM 0.21.0 has
+    // no Conversation.cancel(), so native generation may keep running and
+    // its unseen output would pollute the next turn. The next generate()
+    // restarts the conversation cleanly when this is set.
+    private var conversationTainted = false
 
     fun modelById(id: String): LlmModel = MODELS.firstOrNull { it.id == id }
         ?: MODELS.first { it.id == DEFAULT_MODEL_ID }
@@ -409,16 +415,20 @@ object LocalLlm {
             probe(ctx, "tahap: generate mulai")
             val model = selectedModel(ctx)
             val eng = ensureEngine(ctx, model)
-            if (conversation != null && conversationChars > 5_500L) {
+            if (conversation != null && (conversationTainted || conversationChars > 5_500L)) {
                 // Long chats grow the native context without bound and
                 // eventually overflow the 2048-token KV cache. Start a
-                // fresh conversation instead (persona re-injects).
+                // fresh conversation instead (persona re-injects). Same
+                // restart after a cancelled generation (tainted), whose
+                // unseen native output must not pollute the next turn.
+                val wasTainted = conversationTainted
                 try { conversation?.close() } catch (e: Throwable) { }
                 conversation = null
                 conversationKey = ""
                 injectedKey = ""
                 conversationChars = 0L
-                probe(ctx, "tahap: conversation direset (batas konteks perkiraan)")
+                conversationTainted = false
+                probe(ctx, if (wasTainted) "tahap: conversation direset (generasi sebelumnya dibatalkan)" else "tahap: conversation direset (batas konteks perkiraan)")
             }
             // Sampler self-heal: a leftover attempt flag means the previous
             // process ended (a native crash cannot be caught in Java) while
@@ -520,18 +530,26 @@ object LocalLlm {
             probe(ctx, "tahap: sebelum sendMessageStream len=" + toSend.length)
             var prevText = ""
             var streamedAny = false
-            conv.sendMessageStream(toSend).collect { msg ->
-                val t = msg.toString()
-                if (!streamedAny && t.isNotEmpty()) {
-                    streamedAny = true
-                    probe(ctx, "tahap: token pertama keluar (stream)")
+            try {
+                conv.sendMessageStream(toSend).collect { msg ->
+                    val t = msg.toString()
+                    if (!streamedAny && t.isNotEmpty()) {
+                        streamedAny = true
+                        probe(ctx, "tahap: token pertama keluar (stream)")
+                    }
+                    // Emissions may be cumulative or per-chunk deltas
+                    // depending on backend; emit only the new suffix when
+                    // cumulative, the chunk itself otherwise.
+                    val delta = if (t.startsWith(prevText)) t.drop(prevText.length) else t
+                    prevText = t
+                    if (delta.isNotEmpty()) onChunk(delta)
                 }
-                // Emissions may be cumulative or per-chunk deltas
-                // depending on backend; emit only the new suffix when
-                // cumulative, the chunk itself otherwise.
-                val delta = if (t.startsWith(prevText)) t.drop(prevText.length) else t
-                prevText = t
-                if (delta.isNotEmpty()) onChunk(delta)
+            } catch (e: CancellationException) {
+                // No native cancel in 0.21.0: generation may continue in
+                // the background. Taint the conversation so the next send
+                // restarts it cleanly (see conversationTainted).
+                conversationTainted = true
+                throw e
             }
             // Mark persona injected only after a successful send: if the
             // first send dies, the next attempt must re-inject it.
@@ -634,6 +652,7 @@ object LocalLlm {
         conversationKey = ""
         injectedKey = ""
         conversationChars = 0L
+        conversationTainted = false
     }
 
     suspend fun closeEngine() {
@@ -649,6 +668,7 @@ object LocalLlm {
         conversationKey = ""
         injectedKey = ""
         conversationChars = 0L
+        conversationTainted = false
         try {
             engine?.close()
         } catch (e: Throwable) {
