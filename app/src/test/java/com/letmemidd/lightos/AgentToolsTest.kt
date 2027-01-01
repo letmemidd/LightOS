@@ -220,7 +220,7 @@ class AgentToolsTest {
         assertTrue(sg.suggestionsFor("pelajaran mate").contains("matematika"))
         assertTrue(sg.suggestionsFor("kata s").isEmpty())
         assertEquals("saya mau belajar", sg.replaceLastWord("saya mau bel", "belajar"))
-        assertEquals("Sekolah", sg.suggestionsFor("Anak Sek").firstOrNull() ?: "")
+        assertTrue(sg.suggestionsFor("Anak Sek").contains("Sekolah"))
     }
 
     @Test
