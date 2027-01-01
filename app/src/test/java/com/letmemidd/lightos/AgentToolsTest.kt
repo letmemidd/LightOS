@@ -89,7 +89,7 @@ class AgentToolsTest {
             "Paragraf $i berisi pembahasan umum tentang banyak hal berbeda-beda sekali."
         } + "\n\nIbu kota Indonesia adalah Jakarta dan menjadi pusat pemerintahan."
         val out = DocumentReader.relevantExcerpts(text, "apa ibu kota Indonesia?")
-        assertTrue(out.contains("Jakarta"))
+        assertTrue(out.contains("Jakarta")))
     }
 
     @Test
@@ -124,6 +124,69 @@ class AgentToolsTest {
         assertEquals("rapat besok", (f as AgentAction.EmailSearch).query)
         // Opening the mail app is not a read command.
         assertTrue(AgentCore.parse("buka gmail") !is AgentAction.EmailList)
+    }
+
+    @Test
+    fun autoRoutingPicksSpecialtyAgent() {
+        assertEquals("hermes", AgentProfiles.routeAgent("buatkan soal turunan kelas 12 dengan pembahasan"))
+        assertEquals("hermes", AgentProfiles.routeAgent("ringkas dokumen ini"))
+        assertEquals("hermes", AgentProfiles.routeAgent("cari di web materi trigonometri"))
+        assertEquals("openclaw", AgentProfiles.routeAgent("buka aplikasi absensi lalu kerjakan"))
+        assertEquals("openbot", AgentProfiles.routeAgent("cek baterai dan nyalakan senter"))
+        assertNull(AgentProfiles.routeAgent("halo, apa kabar"))
+        assertNull(AgentProfiles.routeAgent(""))
+    }
+
+    @Test
+    fun teacherCommandsParse() {
+        val j = AgentCore.parse("catat jurnal: kelas XII-1 turunan, 2 siswa izin")
+        assertTrue(j is AgentAction.JournalSave)
+        assertEquals("kelas XII-1 turunan, 2 siswa izin", (j as AgentAction.JournalSave).text)
+        assertTrue(AgentCore.parse("jurnal hari ini") is AgentAction.JournalList)
+        val b = AgentCore.parse("simpan soal: Jika f(x)=x^2+2x, turunan pertamanya?")
+        assertTrue(b is AgentAction.BankSave)
+        assertTrue(AgentCore.parse("tampilkan bank soal") is AgentAction.BankList)
+        val bs = AgentCore.parse("cari bank soal tentang turunan")
+        assertTrue(bs is AgentAction.BankSearch)
+        val r = AgentCore.parse("rekap nilai KKM 80")
+        assertTrue(r is AgentAction.GradeRecap)
+        assertEquals(80, (r as AgentAction.GradeRecap).kkm)
+        val r2 = AgentCore.parse("rekap absen dari excel")
+        assertTrue(r2 is AgentAction.GradeRecap)
+        assertEquals(75, (r2 as AgentAction.GradeRecap).kkm)
+    }
+
+    @Test
+    fun gradeRecapComputesStatsAndAttendance() {
+        val sheet = "Nama | Nilai | Status\n" +
+            "Andi | 90 | Hadir\n" +
+            "Budi | 60 | Izin\n" +
+            "Citra | 75 | Hadir\n" +
+            "Dewi | 80 | Hadir\n" +
+            "Eko | 40 | Alpa"
+        val out = GradeRecap.compute(sheet, 75)
+        assertTrue(out.contains("5 baris")))
+        assertTrue(out.contains("Rata-rata: 69"))
+        assertTrue(out.contains("Median: 75"))
+        assertTrue(out.contains("Tuntas (≥ 75): 3"))
+        assertTrue(out.contains("Eko"))
+        assertTrue(out.contains("Izin 1"))
+        assertTrue(out.contains("Alpa 1"))
+        // CSV comma-delimited + Indonesian decimal comma.
+        val csv = "Nama;Nilai\nSari;85,5\nRina;72,0"
+        val out2 = GradeRecap.compute(csv, 75)
+        assertTrue(out2.contains("Rata-rata: 78,8"))
+        // Bare guidance when no header matches.
+        val bad = GradeRecap.compute("halo dunia\nfoo bar", 75)
+        assertTrue(bad.contains("tidak dikenali"))
+    }
+
+    @Test
+    fun parseNumberHandlesIndonesianFormats() {
+        assertEquals(85.5, GradeRecap.parseNumber("85,5")!!, 0.001)
+        assertEquals(1250.5, GradeRecap.parseNumber("1.250,5")!!, 0.001)
+        assertEquals(90.0, GradeRecap.parseNumber("90")!!, 0.001)
+        assertNull(GradeRecap.parseNumber("abc"))
     }
 
     @Test

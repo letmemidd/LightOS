@@ -87,6 +87,79 @@ object AgentProfiles {
         )
     }
 
+    // ---- Teacher mode (v1.2.61): extra presets + prompt suffix, only
+    // when the "Mode Guru" switch is on.
+    const val GURU_SUFFIX = "\nMode Guru aktif (guru matematika SMA): bila diminta soal, buat soal berjenjang mudah-sedang-sulit-HOTS dengan pembahasan langkah per langkah yang benar dan kunci jawaban di bagian akhir terpisah; bila diminta materi/modul, susun runtut untuk kelas (tujuan, contoh, latihan); bila diminta jurnal, tulis kalimat jurnal mengajar siap tempel; jangan mengarang nama atau nilai siswa di luar data yang diberikan pengguna; data siswa bersifat pribadi."
+
+    fun guruOn(ctx: Context): Boolean =
+        prefs(ctx).getBoolean("guru_on", false)
+
+    fun defaultsFor(ctx: Context, agentId: String): List<AgentTaskPreset> {
+        val base = defaults(agentId)
+        if (!guruOn(ctx)) return base
+        val extra = when (agentId) {
+            "hermes" -> listOf(
+                AgentTaskPreset(
+                    "soalbahas", "Soal + pembahasan",
+                    listOf("Buatkan paket soal matematika SMA berjenjang mudah sampai HOTS tentang topik yang sedang dibahas di kelas, lengkap dengan pembahasan langkah per langkah dan kunci jawaban terpisah di akhir")
+                ),
+                AgentTaskPreset(
+                    "modulajar", "Modul ajar ringkas",
+                    listOf("Susun modul ajar ringkas matematika SMA: tujuan pembelajaran, kegiatan pendahuluan-inti-penutup singkat, dan 3 soal asesmen awal. Bahasa Indonesia yang jelas")
+                ),
+                AgentTaskPreset(
+                    "rekapguru", "Rekap nilai/absen",
+                    listOf("rekap nilai dari dokumen")
+                )
+            )
+            "openclaw" -> listOf(
+                AgentTaskPreset(
+                    "rekapguru2", "Rekap nilai/absen",
+                    listOf("rekap absen dari dokumen")
+                ),
+                AgentTaskPreset(
+                    "bukasoal", "Baca bank soal",
+                    listOf("tampilkan bank soal")
+                )
+            )
+            else -> emptyList()
+        }
+        return base + extra
+    }
+
+    /**
+     * Automatic agent routing (v1.2.61): classify a free-form prompt by
+     * keyword scores and return the specialty agent id, or null when
+     * nothing matches (caller falls back to the selected agent).
+     * Hermes = thinking/materials/research, OpenClaw = app execution,
+     * OpenBot = quick device control.
+     */
+    fun routeAgent(text: String): String? {
+        val t = text.lowercase()
+        if (t.isBlank()) return null
+        fun score(words: List<String>): Int = words.sumOf { if (t.contains(it)) 1 else 0 }
+        val hermes = score(listOf(
+            "soal", "materi", "pembahasan", "jelaskan", "buatkan soal", "buat soal", "rpp", "modul",
+            "ringkas", "cari di web", "penjelasan", "konsep", "rumus", "contoh soal", "remedial",
+            "pengayaan", "jurnal", "dokumen", "email", "inbox", "rekap", "bank soal", "tanya tentang", "riset"
+        ))
+        val claw = score(listOf(
+            "buka aplikasi", "jalankan", "kerjakan", "absen", "absensi", "input nilai", "masukkan nilai",
+            "ketuk", "kirim", "berantai", "bertahap", "isi formulir", "pindahkan", "salin ke"
+        ))
+        val bot = score(listOf(
+            "baterai", "senter", "layar sekarang", "baca layar", "notifikasi", "panel ai", "bola ai",
+            "status perangkat", "wifi", "bluetooth", "mode pesawat", "volume", "kembali", "beranda"
+        ))
+        val best = maxOf(hermes, claw, bot)
+        if (best == 0) return null
+        return when {
+            hermes == best -> "hermes"
+            claw == best -> "openclaw"
+            else -> "openbot"
+        }
+    }
+
     /** Tailored planning bias for AI-generated plans, per agent role. */
     fun plannerHint(agentId: String?): String? = when (agentId) {
         "openclaw" -> "Profil agen OpenClaw (operator perangkat): prioritaskan langkah eksekusi perangkat yang jelas " +

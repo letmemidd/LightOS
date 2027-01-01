@@ -3,13 +3,21 @@ package com.letmemidd.lightos
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizerOptions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.InflaterInputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * User-picked document reading (v1.2.58): the user attaches a file from
@@ -65,7 +73,17 @@ object DocumentReader {
 
         val bytes = baos.toByteArray()
         val lowerName = name.lowercase()
+        val mime = try { ctx.contentResolver.getType(uri) } catch (e: Exception) { null }
+        val isImage = lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg") ||
+            lowerName.endsWith(".png") || lowerName.endsWith(".webp") ||
+            lowerName.endsWith(".bmp") || lowerName.endsWith(".gif") ||
+            (mime?.startsWith("image/") == true)
         val rawText = when {
+            isImage -> ocrImage(bytes)
+            lowerName.endsWith(".xls") && !lowerName.endsWith(".xlsx") ->
+                throw IllegalStateException("Format Excel lama (.xls) tidak didukung. Simpan ulang sebagai .xlsx atau .csv, lalu lampirkan lagi.")
+            lowerName.endsWith(".xlsx") ->
+                extractXlsx(bytes) ?: throw IllegalStateException("Isi spreadsheet .xlsx tidak terbaca. Coba simpan sebagai CSV lalu lampirkan lagi.")
             lowerName.endsWith(".pdf") || startsWith(bytes, "%PDF") -> extractPdf(bytes)
             lowerName.endsWith(".docx") || lowerName.endsWith(".odt") || startsWith(bytes, "PK") ->
                 extractZipXml(bytes) ?: decodeText(bytes, name)
@@ -158,6 +176,143 @@ object DocumentReader {
         } catch (e: Exception) {
             null
         }
+    }
+
+
+    // ---- XLSX spreadsheet (v1.2.61): shared strings + worksheet cells,
+    // rendered as "cell | cell | cell" rows so GradeRecap can parse them.
+
+    private fun extractXlsx(bytes: ByteArray): String? {
+        return try {
+            val shared = mutableListOf<String>()
+            val sheets = mutableListOf<Pair<String, String>>()
+            val zin = ZipInputStream(ByteArrayInputStream(bytes))
+            var entry: ZipEntry? = zin.nextEntry
+            while (entry != null) {
+                val n = entry.name
+                val isShared = n == "xl/sharedStrings.xml"
+                val isSheet = n.startsWith("xl/worksheets/sheet") && n.endsWith(".xml")
+                if (isShared || isSheet) {
+                    val baos = ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val r = zin.read(buf)
+                        if (r <= 0) break
+                        baos.write(buf, 0, r)
+                        if (baos.size() > MAX_BYTES) break
+                    }
+                    val xml = String(baos.toByteArray(), Charsets.UTF_8)
+                    if (isShared) {
+                        val siRe = Regex("<si>(.*?)</si>", RegexOption.DOT_MATCHES_ALL)
+                        val tRe = Regex("<t[^>]*>(.*?)</t>", RegexOption.DOT_MATCHES_ALL)
+                        for (m in siRe.findAll(xml)) {
+                            val parts = tRe.findAll(m.groupValues[1]).map { it.groupValues[1] }.toList()
+                            shared.add(WebSearch.decodeEntities(parts.joinToString("")))
+                        }
+                    } else {
+                        sheets.add(n to xml)
+                    }
+                }
+                entry = zin.nextEntry
+            }
+            zin.close()
+            if (sheets.isEmpty()) return null
+            fun sheetNo(name: String): Int =
+                Regex("(\d+)\.xml$").find(name)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val ordered = sheets.sortedBy { sheetNo(it.first) }
+            val rowRe = Regex("<row[ >].*?</row>", RegexOption.DOT_MATCHES_ALL)
+            val cellRe = Regex("<c(\\s[^>]*)?>(.*?)</c>|<c(\\s[^>]*)?/>", RegexOption.DOT_MATCHES_ALL)
+            val colRe = Regex("r=\"([A-Z]+)\d+\"")
+            val typeRe = Regex("t=\"(\w+)\"")
+            val vRe = Regex("<v>(.*?)</v>", RegexOption.DOT_MATCHES_ALL)
+            val tRe = Regex("<t[^>]*>(.*?)</t>", RegexOption.DOT_MATCHES_ALL)
+            val sb = StringBuilder()
+            for ((name, xml) in ordered) {
+                if (ordered.size > 1) sb.append("== ").append(name.substringAfterLast('/')).append(" ==\n")
+                var rowCount = 0
+                for (rowMatch in rowRe.findAll(xml)) {
+                    if (rowCount >= 400) break
+                    val rowXml = rowMatch.value
+                    val cells = mutableMapOf<Int, String>()
+                    var maxCol = -1
+                    for (cm in cellRe.findAll(rowXml)) {
+                        val attrs = cm.groupValues[1].ifEmpty { cm.groupValues[3] }
+                        val inner = cm.groupValues[2]
+                        val colLetters = colRe.find(attrs)?.groupValues?.get(1) ?: continue
+                        var col = 0
+                        for (ch in colLetters) col = col * 26 + (ch - 'A' + 1)
+                        col -= 1
+                        if (col < 0 || col > 200) continue
+                        val type = typeRe.find(attrs)?.groupValues?.get(1).orEmpty()
+                        val v = vRe.find(inner)?.groupValues?.get(1)
+                        val value = when {
+                            type == "s" && v != null -> shared.getOrNull(v.trim().toIntOrNull() ?: -1).orEmpty()
+                            inner.contains("<is>") -> WebSearch.decodeEntities(
+                                tRe.findAll(inner).joinToString("") { it.groupValues[1] }
+                            )
+                            v != null -> WebSearch.decodeEntities(v)
+                            else -> ""
+                        }
+                        cells[col] = value
+                        if (col > maxCol) maxCol = col
+                    }
+                    if (maxCol < 0) continue
+                    sb.append((0..maxCol).joinToString(" | ") { cells[it] ?: "" }.trimEnd(' ', '|'))
+                        .append("\n")
+                    rowCount++
+                }
+            }
+            sb.toString().takeIf { it.isNotBlank() }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    // ---- Photo OCR (v1.2.61): on-device ML Kit text recognition ----
+
+    private suspend fun ocrImage(bytes: ByteArray): String {
+        val bitmap = decodeSampledBitmap(bytes)
+            ?: throw IllegalStateException("Gambar tidak bisa dibuka. Coba foto lain (JPG/PNG yang tajam).")
+        try {
+            val text = withContext(Dispatchers.Default) {
+                suspendCancellableCoroutine<String> { cont ->
+                    val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                    try {
+                        val image = InputImage.fromBitmap(bitmap, 0)
+                        client.process(image)
+                            .addOnSuccessListener { result ->
+                                try { client.close() } catch (e: Exception) { }
+                                if (cont.isActive) cont.resume(result.text)
+                            }
+                            .addOnFailureListener { e ->
+                                try { client.close() } catch (ignored: Exception) { }
+                                if (cont.isActive) cont.resumeWithException(e)
+                            }
+                    } catch (e: Exception) {
+                        try { client.close() } catch (ignored: Exception) { }
+                        if (cont.isActive) cont.resumeWithException(e)
+                    }
+                }
+            }
+            if (text.isBlank()) {
+                throw IllegalStateException("Teks tidak terbaca dari gambar. Foto harus tajam, tegak, dan cukup terang — coba jepret ulang lebih dekat.")
+            }
+            return "Teks dari foto (OCR):\n" + text
+        } finally {
+            try { bitmap.recycle() } catch (e: Exception) { }
+        }
+    }
+
+    private fun decodeSampledBitmap(bytes: ByteArray): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= 1600 && bounds.outHeight / (sample * 2) >= 1600) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
     // ---- PDF text-layer extraction (best effort) ----

@@ -119,6 +119,8 @@ dependencies {
     implementation("com.sun.mail:android-mail:1.6.7") {
         exclude(group = "javax.activation")
     }
+    // On-device OCR for photos/scanned pages attached as documents (v1.2.61).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     // Own offline ASR: AAR fetched by CI into app/libs (see workflows).
     implementation(files("libs/sherpa-onnx.aar"))
 
