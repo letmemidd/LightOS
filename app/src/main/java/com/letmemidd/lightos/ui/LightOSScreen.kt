@@ -1136,6 +1136,20 @@ fun LightOSScreen() {
         aiInput = TextFieldValue(newText, TextRange(c))
     }
 
+
+    fun kbResetTracker(prefix: String) {
+        kbCurWord = KbSuggest.currentPartial(prefix)
+        val toks = prefix.trim().split(Regex("\\s+"))
+            .filter { it.any { c -> c.isLetter() } }
+            .map { it.filter { c -> c.isLetter() }.lowercase() }
+        val completed = if (kbCurWord.isEmpty()) toks else toks.dropLast(1)
+        kbPrevWord = completed.lastOrNull() ?: ""
+        kbPrevPrevWord = completed.getOrNull(completed.size - 2) ?: ""
+        val before = prefix.dropLast(kbCurWord.length)
+        kbSentenceStart = KbSuggest.isSentenceStart(before)
+        kbLastChar = before.lastOrNull() ?: ' '
+    }
+
     fun kbPushUndo() {
         val snap = aiInput.text to aiInput.selection.min
         kbUndoStack = (kbUndoStack + snap).takeLast(20)
@@ -1150,19 +1164,6 @@ fun LightOSScreen() {
         kbResetTracker(text.substring(0, cursor.coerceIn(0, text.length)))
     }
 
-
-    fun kbResetTracker(prefix: String) {
-        kbCurWord = KbSuggest.currentPartial(prefix)
-        val toks = prefix.trim().split(Regex("\\s+"))
-            .filter { it.any { c -> c.isLetter() } }
-            .map { it.filter { c -> c.isLetter() }.lowercase() }
-        val completed = if (kbCurWord.isEmpty()) toks else toks.dropLast(1)
-        kbPrevWord = completed.lastOrNull() ?: ""
-        kbPrevPrevWord = completed.getOrNull(completed.size - 2) ?: ""
-        val before = prefix.dropLast(kbCurWord.length)
-        kbSentenceStart = KbSuggest.isSentenceStart(before)
-        kbLastChar = before.lastOrNull() ?: ' '
-    }
 
     fun kbLearnWord(wRaw: String) {
         val w = wRaw.lowercase()
