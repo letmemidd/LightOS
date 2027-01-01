@@ -194,14 +194,22 @@ class AgentToolsTest {
     fun keyboardSwipeResolvesCorners() {
         val kb = com.letmemidd.lightos.ui.KbLayout
         val q = kb.lettersRow1[0]
-        assertEquals("1", kb.resolveSwipe(q, 50f, -10f, 20f))
-        assertEquals("1", kb.resolveSwipe(q, 5f, -60f, 20f))
+        // v1.2.86 layout: q only carries a bottom-left "Esc" label
+        // (visual); swipes resolve through tl/tr/br, empty for q.
+        assertNull(kb.resolveSwipe(q, 50f, -10f, 20f))
         assertNull(kb.resolveSwipe(q, 3f, 3f, 20f))
-        // w has no top-left corner character.
-        assertNull(kb.resolveSwipe(kb.lettersRow1[1], -60f, 0f, 20f))
-        // m swipe down gives !
+        // w carries "~" at the top-left.
+        assertEquals("~", kb.resolveSwipe(kb.lettersRow1[1], -60f, 0f, 20f))
+        // a: "." top-right (right/up swipes), "£" bottom-right (down).
+        val a = kb.lettersRow2[0]
+        assertEquals(".", kb.resolveSwipe(a, 60f, 0f, 20f))
+        assertEquals(".", kb.resolveSwipe(a, 0f, -60f, 20f))
+        assertEquals("£", kb.resolveSwipe(a, 0f, 60f, 20f))
+        // m swipe down gives ;
         val m = kb.lettersRow3[6]
-        assertEquals("!", kb.resolveSwipe(m, 0f, 60f, 20f))
+        assertEquals(";", kb.resolveSwipe(m, 0f, 60f, 20f))
+        // number row: 1 swipe down gives !
+        assertEquals("!", kb.resolveSwipe(kb.numbers[0], 0f, 60f, 20f))
         assertEquals(10, kb.numbers.size)
         assertEquals(10, kb.lettersRow1.size)
         assertEquals(9, kb.lettersRow2.size)
