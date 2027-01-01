@@ -183,7 +183,7 @@ import kotlin.math.roundToInt
 
 private data class ToolDef(val id: String, val label: String, val desc: String)
 
-private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, ConfigGesture, ConfigAssistant, AiFull, Detail }
+private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, ConfigGesture, ConfigAssistant, AiFull, Detail, Agent }
 
 private enum class KnobMode { Nav, Volume, Bright }
 private enum class VolSub { Normal, Vibrate, Silent }
@@ -194,7 +194,7 @@ private val TOOL_ORDER = listOf(
     "telepon", "alarm", "album", "kalender", "kamera", "catatan",
     "pesan", "musik", "rute", "kalkulator", "timer", "cuaca",
     "hotspot", "authenticator", "game", "absensi", "nilai",
-    "jurnal-ajar", "materi", "soal", "pengaturan"
+    "jurnal-ajar", "materi", "soal", "openclaw", "hermes", "openbot", "pengaturan"
 )
 
 private val TOOLS: Map<String, ToolDef> = listOf(
@@ -218,7 +218,36 @@ private val TOOLS: Map<String, ToolDef> = listOf(
     ToolDef("jurnal-ajar", "Jurnal Ajar", "Membuka jurnal mengajar harian."),
     ToolDef("materi", "Materi", "Membuka bahan dan dokumen materi ajar."),
     ToolDef("soal", "Soal", "Membuka kumpulan soal dan latihan."),
+    ToolDef("openclaw", "OpenClaw", "Aplikasi agen bawaan: operator perangkat LightOS — perintah perangkat, buka aplikasi, baca layar."),
+    ToolDef("hermes", "Hermes Agent", "Aplikasi agen bawaan: perencana dan penalar LightOS — rencana, hitungan, ringkasan."),
+    ToolDef("openbot", "OpenBot", "Aplikasi agen bawaan: pengendali perangkat LightOS — senter, timer, notifikasi."),
     ToolDef("pengaturan", "Pengaturan LightOS", "Mengatur tools yang tampil, urutan daftar, dan tampilan. Membuka layar Pengaturan Tools.")
+).associateBy { it.id }
+
+// --- built-in agent apps (v1.2.55): LightOS-native agents living in the Alat
+// folder, running on the same AI core (AgentCore commands, bare-app search,
+// local model, cloud) with their own name, role and quick-command chips.
+private data class AgentDef(val id: String, val name: String, val tagline: String, val role: String, val chips: List<String>)
+
+private val AGENTS: Map<String, AgentDef> = listOf(
+    AgentDef(
+        "openclaw", "OpenClaw",
+        "Operator perangkat terbuka — menjalankan perintah dan membuka aplikasi.",
+        "operator perangkat yang langsung menjalankan perintah pengguna",
+        listOf("Baca layar", "Jam berapa sekarang", "Buka pengaturan")
+    ),
+    AgentDef(
+        "hermes", "Hermes Agent",
+        "Perencana dan penalar — menyusun langkah, menghitung, merangkum.",
+        "perencana yang memecah tugas menjadi langkah-langkah jelas",
+        listOf("Hitung 1250 * 48", "Buatkan rencana belajar 3 hari", "Apa bahasa Inggrisnya terima kasih")
+    ),
+    AgentDef(
+        "openbot", "OpenBot",
+        "Pengendali perangkat — senter, timer, notifikasi, dan kontrol cepat.",
+        "pengendali perangkat yang menjawab singkat dan langsung bertindak",
+        listOf("Nyalakan senter", "Baca notifikasi", "Buat timer 5 menit")
+    )
 ).associateBy { it.id }
 
 // --- folders (homescreen groups, persisted as JSON in prefs) ---
@@ -230,7 +259,7 @@ private fun defaultFolders(): List<FolderDef> = listOf(
     FolderDef("kerja", "Kerja", listOf("absensi", "nilai", "jurnal-ajar", "materi", "soal")),
     FolderDef("media", "Media", listOf("kamera", "album", "musik", "game")),
     FolderDef("waktu", "Waktu", listOf("alarm", "timer", "kalender", "cuaca")),
-    FolderDef("alat", "Alat", listOf("catatan", "kalkulator", "rute", "hotspot", "authenticator", "pengaturan"))
+    FolderDef("alat", "Alat", listOf("catatan", "kalkulator", "rute", "hotspot", "authenticator", "openclaw", "hermes", "openbot", "pengaturan"))
 )
 
 private fun loadFolders(ctx: Context): List<FolderDef> {
@@ -260,7 +289,24 @@ private fun loadFolders(ctx: Context): List<FolderDef> {
             }
             out.add(FolderDef(id, label, tools, pkgTools))
         }
-        if (out.isEmpty()) defaultFolders() else out
+        // v1.2.55 migration: built-in agents join the Alat folder on
+        // existing installs too (persisted once, so edits still stick).
+        var changed = false
+        val alatIdx = out.indexOfFirst { it.id == "alat" }
+        if (alatIdx >= 0) {
+            val f = out[alatIdx]
+            val missing = listOf("openclaw", "hermes", "openbot").filter { it !in f.tools }
+            if (missing.isNotEmpty()) {
+                val tools = f.tools.toMutableList()
+                val pos = tools.indexOf("pengaturan").let { if (it >= 0) it else tools.size }
+                tools.addAll(pos, missing)
+                out[alatIdx] = f.copy(tools = tools)
+                changed = true
+            }
+        }
+        val merged = if (out.isEmpty()) defaultFolders() else out
+        if (changed) saveFolders(ctx, merged)
+        merged
     } catch (e: Exception) {
         defaultFolders()
     }
@@ -324,7 +370,12 @@ private fun folderVisibleTools(folder: FolderDef, visibleIds: Set<String>): List
 private fun loadVisibleTools(ctx: Context): Set<String> {
     val prefs = ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
     val saved = prefs.getStringSet("visible_tools", null)
-    return if (saved == null) TOOL_ORDER.toSet() else saved.toSet()
+    if (saved == null) return TOOL_ORDER.toSet()
+    // v1.2.55 migration: built-in agent tools start visible; the merged
+    // set is persisted so hiding them later still sticks.
+    val merged = saved.toSet() + setOf("openclaw", "hermes", "openbot")
+    if (merged.size != saved.size) prefs.edit().putStringSet("visible_tools", merged).apply()
+    return merged
 }
 
 private fun saveVisibleTools(ctx: Context, set: Set<String>) {
@@ -827,6 +878,7 @@ fun LightOSScreen() {
         }
     }
     var detailReturnView by remember { mutableStateOf(LpView.Tools) }
+    var agentReturnView by remember { mutableStateOf(LpView.Tools) }
     var permRefresh by remember { mutableStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -936,6 +988,10 @@ fun LightOSScreen() {
     // --- AI stub state ---
     var exchanges by remember { mutableStateOf<List<Exchange>>(emptyList()) }
     var aiBusy by remember { mutableStateOf(false) }
+    var agentInput by remember { mutableStateOf("") }
+    var agentOutput by remember { mutableStateOf("") }
+    var agentBusy by remember { mutableStateOf(false) }
+    var agentJob by remember { mutableStateOf<Job?>(null) }
     var aiListening by remember { mutableStateOf(false) }
     var aiStreamingText by remember { mutableStateOf("") }
     var aiCurrentQ by remember { mutableStateOf("") }
@@ -1500,6 +1556,10 @@ fun LightOSScreen() {
         selectedId = tool.id
         when (tool.id) {
             "pengaturan" -> view = LpView.Config
+            "openclaw", "hermes", "openbot" -> {
+                agentReturnView = view
+                view = LpView.Agent
+            }
             "cuaca", "authenticator" -> {
                 detailTool = tool
                 detailReturnView = view
@@ -1509,6 +1569,105 @@ fun LightOSScreen() {
                 detailTool = tool
                 detailReturnView = view
                 view = LpView.Detail
+            }
+        }
+    }
+
+    suspend fun cloudAnswerForAgent(agent: AgentDef, q: String): String? {
+        val cfg = CloudLlm.load(ctx)
+        if (!CloudLlm.usable(cfg)) return null
+        val sys = buildAssistantSystemPrompt(agent.name, agent.role, asStyle, asHumor, asEmoji, asMemory, asHonest, asLen, lessons)
+        var streamed = ""
+        return CloudLlm.chat(cfg, sys, "Balas selalu dalam Bahasa Indonesia.\n\n" + q, asSamplerFor(asTemp).third) { chunk ->
+            streamed += chunk
+            agentOutput = streamed
+        }
+    }
+
+    suspend fun agentLlmAnswer(agent: AgentDef, q: String): String {
+        val sys = buildAssistantSystemPrompt(agent.name, agent.role, asStyle, asHumor, asEmoji, asMemory, asHonest, asLen, lessons)
+        val cfg = CloudLlm.load(ctx)
+        val sourceApi = asSource == "api"
+        if (!sourceApi && LocalLlm.isModelReady(ctx, LocalLlm.modelById(asModelId))) {
+            try {
+                val sampler = asSamplerFor(asTemp)
+                var full = ""
+                LocalLlm.generate(ctx, sys, sampler.first, sampler.second, sampler.third, q) { chunk ->
+                    full += chunk
+                    agentOutput = stripModelThinking(full)
+                }
+                val cleaned = stripModelThinking(full).trim()
+                if (cleaned.isNotEmpty() && !looksLikeLocalFailure(cleaned)) return cleaned
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // fall through to cloud / guidance below
+            }
+        }
+        if (CloudLlm.usable(cfg) && (sourceApi || cfg.auto)) {
+            val cloudAns = cloudAnswerForAgent(agent, q)
+            if (cloudAns != null) return "(dari cloud) " + cloudAns
+        }
+        if (sourceApi) return "Cloud tidak bisa dihubungi. Periksa internet, kunci API, dan nama model di Pengaturan › Asisten."
+        return "Model lokal belum siap. Unduh model di Pengaturan › Asisten, atau atur Cloud API untuk jawaban agen."
+    }
+
+    fun runAgentCommand(raw: String) {
+        val q = raw.trim()
+        if (q.isEmpty() || agentBusy) return
+        val agent = AGENTS[selectedId] ?: AGENTS["openclaw"] ?: return
+        agentBusy = true
+        agentOutput = "…"
+        agentJob?.cancel()
+        agentJob = scope.launch {
+            var ans: String? = null
+            try {
+                val teachMatch = Regex("pelajari\\s*:\\s*(.+)", RegexOption.IGNORE_CASE).find(q)
+                ans = if (teachMatch != null) {
+                    val fact = teachMatch.groupValues[1].trim()
+                    if (fact.isNotEmpty() && lessons.none { it.equals(fact, ignoreCase = true) }) {
+                        lessons = lessons + fact
+                        saveAsLessons(ctx, lessons)
+                    }
+                    "Siap, saya ingat: “$fact”"
+                } else {
+                    val action = AgentCore.parse(q)
+                    when {
+                        action is AgentAction.ForceCloud -> {
+                            val cloudAns = cloudAnswerForAgent(agent, action.question)
+                            if (cloudAns != null) "(dari cloud) " + cloudAns
+                            else "Cloud tidak bisa dihubungi. Periksa internet dan kunci API kamu."
+                        }
+                        action != null -> withContext(Dispatchers.IO) {
+                            AgentCore.execute(ctx, action) { page ->
+                                scope.launch {
+                                    when (page) {
+                                        "pengaturan" -> { selectedId = "pengaturan"; view = LpView.Config }
+                                        "asisten" -> { aiReturnView = LpView.Agent; view = LpView.AiFull }
+                                    }
+                                }
+                            }
+                        }
+                        else -> {
+                            val bare = bareAppMatch(ctx, q)
+                            if (bare != null) {
+                                launchLauncherApp(ctx, bare)
+                                "Membuka ${bare.label}."
+                            } else {
+                                agentLlmAnswer(agent, q)
+                            }
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                ans = if (agentOutput.isNotBlank() && agentOutput != "…") agentOutput + " …dihentikan." else "…dihentikan."
+                throw e
+            } catch (e: Throwable) {
+                ans = "Agen gagal menjalankan: " + (e.message ?: e.javaClass.simpleName)
+            } finally {
+                if (ans != null) agentOutput = ans!!
+                agentBusy = false
+                agentJob = null
             }
         }
     }
@@ -1770,6 +1929,7 @@ fun LightOSScreen() {
             LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant -> LpView.Config
             LpView.AiFull -> aiReturnView
             LpView.Detail -> detailReturnView
+            LpView.Agent -> agentReturnView
             else -> LpView.Tools
         }
     }
@@ -1782,6 +1942,7 @@ fun LightOSScreen() {
                 LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant -> LpView.Config
                 LpView.AiFull -> aiReturnView
                 LpView.Detail -> detailReturnView
+                LpView.Agent -> agentReturnView
                 else -> LpView.Tools
             }
             "drawer" -> view = LpView.Drawer
@@ -3683,6 +3844,110 @@ fun LightOSScreen() {
                                         }
                                     }
                                     Spacer(Modifier.height(10.dp))
+                                }
+                            }
+
+                            LpView.Agent -> {
+                                val agent = AGENTS[selectedId]
+                                Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f, start = pageW * 0.0474f, end = pageW * 0.0474f)) {
+                                    Text(
+                                        agent?.name ?: "Agen",
+                                        color = Color.White,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
+                                        fontWeight = FontWeight.ExtraLight,
+                                        fontFamily = appFont,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth().clickable { view = agentReturnView }
+                                    )
+                                    if (agent != null) {
+                                        Text(
+                                            agent.tagline,
+                                            color = GrayText,
+                                            fontSize = (previewH.value * 0.034f * fontScaleFix).sp,
+                                            fontWeight = FontWeight.ExtraLight,
+                                            fontFamily = appFont,
+                                            lineHeight = (previewH.value * 0.0425f * fontScaleFix).sp,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    Spacer(Modifier.height(previewH * 0.021f))
+                                    if (agent != null) {
+                                        agent.chips.forEach { chip ->
+                                            Box(
+                                                Modifier.clip(RoundedCornerShape(50))
+                                                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                                    .clickable { runAgentCommand(chip) }
+                                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                                            ) {
+                                                Text(chip, color = Color.White, fontSize = (previewH.value * 0.03f * fontScaleFix).sp, fontFamily = appFont, maxLines = 1)
+                                            }
+                                            Spacer(Modifier.height(8.dp))
+                                        }
+                                    }
+                                    Box(
+                                        Modifier.weight(1f).fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(Color.White.copy(alpha = 0.05f))
+                                            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
+                                            .padding(14.dp)
+                                    ) {
+                                        val agentScroll = rememberScrollState()
+                                        Text(
+                                            agentOutput.ifBlank { "Ketik perintah atau pilih contoh cepat di atas. Agen bekerja dengan mesin AI LightOS (perintah perangkat, model lokal, atau cloud sesuai pengaturanmu)." },
+                                            color = if (agentOutput.isBlank()) GrayText else Color.White,
+                                            fontSize = (previewH.value * 0.034f * fontScaleFix).sp,
+                                            fontWeight = FontWeight.ExtraLight,
+                                            fontFamily = appFont,
+                                            lineHeight = (previewH.value * 0.0425f * fontScaleFix).sp,
+                                            modifier = Modifier.fillMaxSize().verticalScroll(agentScroll)
+                                        )
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        BasicTextField(
+                                            value = agentInput,
+                                            onValueChange = { agentInput = it },
+                                            singleLine = true,
+                                            textStyle = TextStyle(color = Color.White, fontSize = (previewH.value * 0.034f * fontScaleFix).sp, fontFamily = appFont),
+                                            keyboardActions = KeyboardActions(onSend = { if (agentBusy) agentJob?.cancel() else runAgentCommand(agentInput) }),
+                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                            modifier = Modifier.weight(1f)
+                                                .clip(RoundedCornerShape(50))
+                                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                                                .background(Color.White.copy(alpha = 0.06f))
+                                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Box(
+                                            Modifier.clip(RoundedCornerShape(50))
+                                                .background(if (agentBusy) Color(0xFFCD2828) else Color.White)
+                                                .clickable {
+                                                    if (agentBusy) {
+                                                        agentJob?.cancel()
+                                                    } else {
+                                                        val qq = agentInput
+                                                        agentInput = ""
+                                                        runAgentCommand(qq)
+                                                    }
+                                                }
+                                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                if (agentBusy) "Berhenti" else "Kirim",
+                                                color = if (agentBusy) Color.White else Color.Black,
+                                                fontSize = (previewH.value * 0.034f * fontScaleFix).sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = appFont,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(12.dp))
+                                    BackPill { view = agentReturnView }
+                                    Spacer(Modifier.height(12.dp))
                                 }
                             }
 
