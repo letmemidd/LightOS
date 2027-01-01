@@ -67,6 +67,10 @@ class LightKeyboardService : InputMethodService() {
     private var createdInputView: View? = null
     private var previewState by mutableStateOf("")
     private var voiceState by mutableStateOf(false)
+    private var learnedState by mutableStateOf<List<String>>(emptyList())
+    private var bigramsState by mutableStateOf<Map<String, List<String>>>(emptyMap())
+    private var curWord = ""
+    private var prevWord = ""
     private var recognizer: SpeechRecognizer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -74,6 +78,8 @@ class LightKeyboardService : InputMethodService() {
         super.onCreate()
         prefs = getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
         wm = getSystemService(WINDOW_SERVICE) as? WindowManager
+        learnedState = KbLearn.loadWords(this)
+        bigramsState = KbLearn.loadBigrams(this)
     }
 
     private fun useFloating(): Boolean =
@@ -100,6 +106,7 @@ class LightKeyboardService : InputMethodService() {
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         refreshPreview()
+        resetTracker()
         if (useFloating()) showFloating()
     }
 
@@ -203,8 +210,76 @@ class LightKeyboardService : InputMethodService() {
         try {
             if (partial.isNotEmpty()) ic.deleteSurroundingText(partial.length, 0)
             ic.commitText(word + " ", 1)
+            curWord = ""
+            learnWord(word)
         } catch (e: Exception) { }
         scheduleRefresh()
+    }
+
+    // ---- word learning / tracking (v1.2.66) ----
+
+    private fun resetTracker() {
+        curWord = KbSuggest.currentPartial(previewState)
+        val toks = previewState.trim().split(Regex("\\s+"))
+            .filter { it.any { c -> c.isLetter() } }
+            .map { it.filter { c -> c.isLetter() }.lowercase() }
+        prevWord = if (curWord.isEmpty()) toks.lastOrNull() ?: ""
+        else toks.dropLast(1).lastOrNull() ?: ""
+    }
+
+    private fun learnWord(w: String) {
+        val word = w.lowercase()
+        if (word.length < 2) return
+        KbLearn.recordWord(this, word)
+        if (prevWord.isNotBlank() && prevWord != word) {
+            KbLearn.recordPair(this, prevWord, word)
+        }
+        prevWord = word
+        learnedState = KbLearn.loadWords(this)
+        bigramsState = KbLearn.loadBigrams(this)
+    }
+
+    /**
+     * Insert text like the pads request, learning completed words.
+     * A lone space completes the current word (with optional
+     * autocorrect); text containing spaces (glide/suggestion/voice/
+     * paste) learns each word in sequence.
+     */
+    private fun typeInsert(text: String) {
+        when {
+            text == " " -> {
+                var committed = " "
+                val word = curWord
+                if (word.isNotEmpty()) {
+                    var learnedForm = word.lowercase()
+                    if (prefs.getBoolean("kb_autocorrect", false) && word.length >= 4) {
+                        val corr = KbSuggest.autocorrect(word, learnedState)
+                        if (corr != null) {
+                            try {
+                                currentInputConnection?.deleteSurroundingText(word.length, 0)
+                            } catch (e: Exception) { }
+                            committed = corr + " "
+                            learnedForm = corr.lowercase()
+                        }
+                    }
+                    learnWord(learnedForm)
+                }
+                commitText(committed)
+                curWord = ""
+            }
+            text.contains(" ") -> {
+                commitText(text)
+                val ws = text.split(Regex("\\s+"))
+                    .map { it.filter { c -> c.isLetter() }.lowercase() }
+                    .filter { it.length >= 2 }
+                for (x in ws) learnWord(x)
+                curWord = KbSuggest.currentPartial(text)
+            }
+            else -> {
+                commitText(text)
+                curWord = if (text.all { it.isLetter() }) curWord + text else ""
+            }
+        }
     }
 
     private fun releaseRecognizer() {
@@ -242,7 +317,7 @@ class LightKeyboardService : InputMethodService() {
                 override fun onResults(results: Bundle?) {
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                     voiceState = false
-                    if (text.isNotBlank()) commitText(text.trim() + " ")
+                    if (text.isNotBlank()) typeInsert(text.trim() + " ")
                     scheduleRefresh()
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
@@ -275,6 +350,7 @@ class LightKeyboardService : InputMethodService() {
     }
 
     private fun doBackspace() {
+        if (curWord.isNotEmpty()) curWord = curWord.dropLast(1)
         val ic = currentInputConnection ?: return
         try {
             if (!ic.deleteSurroundingText(1, 0)) {
@@ -307,7 +383,7 @@ class LightKeyboardService : InputMethodService() {
     }
 
     private fun pasteClipboard() {
-        clipboardText(this)?.let { commitText(it) }
+        clipboardText(this)?.let { typeInsert(it) }
     }
 
     // ---- Compose pads ----
@@ -320,7 +396,7 @@ class LightKeyboardService : InputMethodService() {
             Modifier.fillMaxWidth().height(heightDp),
             fontFamily = FontFamily.Default,
             showNumbers = prefs.getBoolean("kb_numbers", true),
-            onInsert = { commitText(it) },
+            onInsert = { typeInsert(it) },
             onBackspace = { doBackspace() },
             onEnter = { doEnter() },
             onClose = { hideKeyboard() },
@@ -328,8 +404,18 @@ class LightKeyboardService : InputMethodService() {
             onVoice = { toggleVoice() },
             previewText = previewState,
             showPreview = prefs.getBoolean("kb_preview", true),
-            suggestions = KbSuggest.suggestionsFor(previewState),
+            suggestions = KbSuggest.suggestionsFor(previewState, learnedState, bigramsState),
             onSuggestion = { replaceSuggestion(it) },
+            learnedWords = learnedState,
+            onGlideWord = if (prefs.getBoolean("kb_glide", true)) ({ w: String ->
+                try {
+                    if (curWord.isNotEmpty()) {
+                        currentInputConnection?.deleteSurroundingText(curWord.length, 0)
+                    }
+                } catch (e: Exception) { }
+                curWord = ""
+                typeInsert(w + " ")
+            }) else null,
             onPreviewTap = { refreshPreview() },
             voiceActive = voiceState,
             onDragBy = { dx, dy -> moveFloatBy(dx, dy) },
@@ -347,7 +433,7 @@ class LightKeyboardService : InputMethodService() {
             Modifier.fillMaxWidth().height(heightDp),
             fontFamily = FontFamily.Default,
             showNumbers = prefs.getBoolean("kb_numbers", true),
-            onInsert = { commitText(it) },
+            onInsert = { typeInsert(it) },
             onBackspace = { doBackspace() },
             onEnter = { doEnter() },
             onClose = { hideKeyboard() },
@@ -355,8 +441,18 @@ class LightKeyboardService : InputMethodService() {
             onVoice = { toggleVoice() },
             previewText = previewState,
             showPreview = prefs.getBoolean("kb_preview", true),
-            suggestions = KbSuggest.suggestionsFor(previewState),
+            suggestions = KbSuggest.suggestionsFor(previewState, learnedState, bigramsState),
             onSuggestion = { replaceSuggestion(it) },
+            learnedWords = learnedState,
+            onGlideWord = if (prefs.getBoolean("kb_glide", true)) ({ w: String ->
+                try {
+                    if (curWord.isNotEmpty()) {
+                        currentInputConnection?.deleteSurroundingText(curWord.length, 0)
+                    }
+                } catch (e: Exception) { }
+                curWord = ""
+                typeInsert(w + " ")
+            }) else null,
             onPreviewTap = { refreshPreview() },
             voiceActive = voiceState,
             onDragBy = { _, dy ->

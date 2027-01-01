@@ -1,6 +1,7 @@
 package com.letmemidd.lightos
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -221,6 +222,36 @@ class AgentToolsTest {
         assertTrue(sg.suggestionsFor("kata s").isEmpty())
         assertEquals("saya mau belajar", sg.replaceLastWord("saya mau bel", "belajar"))
         assertTrue(sg.suggestionsFor("Anak Sek").contains("Sekolah"))
+    }
+
+    @Test
+    fun keyboardLearnsWordsAndPredictsNext() {
+        val sg = com.letmemidd.lightos.ui.KbSuggest
+        // Learned words complete and win a slot.
+        assertTrue(sg.suggestionsFor("saya mau bel", listOf("belajarku")).contains("belajarku"))
+        assertTrue(sg.isKnown("belajarku", listOf("belajarku")))
+        assertTrue(sg.isKnown("sekolah"))
+        assertFalse(sg.isKnown("kataaneh123"))
+        // Next-word prediction after a trailing space.
+        val bg = mapOf("saya" to listOf("mau", "pergi"))
+        assertTrue(sg.suggestionsFor("saya ", emptyList(), bg).contains("mau"))
+        assertTrue(sg.suggestionsFor("dia ", emptyList(), bg).isEmpty())
+        // Without learned pairs there is no prediction.
+        assertTrue(sg.suggestionsFor("saya ").isEmpty())
+    }
+
+    @Test
+    fun keyboardGlideAndAutocorrect() {
+        val sg = com.letmemidd.lightos.ui.KbSuggest
+        assertEquals("belajar", sg.glideWord("bbelajar"))
+        assertEquals("sekolah", sg.glideWord("ssekolah"))
+        assertNull(sg.glideWord("ab"))
+        assertNull(sg.glideWord("zzzzz"))
+        assertEquals("sekolah", sg.autocorrect("sekola"))
+        assertEquals("belajar", sg.autocorrect("belajarr"))
+        assertEquals("Sekolah", sg.autocorrect("Sekola"))
+        assertNull(sg.autocorrect("sekolah"))
+        assertNull(sg.autocorrect("xyzabc"))
     }
 
     @Test
