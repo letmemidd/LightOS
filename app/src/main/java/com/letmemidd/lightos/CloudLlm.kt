@@ -3,6 +3,7 @@ package com.letmemidd.lightos
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -17,8 +18,10 @@ import java.net.URL
  * Used when the user picks "API Eksternal" as the answer source, or as
  * an automatic fallback when the local model fails/refuses and the
  * "Otomatis ke Cloud" toggle is on. Config lives in the shared
- * lightos_prefs file (same keys the settings UI writes). No streaming:
- * the full JSON reply is awaited, which is fine for a fallback path.
+ * lightos_prefs file (same keys the settings UI writes). Replies stream
+ * over SSE (v1.2.51): delta chunks go to the caller's onChunk as they
+ * arrive; providers that ignore stream=true and answer with a single
+ * JSON body are handled by a fallback parse.
  */
 object CloudLlm {
 
@@ -107,7 +110,13 @@ object CloudLlm {
         cfg.enabled && cfg.base.isNotBlank() && cfg.apiKey.isNotBlank() && cfg.model.isNotBlank()
 
     /** Returns the assistant reply text, or null on any failure. */
-    suspend fun chat(cfg: Config, system: String, user: String, temperature: Double = 0.7): String? =
+    suspend fun chat(
+        cfg: Config,
+        system: String,
+        user: String,
+        temperature: Double = 0.7,
+        onChunk: (String) -> Unit = {}
+    ): String? =
         withContext(Dispatchers.IO) {
             lastErrorMsg = null
             try {
@@ -128,24 +137,78 @@ object CloudLlm {
                 val body = JSONObject()
                     .put("model", cfg.model)
                     .put("messages", msgs)
-                    .put("stream", false)
+                    .put("stream", true)
                     .put("temperature", temperature.coerceIn(0.0, 2.0))
                     .toString()
                 conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
-                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val text = stream?.let { ins ->
-                    BufferedReader(InputStreamReader(ins, Charsets.UTF_8)).use { it.readText() }
-                } ?: return@withContext null
                 if (code !in 200..299) {
-                    Log.w("CloudLlm", "HTTP $code: " + text.take(200))
+                    val errText = conn.errorStream?.let { ins ->
+                        BufferedReader(InputStreamReader(ins, Charsets.UTF_8)).use { it.readText() }
+                    } ?: ""
+                    Log.w("CloudLlm", "HTTP $code: " + errText.take(200))
                     lastErrorMsg = "HTTP " + code + " — periksa kunci API dan nama model"
                     return@withContext null
                 }
-                val content = JSONObject(text)
-                    .optJSONArray("choices")?.optJSONObject(0)
-                    ?.optJSONObject("message")?.optString("content")?.trim()
-                if (content.isNullOrEmpty()) null else content
+                // SSE: emit delta.content chunks as they arrive so the UI
+                // and panel render tokens immediately. Reasoning-only
+                // deltas (reasoning_content) are intentionally not shown.
+                val full = StringBuilder()
+                val jsonFallback = StringBuilder()
+                var sawData = false
+                conn.inputStream.use { ins ->
+                    val reader = BufferedReader(InputStreamReader(ins, Charsets.UTF_8))
+                    var line: String?
+                    while (reader.readLine().also { line = it } != null) {
+                        val l = line!!.trim()
+                        if (l.isEmpty()) continue
+                        if (l.startsWith("data:")) {
+                            sawData = true
+                            val payload = l.substring(5).trim()
+                            if (payload == "[DONE]") break
+                            try {
+                                val obj = JSONObject(payload)
+                                val deltaObj = obj.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")
+                                var deltaText = deltaObj?.optString("content") ?: ""
+                                if (deltaText.isEmpty()) {
+                                    val parts = deltaObj?.optJSONArray("content")
+                                    if (parts != null) {
+                                        deltaText = (0 until parts.length()).joinToString("") {
+                                            parts.optJSONObject(it)?.optString("text") ?: ""
+                                        }
+                                    }
+                                }
+                                if (deltaText.isNotEmpty()) {
+                                    full.append(deltaText)
+                                    if (isActive) onChunk(deltaText)
+                                }
+                            } catch (e: Exception) {
+                                // Non-JSON SSE event (keep-alive etc.): skip.
+                            }
+                        } else if (l.startsWith("event:") || l.startsWith(":")) {
+                            continue
+                        } else {
+                            jsonFallback.append(l)
+                        }
+                    }
+                }
+                if (!sawData && jsonFallback.isNotEmpty()) {
+                    // Provider ignored stream=true and sent one JSON body.
+                    try {
+                        val obj = JSONObject(jsonFallback.toString())
+                        val content = obj.optJSONArray("choices")?.optJSONObject(0)
+                            ?.optJSONObject("message")?.optString("content")?.trim().orEmpty()
+                        if (content.isNotEmpty()) {
+                            full.append(content)
+                            if (isActive) onChunk(content)
+                        } else {
+                            val errMsg = obj.optJSONObject("error")?.optString("message")?.trim().orEmpty()
+                            if (errMsg.isNotEmpty()) lastErrorMsg = errMsg.take(160)
+                        }
+                    } catch (e: Exception) { }
+                }
+                val result = full.toString().trim()
+                if (result.isEmpty()) null else result
             } catch (e: Exception) {
                 Log.w("CloudLlm", "chat failed: " + e.message)
                 lastErrorMsg = if (e is java.net.SocketTimeoutException) {

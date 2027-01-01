@@ -832,7 +832,12 @@ class FloatingAiService : Service() {
         }
         val action = AgentCore.parse(q)
         if (action is AgentAction.ForceCloud) {
-            val cloudAns = cloudAnswerText(ctx, q)
+            var cloudStreamed = ""
+            val cloudAns = cloudAnswerText(ctx, q) { chunk ->
+                cloudStreamed += chunk
+                val snap = "(dari cloud) " + cloudStreamed
+                panelAnswer?.post { panelAnswer?.text = snap }
+            }
             if (!currentCoroutineContext().isActive) throw CancellationException("panel stopped")
             return if (cloudAns == null) "Cloud tidak bisa dihubungi. Periksa internet, kunci API, dan nama model kamu." +
                 (CloudLlm.lastError()?.let { " (" + it + ")" } ?: "")
@@ -889,7 +894,12 @@ class FloatingAiService : Service() {
         }
         if (answer == null && CloudLlm.usable(cfg) && (sourceApi || cfg.auto)) {
             try { LocalLlm.probe(ctx, "panel: before cloud") } catch (ignored: Exception) { }
-            val cloudAns = cloudAnswerText(ctx, q)
+            var cloudStreamed = ""
+            val cloudAns = cloudAnswerText(ctx, q) { chunk ->
+                cloudStreamed += chunk
+                val snap = "(dari cloud) " + cloudStreamed
+                panelAnswer?.post { panelAnswer?.text = snap }
+            }
             if (!currentCoroutineContext().isActive) throw CancellationException("panel stopped")
             if (cloudAns != null) {
                 answer = cloudAns
@@ -918,11 +928,15 @@ class FloatingAiService : Service() {
         return out
     }
 
-    private suspend fun cloudAnswerText(ctx: Context, q: String): String? {
+    private suspend fun cloudAnswerText(
+        ctx: Context,
+        q: String,
+        onChunk: (String) -> Unit = {}
+    ): String? {
         val cfg = CloudLlm.load(ctx)
         if (!CloudLlm.usable(cfg)) return null
         val sys = buildSysPromptSvc(ctx)
-        return CloudLlm.chat(cfg, sys, "Balas selalu dalam Bahasa Indonesia.\n\n" + q, samplerForSvc(ctx).third)
+        return CloudLlm.chat(cfg, sys, "Balas selalu dalam Bahasa Indonesia.\n\n" + q, samplerForSvc(ctx).third, onChunk)
     }
 
     private fun openUiPage(page: String) {
