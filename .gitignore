@@ -27,3 +27,7 @@ Thumbs.db
 
 # sherpa-onnx AAR fetched by CI
 app/libs/
+
+# Workspace scratch files — never commit accidentally
+cmpserver.py
+preview/

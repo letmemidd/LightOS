@@ -11,7 +11,7 @@ Package name di atas bersifat permanen. Update tanpa uninstall hanya bekerja bil
 
 ## Fitur saat ini
 
-LightOS dibangun ulang dari preview desain (folder `preview/`) sebagai launcher yang meniru tampilan Light Phone III di dalam layar Infinix GT 30 Pro. MVP saat ini (terbaru 1.2.5) berisi:
+LightOS dibangun ulang dari preview desain (folder `preview/`) sebagai launcher yang meniru tampilan Light Phone III di dalam layar Infinix GT 30 Pro. MVP saat ini (terbaru 1.2.69) berisi:
 
 - Homescreen folder: strip konteks atas (alarm berikutnya), panel jawaban AI terbaru, lima folder bawaan (Komunikasi, Kerja, Media, Waktu, Alat) + baris lingkaran “+” Folder Baru, halaman per folder dengan tombol “+” kecil di pojok kanan bawah, titik indikator per halaman, header jam/tanggal Indonesia; urutan & isi folder bisa diubah (hold-drag untuk menggeser, hold area kosong / tombol + untuk membuat & mengedit folder) dan tersimpan lokal di perangkat; proporsi header/label/baris serta posisi gear, shutter, dan sumbu kiri dikalibrasi mengikuti preview (mode kalibrasi Android di `preview/`)
 - Knob virtual di tepi kiri (ketuk untuk berpindah pilihan) & tombol shutter di kanan (membuka Kamera)
@@ -20,8 +20,54 @@ LightOS dibangun ulang dari preview desain (folder `preview/`) sebagai launcher 
 - Semua Aplikasi: drawer teks berisi aplikasi terpasang dengan pencarian
 - Zona AI (stub): Bicara/Kirim/Suara, transkrip dan jawaban simulasi streaming yang bisa dihentikan, panel jawaban dapat dibuka menjadi percakapan penuh. Area AI disamakan dengan preview final: strip status + jawaban/notifikasi di panel atas (jawaban menghilang setelah 8 detik; notifikasi dapat dibalas via RemoteInput asli, dibuka, atau dihapus langsung), echo pertanyaan ber-outline maks 3 baris, kontrol 26dp dengan animasi 1 detik (kirim/mikrofon/speaker). Chrome kiri (kolom mini, gear) dikalibrasi terhadap area layar utama perangkat. AI lokal sungguhan menyusul setelah uji di perangkat
 - Dapat dipilih sebagai launcher default lewat Pengaturan Android (kategori `HOME` pada manifest)
+- Keyboard melayang ala Unexpected Keyboard di dalam aplikasi dan sebagai keyboard sistem default (lihat bagian LightOS Keyboard di bawah)
 
 Prototype v1.0.0 (grid aplikasi generik) sudah digantikan MVP ini. Logika cek pembaruan manual di `update/UpdateChecker.kt` dipertahankan untuk dipakai lagi nanti.
+
+## LightOS Keyboard
+
+LightOS menyertakan keyboard sistem sendiri (**LightOS Keyboard**, locale `id-ID`) bergaya Unexpected Keyboard: tombol huruf memiliki karakter kecil di sudutnya yang didapat dengan menggeser dari tombol ke sudut itu. Pad yang sama dipakai sebagai panel melayang di dalam aplikasi (tombol ⌨ di halaman AI/Agen) dan sebagai IME untuk semua aplikasi. **Fitur keyboard dibekukan per v1.2.69** — versi setelahnya hanya berisi perbaikan dari hasil uji perangkat.
+
+### Cara mengaktifkan sebagai keyboard default
+
+1. Di LightOS buka **Pengaturan → Keyboard → Keyboard Sistem** (status "Pasang").
+2. Di Pengaturan Android (Bahasa & masukan / Keyboard), aktifkan **LightOS Keyboard**.
+3. Pilih LightOS Keyboard sebagai keyboard aktif/default.
+
+Tampilan diatur di baris **Mode Keyboard Sistem**: **Melayang** (jendela di dasar layar, diseret lewat ✥; otomatis turun ke mode menempel bila ROM menolak jendela IME) atau **Menempel bawah** (tinggi diatur dengan menyeret ✥). Pengaturan tinggi, baris angka, dan perilaku enter berlaku untuk keduanya; posisi melayang terakhir tersimpan.
+
+### Gestur dan fitur
+
+- **Swipe sudut**: geser dari tombol ke sudutnya untuk karakter kecil (mis. atas dari `q` = `1`, bawah dari `m` = `!`); ketuk biasa mengetik huruf utama.
+- **Glide typing**: geser melintasi huruf lalu angkat untuk mengetik kata dari jalur jari; tebakannya tampil live di kotak pratinjau.
+- **⇧**: ketuk sekali = huruf besar berikutnya, dua kali = kunci huruf besar.
+- **Spasi**: geser ◀ ▶ = pindah kursor satu karakter; geser ke bawah = `.`.
+- **⌫** tekan lama = hapus beruntun; **↩** di baris pegangan = urungkan penghapusan/koreksi terakhir.
+- **Kotak pratinjau** di atas baris angka menampilkan ketikan terakhir (di IME dibaca dari field aktif; ketuk untuk menyegarkan) beserta chip saran dan frasa cepat.
+- **Saran & prediksi**: kamus bawaan ±1.700 kata (termasuk glosarium matematika/sekolah) plus kata yang **dipelajari dari ketikan Anda sendiri** (maks 3.000, hanya di perangkat); prediksi kata berikutnya dari trigram/pasangan terpelajar dan kolokasi bawaan; pencarian emoji ("seny" → 😊).
+- **Koreksi aman**: bila "Koreksi Otomatis" aktif, tawaran koreksi muncul sebagai chip pertama dan hanya diterapkan bila diketuk — teks tidak pernah diubah diam-diam.
+- **Huruf besar otomatis** di awal kalimat (dapat dimatikan).
+- **📋 clipboard**: ketuk = tempel isi clipboard sekarang (sekaligus masuk riwayat, maks 10); tekan lama = panel riwayat visual untuk dipilih.
+- **Frasa cepat**: frasa buatan sendiri (Pengaturan → Frasa Cepat, maks 20) tampil sebagai chip — ketuk untuk menyisipkan, tekan lama chip untuk menghapus.
+- **🎤 mikrofon**: di aplikasi memakai mic bawaan LightOS; di IME memakai SpeechRecognizer `id-ID` dengan hasil parsial live.
+- Halaman **simbol** (?123/ABC) dan **emoji** 😀 (64 emoji).
+- **Mode satu tangan** (Kiri/Kanan, lebar 72%), **tema Gelap/Terang**, **ukuran huruf tombol**, **suara klik** dan **getaran tombol** (toggle terpisah).
+- Kata terpelajar dapat dipantau, dihapus semua, dan diekspor/diimpor sebagai teks biasa (Pengaturan → Keyboard).
+
+Semua data belajar (kata, pasangan, trigram, riwayat clipboard, frasa cepat) tersimpan hanya di perangkat dan tidak pernah dikirim keluar perangkat.
+
+### Checklist uji perangkat (keyboard)
+
+- [ ] Aktifkan LightOS Keyboard dan jadikan default; ketik di aplikasi lain pada mode Melayang dan Menempel.
+- [ ] Seret ✥ (pindah melayang / ubah tinggi); tutup dan buka lagi — posisi harus teringat.
+- [ ] Swipe sudut tiap baris; ⇧ sekali & dua kali; spasi ◀ ▶ dan `.`; ⌫ ditahan.
+- [ ] Glide: kata umum dan kata terpelajar; kandidat live terlihat di pratinjau.
+- [ ] Saran: awalan kata → tap chip; prediksi setelah spasi; terima/tolak chip koreksi.
+- [ ] 📋: tempel, tekan lama untuk panel riwayat, pilih item; frasa cepat tap dan tekan lama hapus.
+- [ ] Tema Terang, ukuran huruf Besar/Kecil, satu tangan Kiri/Kanan, suara & getar on/off.
+- [ ] ↩ setelah backspace dan setelah menerima koreksi.
+- [ ] 🎤 di IME (izinkan mikrofon): hasil parsial tampil saat berbicara.
+- [ ] Keyboard dalam aplikasi (AI & Agen): geser spasi untuk kursor, undo, panel clipboard.
 
 ## Build lokal
 
@@ -95,6 +141,8 @@ app/src/main/java/com/letmemidd/lightos/
   launcher/            akses aplikasi terinstall dan role launcher default
   ui/HomeScreen.kt     homescreen Compose
   ui/theme/Theme.kt    tema Material 3
+  ui/FloatingKeyboard.kt   pad keyboard bersama (aplikasi + IME)
+  ui/LightKeyboardService.kt  LightOS Keyboard (IME sistem)
   update/              pengecekan rilis GitHub terbaru
 .github/workflows/
   android-ci.yml       build debug dan unit test
