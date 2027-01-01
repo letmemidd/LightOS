@@ -87,6 +87,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -545,6 +546,13 @@ private fun showInputMethodPicker(ctx: Context): Boolean = try {
 private fun loadLastCrashLog(ctx: Context): String = try {
     val f = java.io.File(ctx.filesDir, "lightboard_last_crash.txt")
     if (f.exists()) f.readText().take(1600) else ""
+} catch (e: Exception) {
+    ""
+}
+
+private fun loadLastCrashLogFull(ctx: Context): String = try {
+    val f = java.io.File(ctx.filesDir, "lightboard_last_crash.txt")
+    if (f.exists()) f.readText().take(12000) else ""
 } catch (e: Exception) {
     ""
 }
@@ -1157,6 +1165,26 @@ fun LightOSScreen() {
     var kbSnippetDraft by remember { mutableStateOf("") }
     var kbUndoStack by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
     var kbCrashLog by remember { mutableStateOf(loadLastCrashLog(ctx)) }
+    var crashDialogDismissed by remember { mutableStateOf(false) }
+
+    fun copyAndClearCrashLog() {
+        val full = loadLastCrashLogFull(ctx)
+        var copied = false
+        try {
+            val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Log crash LightOS", full))
+            copied = clipboard != null && full.isNotBlank()
+        } catch (e: Exception) {
+        }
+        if (copied) {
+            setStrip("Log crash disalin — tempel di chat untuk mengirim")
+            try { java.io.File(ctx.filesDir, "lightboard_last_crash.txt").delete() } catch (ignored: Exception) { }
+            kbCrashLog = ""
+        } else {
+            setStrip("Tidak bisa menyalin log crash")
+        }
+        crashDialogDismissed = true
+    }
     LaunchedEffect(aiInputFocused, kbOn, view) {
         kbVisible = aiInputFocused && kbOn && (view == LpView.AiFull || view == LpView.Agent)
     }
@@ -1373,6 +1401,24 @@ fun LightOSScreen() {
             },
             dismissButton = {
                 TextButton(onClick = { kbSnippetDialog = false }) { Text("Batal") }
+            }
+        )
+    }
+
+    if (kbCrashLog.isNotBlank() && !crashDialogDismissed) {
+        AlertDialog(
+            onDismissRequest = { crashDialogDismissed = true },
+            title = { Text("Crash terakhir tercatat") },
+            text = {
+                SelectionContainer {
+                    Text(kbCrashLog, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { copyAndClearCrashLog() }) { Text("Salin log") }
+            },
+            dismissButton = {
+                TextButton(onClick = { crashDialogDismissed = true }) { Text("Tutup") }
             }
         )
     }
@@ -4468,6 +4514,11 @@ fun LightOSScreen() {
                                             SettingsNoteRow("Keyboard Sistem membuat LightBoard bisa dipilih sebagai keyboard default untuk semua aplikasi. Daftar Pilih input method Android hanya menampilkan keyboard yang sudah diaktifkan, jadi ketuk baris Keyboard Sistem: bila belum aktif akan dibuka pengaturan Android untuk mengaktifkannya; bila sudah aktif akan dibuka pemilih keyboard agar LightBoard bisa dipilih sebagai default. Secara default **Menempel bawah** seperti keyboard Android biasa (pasti tampil di semua aplikasi); **Melayang** menampilkannya sebagai jendela melayang yang bisa diseret lewat ✥, dan tingginya bisa diatur dengan menyeret ✥ ke atas/bawah. Pengaturan ukuran/angka/enter di atas berlaku untuk keduanya.", settingsSp, appFont, pageW)
                                         }
                                         if (kbCrashLog.isNotBlank()) {
+                                            item {
+                                                SettingsToggleRow("Salin Log Crash Terakhir", "Salin", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                    copyAndClearCrashLog()
+                                                }
+                                            }
                                             item {
                                                 SettingsNoteRow("Crash terakhir di proses LightOS:\n" + kbCrashLog, settingsSp, appFont, pageW)
                                             }
