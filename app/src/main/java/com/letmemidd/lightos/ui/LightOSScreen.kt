@@ -1065,6 +1065,16 @@ fun LightOSScreen() {
     var historyOn by remember { mutableStateOf(loadAsBool(ctx, "task_history_on", true)) }
     var guruOn by remember { mutableStateOf(loadAsBool(ctx, "guru_on", false)) }
     var autoAgentOn by remember { mutableStateOf(loadAsBool(ctx, "auto_agent_on", true)) }
+    var kbOn by remember { mutableStateOf(loadAsBool(ctx, "kb_on", false)) }
+    var kbHeightFrac by remember { mutableStateOf(loadAsFloat(ctx, "kb_height_frac", 0.38f)) }
+    var kbNumbers by remember { mutableStateOf(loadAsBool(ctx, "kb_numbers", true)) }
+    var kbEnterSend by remember { mutableStateOf(loadAsBool(ctx, "kb_enter_send", true)) }
+    var kbOffX by remember { mutableStateOf(loadAsFloat(ctx, "kb_off_x", 0f)) }
+    var kbOffY by remember { mutableStateOf(loadAsFloat(ctx, "kb_off_y", 0f)) }
+    var kbVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(kbOn, view) {
+        if (kbOn && (view == LpView.AiFull || view == LpView.Agent)) kbVisible = true
+    }
 
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
     DisposableEffect(Unit) {
@@ -4065,6 +4075,45 @@ fun LightOSScreen() {
                                         item {
                                             SettingsNoteRow("Dengan Agen Otomatis, Hermes menangani materi/soal/riset/ringkasan, OpenClaw menangani eksekusi aplikasi dan tugas bertahap, OpenBot menangani kontrol perangkat cepat. Bila pengenalan ragu, agen terpilih di halaman Agen yang dipakai. Perintah guru: \u201ccatat jurnal: ...\u201d, \u201cjurnal hari ini\u201d, \u201csimpan soal: ...\u201d, \u201ctampilkan bank soal\u201d, \u201ccari bank soal tentang turunan\u201d. Lampirkan Excel (.xlsx) atau CSV di halaman Agen lalu \u201crekap nilai KKM 75\u201d / \u201crekap absen\u201d; foto tabel juga bisa (OCR). Untuk data siswa (nama+nilai), pertimbangkan Sumber=Lokal.", settingsSp, appFont, pageW)
                                         }
+                                        item { SettingsSectionLabel("Keyboard", settingsSp, appFont, pageW) }
+                                        item {
+                                            SettingsToggleRow("Keyboard Melayang", if (kbOn) "Aktif" else "Mati", kbOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbOn = !kbOn
+                                                saveAsBool(ctx, "kb_on", kbOn)
+                                                if (kbOn) {
+                                                    kbVisible = true
+                                                    setStrip("Keyboard melayang aktif — tampil di halaman AI/Agen")
+                                                } else {
+                                                    kbVisible = false
+                                                    setStrip("Keyboard melayang mati")
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            val kbSizes = listOf(0.30f to "Rendah", 0.38f to "Sedang", 0.46f to "Tinggi")
+                                            val kbIdx = kbSizes.indexOfFirst { kotlin.math.abs(it.first - kbHeightFrac) < 0.01f }.let { if (it < 0) 1 else it }
+                                            SettingsToggleRow("Ukuran Keyboard", kbSizes[kbIdx].second, true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                val next = kbSizes[(kbIdx + 1) % kbSizes.size]
+                                                kbHeightFrac = next.first
+                                                saveAsFloat(ctx, "kb_height_frac", next.first)
+                                                setStrip("Ukuran keyboard: " + next.second)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Baris Angka", if (kbNumbers) "Aktif" else "Mati", kbNumbers, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbNumbers = !kbNumbers
+                                                saveAsBool(ctx, "kb_numbers", kbNumbers)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Enter Mengirim", if (kbEnterSend) "Aktif" else "Mati", kbEnterSend, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbEnterSend = !kbEnterSend
+                                                saveAsBool(ctx, "kb_enter_send", kbEnterSend)
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow("Keyboard melayang tampil di halaman AI dan Agen (tombol ⌨ di baris input, atau otomatis bila diaktifkan). Seret tombol ✥ di sudut kanan atas keyboard untuk memindahkannya; ✕ menutupnya. Geser dari tombol huruf ke sudutnya untuk karakter kecil di sudut itu (mis. ke atas dari q = 1, ke bawah dari m = !). Ketuk ⇧ sekali untuk huruf besar berikutnya, dua kali untuk kunci huruf besar. Posisi terakhir tersimpan otomatis.", settingsSp, appFont, pageW)
+                                        }
                                         item { SettingsSectionLabel("Memori & Pelajaran", settingsSp, appFont, pageW) }
                                         item {
                                             SettingsToggleRow("Ingatan Aktif", if (asMemory) "Aktif" else "Mati", asMemory, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
@@ -4930,6 +4979,18 @@ fun LightOSScreen() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
+                        Box(
+                            Modifier.size(controlsH).clip(RoundedCornerShape(50))
+                                .border(1.dp, if (kbVisible) Color.White else Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                .background(if (kbVisible) Color.White else Color.Transparent)
+                                .clickable {
+                                    if (kbOn) kbVisible = !kbVisible
+                                    else setStrip("Aktifkan dulu di Pengaturan > Keyboard")
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("\u2328", color = if (kbVisible) Color.Black else Color.White, fontSize = (controlsH.value * 0.45f).sp, fontFamily = appFont, maxLines = 1)
+                        }
                         MicAiButton(aiListening, micAnimKey, controlsH) { micAnimKey++; onMic() }
                         BasicTextField(
                             value = aiInput,
@@ -4976,6 +5037,30 @@ fun LightOSScreen() {
                         .size(width = pageW - zonePad * 2, height = echoTopY - borderTopY - pageH * 0.0054f)
                         .border(1.dp, Color.White.copy(alpha = 0.22f))
                 )
+                if (kbVisible && (view == LpView.AiFull || view == LpView.Agent)) {
+                    FloatingKeyboard(
+                        fontFamily = appFont,
+                        heightFraction = kbHeightFrac,
+                        showNumbers = kbNumbers,
+                        initialOffX = kbOffX,
+                        initialOffY = kbOffY,
+                        onMoved = { x, y ->
+                            kbOffX = x; kbOffY = y
+                            saveAsFloat(ctx, "kb_off_x", x)
+                            saveAsFloat(ctx, "kb_off_y", y)
+                        },
+                        onInsert = { t -> aiInput += t },
+                        onBackspace = { if (aiInput.isNotEmpty()) aiInput = aiInput.dropLast(1) },
+                        onEnter = {
+                            if (kbEnterSend) {
+                                if (!aiBusy) { sendAnimKey++; onSendText() }
+                            } else {
+                                aiInput += "\n"
+                            }
+                        },
+                        onClose = { kbVisible = false }
+                    )
+                }
                 if (screenOff) {
                     Box(
                         Modifier
