@@ -115,6 +115,7 @@ object AgentTasks {
         documentText: String?,
         openBareApp: ((String) -> String?)?,
         onProgress: (suspend (String) -> Unit)?,
+        plannerHint: String? = null,
         depth: Int = 0
     ): String {
         val goal = (taskGoalOrNull(rawGoal) ?: rawGoal).trim()
@@ -150,7 +151,7 @@ object AgentTasks {
             // runnable commands, then fall back to the goal itself.
             try {
                 progress(-1)
-                val planText = aiAnswer(plannerPrompt(goal))
+                val planText = aiAnswer(plannerPrompt(goal, plannerHint))
                 val planned = parsePlanLines(planText.orEmpty())
                 if (planned.size >= 2) {
                     steps = planned.take(MAX_STEPS)
@@ -220,7 +221,7 @@ object AgentTasks {
                     val action = AgentCore.parse(step)
                     when {
                         action is AgentAction.TaskChain && depth < 2 -> {
-                            result = run(ctx, action.raw, navigate, aiAnswer, documentText, openBareApp, onProgress, depth + 1)
+                            result = run(ctx, action.raw, navigate, aiAnswer, documentText, openBareApp, onProgress, plannerHint, depth + 1)
                         }
                         action is AgentAction.ForceCloud -> {
                             state = "dilewati"
@@ -234,6 +235,7 @@ object AgentTasks {
                                 documentText = documentText,
                                 onProgress = null,
                                 openBareApp = openBareApp,
+                                plannerHint = plannerHint,
                                 navigate = navigate
                             )
                             if (action is AgentAction.OpenApp && looksFailed(result) && openBareApp != null) {
@@ -376,7 +378,8 @@ object AgentTasks {
         } else ans.trim()
     }
 
-    private fun plannerPrompt(goal: String): String =
+    private fun plannerPrompt(goal: String, plannerHint: String? = null): String =
+        (if (!plannerHint.isNullOrBlank()) plannerHint + "\n" else "") +
         "Ubah tujuan pengguna menjadi rencana langkah perintah perangkat LightOS, MAKSIMAL ${MAX_STEPS} baris. " +
             "Setiap baris HANYA satu perintah pendek yang langsung bisa dijalankan, tanpa nomor, tanpa bullet, tanpa penjelasan.\n" +
             "Perintah yang tersedia persis seperti ini: baca layar; baca notifikasi; jadwal hari ini; jadwal besok; " +
