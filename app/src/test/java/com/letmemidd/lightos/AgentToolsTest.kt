@@ -89,7 +89,7 @@ class AgentToolsTest {
             "Paragraf $i berisi pembahasan umum tentang banyak hal berbeda-beda sekali."
         } + "\n\nIbu kota Indonesia adalah Jakarta dan menjadi pusat pemerintahan."
         val out = DocumentReader.relevantExcerpts(text, "apa ibu kota Indonesia?")
-        assertTrue(out.contains("Jakarta")))
+        assertTrue(out.contains("Jakarta"))
     }
 
     @Test
