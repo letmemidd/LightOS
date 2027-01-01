@@ -464,7 +464,13 @@ class FloatingAiService : Service() {
                 setColor(Color.WHITE)
             }
             setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
-            setOnClickListener { if (panelBusy) stopPanelGeneration() else submitPanel() }
+            setOnClickListener {
+                when {
+                    panelListeningOwn -> stopOwnPanelRecording(true)
+                    panelBusy -> stopPanelGeneration()
+                    else -> submitPanel()
+                }
+            }
         }
         panelSendBtn = sendBtn
         val sendParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -543,6 +549,11 @@ class FloatingAiService : Service() {
     }
 
     private fun submitPanel() {
+        if (panelListeningOwn) {
+            // Kirim while recording: stop, transcribe and send (same as ■).
+            stopOwnPanelRecording(true)
+            return
+        }
         val q = panelInput?.text?.toString()?.trim().orEmpty()
         if (q.isEmpty() || panelBusy) return
         stopPanelListening(false)
