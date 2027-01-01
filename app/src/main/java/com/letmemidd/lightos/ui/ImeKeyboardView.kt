@@ -22,6 +22,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.TextView
 import com.letmemidd.lightos.R
@@ -122,6 +123,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private var spaceLayoutPref = true
     private var scriptMode = 0
     private var cursorMode = true
+    private var emojiCat = 0
     private var spaceSensPx = 32f
     private var radiusPx = 8f
     private var borderPx = 0.5f
@@ -255,6 +257,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         private const val Z_GLIDE = 16
         private const val Z_CHIP_SUG = 20
         private const val Z_CHIP_SNIP = 21
+        private const val Z_EMOJI_CAT = 9
     }
 
     init {
@@ -496,6 +499,9 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             keysCol,
             LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
         )
+        // v1.2.90: suggestions sit above the top bar.
+        contentCol.removeView(chipsRow)
+        contentCol.addView(chipsRow, 0)
 
         addView(holder, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
@@ -545,9 +551,6 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         toolbar.addView(glide)
         zones.add(Zone(glide, Z_GLIDE))
 
-        val (undo, _) = toolbarButton(R.drawable.ic_kb_undo, 40f).also { undoBtn = it.first }
-        toolbar.addView(undo)
-        zones.add(Zone(undo, Z_UNDO))
 
         val (drag, _) = toolbarButton(R.drawable.ic_kb_move, 46f).also { dragBtn = it.first }
         toolbar.addView(drag)
@@ -807,7 +810,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         val kbStyle = prefs.getInt("kb_layout", KbLayout.LAYOUT_CUSTOM)
         keysCol.removeAllViews()
         keyHolders.clear()
-        zones.removeAll { it.kind in 1..8 }
+        zones.removeAll { it.kind in 1..9 }
         when (page) {
             2 -> buildEmojiPage()
             1 -> {
@@ -864,10 +867,50 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         return row
     }
 
+    private fun loadEmojiRecents(): List<String> =
+        try { prefs.getString("kb_emoji_recent", "")?.split(",")?.filter { it.isNotEmpty() } ?: emptyList() }
+        catch (e: Exception) { emptyList() }
+
+    private fun emojiCategoriesNow(): List<Pair<String, List<String>>> {
+        val rec = loadEmojiRecents()
+        return if (rec.isEmpty()) KbLayout.emojiCategories
+        else listOf("Terakhir" to rec) + KbLayout.emojiCategories
+    }
+
+    private fun recordEmojiRecent(em: String) {
+        val next = (listOf(em) + loadEmojiRecents()).distinct().take(16)
+        try { prefs.edit().putString("kb_emoji_recent", next.joinToString(",")).apply() } catch (e: Exception) { }
+    }
+
     private fun buildEmojiPage() {
+        val cats = emojiCategoriesNow()
+        val catIdx = emojiCat.coerceIn(0, cats.lastIndex)
+        val rootCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        // Category chips (v1.2.90).
+        val hsv = HorizontalScrollView(context)
+        val chipRowLocal = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((idx, cat) in cats.withIndex()) {
+            val tv = TextView(context).apply {
+                text = cat.first
+                textSize = 12f * fontScalePref
+                setTextColor(if (idx == catIdx) cPrevText else cPlaceholder)
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(3), dp(10), dp(3))
+                if (idx == catIdx) background = chipDrawable()
+            }
+            val lp = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(28))
+            lp.rightMargin = dp(6)
+            tv.layoutParams = lp
+            tv.setOnTouchListener { v, ev -> feedTouch(v, ev); true }
+            zones.add(Zone(tv, Z_EMOJI_CAT, null, cat.first))
+            chipRowLocal.addView(tv)
+        }
+        hsv.addView(chipRowLocal)
+        rootCol.addView(hsv, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         val scroll = ScrollView(context).apply { isFillViewport = true }
         val grid = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        for (chunk in KbLayout.emojis.chunked(8)) {
+        for (chunk in cats[catIdx].second.chunked(8)) {
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             for (em in chunk) {
                 row.addView(emojiCell(em), LinearLayout.LayoutParams(0, dp(48), 1f))
@@ -878,10 +921,8 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             grid.addView(row)
         }
         scroll.addView(grid)
-        keysCol.addView(
-            scroll,
-            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
-        )
+        rootCol.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        keysCol.addView(rootCol, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
     }
 
     private fun emojiCell(em: String): TextView {
@@ -903,6 +944,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                     v.background = null
                     if (abs(ev.x - downX) < touchSlop && abs(ev.y - downY) < touchSlop) {
                         feedback()
+                        recordEmojiRecent(em)
                         host?.onInsert(em)
                     }
                 }
@@ -1218,6 +1260,14 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                 updateGlideBtn()
             }
             Z_PREVIEW -> host?.onPreviewTap()
+            Z_EMOJI_CAT -> {
+                val cats = emojiCategoriesNow()
+                val idx = cats.indexOfFirst { it.first == zone.text }
+                if (idx >= 0) {
+                    emojiCat = idx
+                    buildKeys()
+                }
+            }
             Z_CHIP_SUG -> zone.text?.let { host?.onSuggestion(it) }
             Z_CHIP_SNIP -> if (!lpFired) zone.text?.let { host?.onSnippet(it) }
             Z_SHIFT -> {

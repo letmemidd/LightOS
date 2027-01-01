@@ -106,6 +106,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -4466,13 +4467,22 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
-                                            val kbSizes = listOf(0.30f to "Rendah", 0.38f to "Sedang", 0.46f to "Tinggi")
-                                            val kbIdx = kbSizes.indexOfFirst { kotlin.math.abs(it.first - kbHeightFrac) < 0.01f }.let { if (it < 0) 1 else it }
-                                            SettingsToggleRow("Ukuran Keyboard", kbSizes[kbIdx].second, true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                val next = kbSizes[(kbIdx + 1) % kbSizes.size]
-                                                kbHeightFrac = next.first
-                                                saveAsFloat(ctx, "kb_height_frac", next.first)
-                                                setStrip("Ukuran keyboard: " + next.second)
+                                            Column(Modifier.fillMaxWidth().padding(horizontal = settingsPad)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text("Tinggi Keyboard", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.weight(1f))
+                                                    Text("${(kbHeightFrac * 100).toInt()}% layar", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont)
+                                                }
+                                                Slider(
+                                                    value = kbHeightFrac,
+                                                    onValueChange = { v ->
+                                                        kbHeightFrac = v.coerceIn(0.18f, 0.62f)
+                                                        saveAsFloat(ctx, "kb_height_frac", kbHeightFrac)
+                                                    },
+                                                    onValueChangeFinished = {
+                                                        setStrip("Tinggi keyboard: ${(kbHeightFrac * 100).toInt()}% dari layar")
+                                                    },
+                                                    valueRange = 0.18f..0.62f
+                                                )
                                             }
                                         }
                                         item {
