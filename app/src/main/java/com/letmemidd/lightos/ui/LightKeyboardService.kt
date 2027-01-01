@@ -50,6 +50,7 @@ class LightKeyboardService : InputMethodService() {
     private var floatPad: ImeKeyboardView? = null
     private var rootIsDummy = false
     private var floatingFailed = false
+    private var dockDragAccum = 0f
     private var createdInputView: View? = null
     private var glideOn = true
     // v1.2.81: plain vars (the IME pad is now plain Views; state is
@@ -75,6 +76,7 @@ class LightKeyboardService : InputMethodService() {
     // change (same process), even while the pad is visible.
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || !key.startsWith("kb_")) return@OnSharedPreferenceChangeListener
+        if (key == "kb_emoji_recent") return@OnSharedPreferenceChangeListener
         try { dockPad?.refreshStyleLive() } catch (ignored: Exception) { }
         try { floatPad?.refreshStyleLive() } catch (ignored: Exception) { }
         try { dockPad?.let { applyDockedHeight(it) } } catch (ignored: Exception) { }
@@ -96,6 +98,17 @@ class LightKeyboardService : InputMethodService() {
         trigramsState = KbLearn.loadTrigrams(this)
         snippetsState = KbSnippets.load(this)
         glideOn = prefs.getBoolean("kb_glide", true)
+        // v1.2.90: overlay-first migration. Floating (dummy 2dp input
+        // view + separate window) never shifts/pans the target screen;
+        // older stored docked choices are migrated once. The IME
+        // window itself is ADJUST_NOTHING so the target is not panned
+        // even while docked on systems that honour it.
+        try {
+            if (!prefs.contains("kb_float_v90")) {
+                prefs.edit().putBoolean("kb_sys_floating", true).putBoolean("kb_float_v90", true).commit()
+            }
+            window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        } catch (ignored: Exception) { }
         try { prefs.registerOnSharedPreferenceChangeListener(prefsListener) } catch (ignored: Exception) { }
     }
 
@@ -174,7 +187,7 @@ class LightKeyboardService : InputMethodService() {
         val h = pad.layoutParams?.height ?: return
         val dm = resources.displayMetrics
         prefs.edit()
-            .putFloat("kb_height_frac2", (h.toFloat() / dm.heightPixels).coerceIn(0.18f, 0.62f))
+            .putFloat("kb_height_frac", (h.toFloat() / dm.heightPixels).coerceIn(0.18f, 0.62f))
             .apply()
     }
 
@@ -798,6 +811,23 @@ class LightKeyboardService : InputMethodService() {
         } catch (e: Exception) { }
     }
 
+    private fun detachDockedToFloat(accDy: Float) {
+        try {
+            prefs.edit().putBoolean("kb_sys_floating", true).commit()
+            floatingFailed = false
+            if (!rootIsDummy) {
+                try {
+                    val d = dummyView()
+                    createdInputView = d
+                    setInputView(d)
+                    rootIsDummy = true
+                } catch (ignored: Exception) { }
+            }
+            if (floatView == null) showFloating()
+            if (floatLp != null && floatView != null) moveFloatBy(0f, accDy)
+        } catch (ignored: Exception) { }
+    }
+
     private fun pasteNextHistory() {
         val t = KbClip.next(this)
             ?: clipboardText(this)?.also { KbClip.record(this, it) }
@@ -848,10 +878,22 @@ class LightKeyboardService : InputMethodService() {
             }
             override fun onToggleFloatMode() = toggleFloatMode()
             override fun onDragFloat(dxPx: Float, dyPx: Float) {
-                if (floatView != null) moveFloatBy(dxPx, dyPx) else resizeDockedBy(-dyPx)
+                if (floatView != null) {
+                    moveFloatBy(dxPx, dyPx)
+                } else {
+                    // v1.2.90: the arrow handle moves the keyboard;
+                    // dragging while docked detaches into floating.
+                    dockDragAccum += dyPx
+                    val thr = 24 * density()
+                    if (kotlin.math.abs(dockDragAccum) > thr) {
+                        val acc = dockDragAccum
+                        dockDragAccum = 0f
+                        detachDockedToFloat(acc)
+                    }
+                }
             }
             override fun onDragFloatEnd() {
-                if (floatView != null) persistFloatOffset() else persistDockedHeight()
+                if (floatView != null) persistFloatOffset() else dockDragAccum = 0f
             }
             override fun onCursorSteps(n: Int) = moveCursor(n)
             override fun onCursorLine(dir: Int) = moveCursorLine(dir)

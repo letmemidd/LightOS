@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentPaste
@@ -234,6 +235,28 @@ object KbLayout {
         "📅", "💰", "🎓", "🏫", "👨", "👩", "👦", "👧",
         "🧑", "👨‍🏫", "👩‍🏫", "🧮", "📐", "🔢", "➗", "➕",
         "➖", "✖️", "🟰", "📊", "📈", "🏆", "🎯", "🚀"
+    )
+
+    // v1.2.90: emoji picker categories (UK-style tabs) + larger set.
+    val emojisAll: List<String> = emojis + listOf(
+        "🐶", "🐱", "🐰", "🦊", "🐻", "🐼", "🐨", "🦁", "🐯", "🐮", "🐷", "🦄", "🐸", "🐵", "🐔", "🐧", "🦋", "🐢",
+        "🍎", "🍌", "🍇", "🍓", "🍉", "🍋", "🍍", "🥭", "🍑", "🍒", "🍔", "🍟", "🍕", "🌭", "🍩", "🎂", "🍦", "☕", "🍺",
+        "⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🏉", "🎱", "🏓", "🏸", "🥊", "🎮", "🎲",
+        "👋", "👌", "✌️", "🤞", "🙏", "💪", "👆", "👇", "👈", "👉", "👏", "👐", "🤝",
+        "🚗", "🚌", "🚆", "✈️", "🚢", "🏠", "🏫", "🏥", "🌍", "🌙", "☀️",
+        "🇮🇩", "🇲🇾", "🇸🇬", "🇹🇭", "🇻🇳", "🇵🇭", "🇯🇵", "🇰🇷", "🇨🇳", "🇺🇸", "🇬🇧"
+    )
+
+    val emojiCategories: List<Pair<String, List<String>>> = listOf(
+        "Semua" to emojisAll,
+        "Wajah" to listOf("😀", "😁", "😂", "🤣", "😊", "😍", "😘", "😎", "🤔", "😅", "😭", "😡", "🥺", "😴", "🤗", "🫡", "😄", "😆", "🙂", "🙃", "😉", "😋", "😜", "🤪", "😐", "😑", "😶", "🙄", "😌", "😪", "🤤", "😷", "🥴", "😵", "🤯", "🥳", "😏", "😒", "😞", "😔", "😟", "😕", "🙁", "☹️", "😣", "😖", "😫", "😩", "😢", "😤", "😠", "🤬", "😈", "👿", "💀", "💩", "🤡", "👹", "👺", "👻", "👽", "🤖", "😺", "😸", "😹", "😻", "😼", "😽", "🙀", "😿", "😾"),
+        "Tangan" to listOf("👍", "👎", "👏", "🙏", "👌", "✌️", "🤝", "💪", "👋", "🤞", "🤟", "🤘", "👆", "👇", "👈", "👉", "👐", "🫶", "👊", "✊", "🖐️", "✋", "🖖"),
+        "Hewan" to listOf("🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐨", "🐯", "🦁", "🐮", "🐷", "🦄", "🐸", "🐵", "🐔", "🐧", "🦋", "🐢", "🐙", "🦑", "🦀", "🐠", "🐬", "🦈", "🐳", "🐌", "🐞", "🐜", "🦟", "🦗", "🕷️", "🦂", "🐺", "🐗", "🐴", "🦓", "🦒", "🦘"),
+        "Makanan" to listOf("🍎", "🍌", "🍇", "🍓", "🍉", "🍋", "🍍", "🥭", "🍑", "🍒", "🍔", "🍟", "🍕", "🌭", "🍩", "🎂", "🍦", "☕", "🍺", "🍷", "🍸", "🧋", "🍿", "🍫", "🍬", "🍭", "🥐", "🍞", "🧀", "🥚", "🍳", "🥓", "🍗", "🍖", "🌮", "🍜", "🍣", "🍤", "🍥", "🥮", "🍯"),
+        "Kegiatan" to listOf("⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🏉", "🎱", "🏓", "🏸", "🥊", "🎮", "🎲", "🎯", "🏆", "🚀", "🎉", "🎊", "🎁", "🎈", "🏅", "🥇", "🚴", "🏊", "🏃", "🧘"),
+        "Objek" to listOf("🚗", "🚌", "🚆", "✈️", "🚢", "🏠", "🏫", "🏥", "🌍", "🌙", "☀️", "⭐", "🔥", "💡", "📱", "💻", "🎵", "🎬", "📚", "✏️", "💰", "🎁", "⌚", "📷", "🔑", "💳", "📞", "🔔", "📌", "📎", "✂️", "🔨", "⚙️", "🎓", "💼", "👜"),
+        "Simbol" to listOf("❤️", "💔", "💯", "✅", "⭐", "🔥", "💡", "💕", "💖", "💘", "💙", "💚", "💛", "🧡", "💜", "🖤", "🤍", "🤎", "💢", "💥", "💫", "💦", "💨", "💬", "♠️", "♥️", "♦️", "♣️", "🃏", "🔴", "🟠", "🟡", "🟢", "🔵", "🟣", "⚫", "⚪", "🟤", "🔺", "🔸", "🔹", "🔷", "💠", "✨", "❌", "⭕", "✔️", "➕", "➖", "➗", "✖️", "🟰", "∞", "©️", "®️"),
+        "Bendera" to listOf("🇮🇩", "🇲🇾", "🇸🇬", "🇹🇭", "🇻🇳", "🇵🇭", "🇯🇵", "🇰🇷", "🇨🇳", "🇺🇸", "🇬🇧", "🇦🇺", "🇮🇳", "🇸🇦")
     )
 
     /**
@@ -1255,6 +1278,57 @@ fun KeyboardPad(
         }
     })) {
     Column(Modifier.fillMaxSize()) {
+        // Suggestion/snippet chips (v1.2.80: slim row under the toolbar;
+        // the preview text itself now lives in the toolbar row).
+        if ((onSnippet != null && snippets.isNotEmpty()) ||
+            (onSuggestion != null && suggestions.isNotEmpty())
+        ) {
+            Row(
+                Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 8.dp, vertical = 1.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onSnippet != null) {
+                    for (snip in snippets.take(2)) {
+                        Box(
+                            Modifier.height(26.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(colors.chipBg)
+                                .border(0.5.dp, colors.previewBorder, RoundedCornerShape(13.dp))
+                                .pointerInput(snip) {
+                                    detectTapGestures(
+                                        onTap = {
+                                            onSnippet(if (snip.endsWith(" ")) snip else snip + " ")
+                                        },
+                                        onLongPress = { onSnippetRemove?.invoke(snip) }
+                                    )
+                                }
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val label = if (snip.length > 18) snip.take(18) + "…" else snip
+                            Text(label, color = colors.chipText, fontSize = 12.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                        Spacer(Modifier.width(6.dp))
+                    }
+                }
+                if (onSuggestion != null) {
+                    for (sug in suggestions) {
+                        Box(
+                            Modifier.height(26.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(colors.chipBg)
+                                .border(0.5.dp, colors.previewBorder, RoundedCornerShape(13.dp))
+                                .then(Modifier.kbTap { onSuggestion(sug) })
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(sug, color = colors.chipText, fontSize = 12.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                        Spacer(Modifier.width(6.dp))
+                    }
+                }
+            }
+        }
         Row(
             Modifier.fillMaxWidth().height(34.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1328,15 +1402,6 @@ fun KeyboardPad(
                         tint = colors.handleText.copy(alpha = if (glideOn) 1f else 0.45f),
                         modifier = Modifier.size(19.dp)
                     )
-                }
-            }
-            if (onUndo != null) {
-                Box(
-                    Modifier.size(width = 40.dp, height = 32.dp)
-                        .then(Modifier.kbTap { onUndo() }),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Filled.Undo, contentDescription = "Urungkan", tint = colors.handleText, modifier = Modifier.size(18.dp))
                 }
             }
             Box(
@@ -1415,57 +1480,6 @@ fun KeyboardPad(
                         .then(Modifier.kbTap { clipOpen = false })
                 ) {
                     Text("✕ tutup riwayat", color = colors.chipText, fontSize = 12.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-        // Suggestion/snippet chips (v1.2.80: slim row under the toolbar;
-        // the preview text itself now lives in the toolbar row).
-        if ((onSnippet != null && snippets.isNotEmpty()) ||
-            (onSuggestion != null && suggestions.isNotEmpty())
-        ) {
-            Row(
-                Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 8.dp, vertical = 1.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (onSnippet != null) {
-                    for (snip in snippets.take(2)) {
-                        Box(
-                            Modifier.height(26.dp)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(colors.chipBg)
-                                .border(0.5.dp, colors.previewBorder, RoundedCornerShape(13.dp))
-                                .pointerInput(snip) {
-                                    detectTapGestures(
-                                        onTap = {
-                                            onSnippet(if (snip.endsWith(" ")) snip else snip + " ")
-                                        },
-                                        onLongPress = { onSnippetRemove?.invoke(snip) }
-                                    )
-                                }
-                                .padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val label = if (snip.length > 18) snip.take(18) + "…" else snip
-                            Text(label, color = colors.chipText, fontSize = 12.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-                        Spacer(Modifier.width(6.dp))
-                    }
-                }
-                if (onSuggestion != null) {
-                    for (sug in suggestions) {
-                        Box(
-                            Modifier.height(26.dp)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(colors.chipBg)
-                                .border(0.5.dp, colors.previewBorder, RoundedCornerShape(13.dp))
-                                .then(Modifier.kbTap { onSuggestion(sug) })
-                                .padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(sug, color = colors.chipText, fontSize = 12.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-                        Spacer(Modifier.width(6.dp))
-                    }
                 }
             }
         }
@@ -1577,6 +1591,23 @@ fun KeyboardKeysArea(
 
     var scriptMode by remember { mutableStateOf(0) } // 0 none, 1 sup, 2 sub
     var cursorMode by remember { mutableStateOf(true) } // cluster tap toggles
+    var emojiCat by remember { mutableStateOf(0) }
+    var emojiRecents by remember {
+        mutableStateOf(
+            try {
+                fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+                    .getString("kb_emoji_recent", "")?.split(",")?.filter { it.isNotEmpty() } ?: emptyList()
+            } catch (e: Exception) { emptyList() }
+        )
+    }
+
+    fun recordEmoji(em: String) {
+        emojiRecents = (listOf(em) + emojiRecents).distinct().take(16)
+        try {
+            fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+                .edit().putString("kb_emoji_recent", emojiRecents.joinToString(",")).apply()
+        } catch (e: Exception) { }
+    }
 
     fun typeText(text: String, isLetterMain: Boolean) {
         kbFeedback()
@@ -1729,20 +1760,47 @@ fun KeyboardKeysArea(
                 }
             }
             else -> {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(8),
-                    modifier = Modifier.fillMaxWidth().weight(3f).padding(4.dp)
-                ) {
-                    items(KbLayout.emojis) { emoji ->
-                        Box(
-                            Modifier.aspectRatio(1f).padding(2.dp)
-                                .then(kbChrome(false, colors))
-                                .pointerInput(emoji) {
-                                    detectTapGestures(onTap = { kbFeedback(); onInsert(emoji) })
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(emoji, fontSize = 20.sp, fontFamily = fontFamily)
+                val emojiCats = if (emojiRecents.isEmpty()) KbLayout.emojiCategories
+                    else listOf("Terakhir" to emojiRecents) + KbLayout.emojiCategories
+                val emojiCatIdx = emojiCat.coerceIn(0, emojiCats.lastIndex)
+                Column(Modifier.fillMaxWidth().weight(3f)) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        emojiCats.forEachIndexed { idx, cat ->
+                            Box(
+                                Modifier.height(28.dp).clip(RoundedCornerShape(14.dp))
+                                    .background(if (idx == emojiCatIdx) colors.keyBgSel else colors.chipBg)
+                                    .border(0.5.dp, colors.previewBorder, RoundedCornerShape(14.dp))
+                                    .then(Modifier.kbTap { kbFeedback(); emojiCat = idx })
+                                    .padding(horizontal = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(cat.first, color = colors.chipText, fontSize = 12.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                            Spacer(Modifier.width(6.dp))
+                        }
+                    }
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(8),
+                        modifier = Modifier.fillMaxWidth().weight(1f).padding(4.dp)
+                    ) {
+                        items(emojiCats[emojiCatIdx].second) { emoji ->
+                            Box(
+                                Modifier.aspectRatio(1f).padding(2.dp)
+                                    .then(kbChrome(false, colors))
+                                    .pointerInput(emoji) {
+                                        detectTapGestures(onTap = {
+                                            kbFeedback()
+                                            recordEmoji(emoji)
+                                            onInsert(emoji)
+                                        })
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(emoji, fontSize = 20.sp, fontFamily = fontFamily)
+                            }
                         }
                     }
                 }
