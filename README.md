@@ -30,7 +30,7 @@ LightOS menyertakan keyboard sistem sendiri (**LightOS Keyboard**, locale `id-ID
 
 ### Cara mengaktifkan sebagai keyboard default
 
-1. Di LightOS buka **Pengaturan → Keyboard → Keyboard Sistem** (status "Pasang").
+1. Di LightOS buka **Pengaturan → Keyboard** (halaman khusus keyboard), lalu baris **Keyboard Sistem** (status "Pasang").
 2. Di Pengaturan Android (Bahasa & masukan / Keyboard), aktifkan **LightOS Keyboard**.
 3. Pilih LightOS Keyboard sebagai keyboard aktif/default.
 
