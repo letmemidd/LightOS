@@ -967,7 +967,7 @@ object AgentCore {
         }
         if (s == "jurnal hari ini" || s == "jurnal hari ini dong") return AgentAction.JournalList(1)
         if (s.contains("jurnal") && (s.contains("minggu ini") || s.contains("tampilkan jurnal") ||
-                s.contains("lihat jurnal") || s.contains("jurnal 7 hari")) {
+                s.contains("lihat jurnal") || s.contains("jurnal 7 hari"))) {
             return AgentAction.JournalList(7)
         }
         // Question bank.

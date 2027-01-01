@@ -218,12 +218,12 @@ object DocumentReader {
             zin.close()
             if (sheets.isEmpty()) return null
             fun sheetNo(name: String): Int =
-                Regex("(\d+)\.xml$").find(name)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                Regex("""(\d+)\.xml$""").find(name)?.groupValues?.get(1)?.toIntOrNull() ?: 0
             val ordered = sheets.sortedBy { sheetNo(it.first) }
             val rowRe = Regex("<row[ >].*?</row>", RegexOption.DOT_MATCHES_ALL)
             val cellRe = Regex("<c(\\s[^>]*)?>(.*?)</c>|<c(\\s[^>]*)?/>", RegexOption.DOT_MATCHES_ALL)
-            val colRe = Regex("r=\"([A-Z]+)\d+\"")
-            val typeRe = Regex("t=\"(\w+)\"")
+            val colRe = Regex("r=\"([A-Z]+)\\d+\"")
+            val typeRe = Regex("t=\"(\\w+)\"")
             val vRe = Regex("<v>(.*?)</v>", RegexOption.DOT_MATCHES_ALL)
             val tRe = Regex("<t[^>]*>(.*?)</t>", RegexOption.DOT_MATCHES_ALL)
             val sb = StringBuilder()
