@@ -198,7 +198,7 @@ import kotlin.math.roundToInt
 
 private data class ToolDef(val id: String, val label: String, val desc: String)
 
-private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, ConfigGesture, ConfigAssistant, AiFull, Detail, Agent }
+private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, ConfigGesture, ConfigAssistant, ConfigKeyboard, AiFull, Detail, Agent }
 
 private enum class KnobMode { Nav, Volume, Bright }
 private enum class VolSub { Normal, Vibrate, Silent }
@@ -2173,7 +2173,7 @@ fun LightOSScreen() {
                             }
                         }
                     }
-                    LpView.Config, LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant -> {
+                    LpView.Config, LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant, LpView.ConfigKeyboard -> {
                         val st = settingsListState
                         val dest = (st.firstVisibleItemIndex + delta).coerceAtLeast(0)
                         if (dest != st.firstVisibleItemIndex) {
@@ -2319,7 +2319,7 @@ fun LightOSScreen() {
     BackHandler(enabled = view != LpView.Tools) {
         view = when (view) {
             LpView.FolderEdit -> LpView.Folder
-            LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant -> LpView.Config
+            LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant, LpView.ConfigKeyboard -> LpView.Config
             LpView.AiFull -> aiReturnView
             LpView.Detail -> detailReturnView
             LpView.Agent -> agentReturnView
@@ -2332,7 +2332,7 @@ fun LightOSScreen() {
         when (action) {
             "back" -> view = when (view) {
                 LpView.FolderEdit -> LpView.Folder
-                LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant -> LpView.Config
+                LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant, LpView.ConfigKeyboard -> LpView.Config
                 LpView.AiFull -> aiReturnView
                 LpView.Detail -> detailReturnView
                 LpView.Agent -> agentReturnView
@@ -3324,7 +3324,7 @@ fun LightOSScreen() {
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Tools }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
-                                    val defaultMenuOrder = listOf("Tampilan", "Perizinan", "Gestur", "Tools", "Asisten")
+                                    val defaultMenuOrder = listOf("Tampilan", "Perizinan", "Gestur", "Tools", "Asisten", "Keyboard")
                                     var menuOrder by remember { mutableStateOf(run {
                                         val savedIds = loadAsString(ctx, "config_menu_order", "").split(",").filter { it in defaultMenuOrder }
                                         if (savedIds.size == defaultMenuOrder.size) savedIds else defaultMenuOrder
@@ -3391,6 +3391,7 @@ fun LightOSScreen() {
                                                             "Perizinan" -> LpView.ConfigPermission
                                                             "Gestur" -> LpView.ConfigGesture
                                                             "Tools" -> LpView.ConfigTools
+                                                            "Keyboard" -> LpView.ConfigKeyboard
                                                             else -> LpView.ConfigAssistant
                                                         }
                                                     }
@@ -4337,6 +4338,181 @@ fun LightOSScreen() {
                                         item {
                                             SettingsNoteRow("Dengan Agen Otomatis, Hermes menangani materi/soal/riset/ringkasan, OpenClaw menangani eksekusi aplikasi dan tugas bertahap, OpenBot menangani kontrol perangkat cepat. Bila pengenalan ragu, agen terpilih di halaman Agen yang dipakai. Perintah guru: \u201ccatat jurnal: ...\u201d, \u201cjurnal hari ini\u201d, \u201csimpan soal: ...\u201d, \u201ctampilkan bank soal\u201d, \u201ccari bank soal tentang turunan\u201d. Lampirkan Excel (.xlsx) atau CSV di halaman Agen lalu \u201crekap nilai KKM 75\u201d / \u201crekap absen\u201d; foto tabel juga bisa (OCR). Untuk data siswa (nama+nilai), pertimbangkan Sumber=Lokal.", settingsSp, appFont, pageW)
                                         }
+                                        item {
+                                            SettingsToggleRow("Keyboard", "Buka ›", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                view = LpView.ConfigKeyboard
+                                            }
+                                        }
+                                        item { SettingsSectionLabel("Memori & Pelajaran", settingsSp, appFont, pageW) }
+                                        item {
+                                            SettingsToggleRow("Ingatan Aktif", if (asMemory) "Aktif" else "Mati", asMemory, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                asMemory = !asMemory; saveAsBool(ctx, "as_memory", asMemory)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Belajar Otomatis", if (asAutoLearn) "Aktif" else "Mati", asAutoLearn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                asAutoLearn = !asAutoLearn; saveAsBool(ctx, "as_auto_learn", asAutoLearn)
+                                                setStrip(if (asAutoLearn) "Belajar otomatis aktif" else "Belajar otomatis mati")
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Tawarkan Belajar", if (asOffer) "Aktif" else "Mati", asOffer, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                asOffer = !asOffer; saveAsBool(ctx, "as_offer", asOffer)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Jujur Tidak Tahu", if (asHonest) "Aktif" else "Mati", asHonest, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                asHonest = !asHonest; saveAsBool(ctx, "as_honest", asHonest)
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow("Cara mengajari asisten: ketik “pelajari: …” di percakapan — misalnya “pelajari: ibu kota Indonesia adalah Jakarta” — atau isi “Ajari Baru” di bawah ini. Kalau ditanya hal yang belum tahu, asisten akan menjawab jujur, lalu penjelasanmu bisa disimpan sebagai pelajaran.", settingsSp, appFont, pageW)
+                                        }
+                                        if (lessons.isEmpty()) {
+                                            item {
+                                                Text(
+                                                    "Belum ada pelajaran.",
+                                                    color = GrayDim,
+                                                    fontSize = settingsSp.sp,
+                                                    fontFamily = appFont,
+                                                    modifier = Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 10.dp, bottom = 10.dp)
+                                                )
+                                            }
+                                        } else {
+                                            itemsIndexed(lessons, key = { _, l -> l }) { _, lesson ->
+                                                Column(Modifier.fillMaxWidth()) {
+                                                    Row(
+                                                        Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = settingsPad, bottom = settingsPad),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(lesson, color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.weight(1f))
+                                                        Box(
+                                                            Modifier.clip(RoundedCornerShape(50))
+                                                                .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(50))
+                                                                .clickable {
+                                                                    lessons = lessons - lesson
+                                                                    saveAsLessons(ctx, lessons)
+                                                                }
+                                                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text("Hapus", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, maxLines = 1)
+                                                        }
+                                                    }
+                                                    Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            Column(Modifier.fillMaxWidth()) {
+                                                Row(
+                                                    Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = settingsPad, bottom = settingsPad),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text("Ajari Baru", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, maxLines = 1)
+                                                    BasicTextField(
+                                                        value = teachText,
+                                                        onValueChange = { teachText = it },
+                                                        singleLine = true,
+                                                        textStyle = TextStyle(color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont),
+                                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                                        keyboardActions = KeyboardActions(onSend = { saveTeach() }),
+                                                        modifier = Modifier.weight(1f)
+                                                            .padding(start = pageW * 0.0316f, end = 8.dp)
+                                                            .clip(RoundedCornerShape(50))
+                                                            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                                                            .background(Color.White.copy(alpha = 0.06f))
+                                                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                                                    )
+                                                    Box(
+                                                        Modifier.clip(RoundedCornerShape(50))
+                                                            .background(Color.White)
+                                                            .clickable { saveTeach() }
+                                                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Text("Kirim", color = Color.Black, fontSize = settingsSp.sp, fontWeight = FontWeight.Bold, fontFamily = appFont, maxLines = 1)
+                                                    }
+                                                }
+                                                Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Simpan Pelajaran", "Simpan", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                saveTeach()
+                                            }
+                                        }
+                                        item { SettingsSectionLabel("Katalog Pelajaran", settingsSp, appFont, pageW) }
+                                        if (lessons.isEmpty()) {
+                                            item {
+                                                SettingsNoteRow("Belum ada pelajaran tersimpan. Tambahkan lewat “Ajari Baru” di atas atau ketik “pelajari: …” di percakapan.", settingsSp, appFont, pageW)
+                                            }
+                                        } else {
+                                            items(lessons.size) { idx ->
+                                                val lesson = lessons[idx]
+                                                Row(
+                                                    Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = settingsPad, bottom = settingsPad),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(lesson, color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.weight(1f))
+                                                    Text(
+                                                        "✕",
+                                                        color = Color.White,
+                                                        fontSize = settingsSp.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontFamily = appFont,
+                                                        modifier = Modifier.clickable {
+                                                            lessons = lessons.filterIndexed { i, _ -> i != idx }
+                                                            saveAsLessons(ctx, lessons)
+                                                            setStrip("Pelajaran dihapus")
+                                                        }.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                                Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                                            }
+                                            item {
+                                                SettingsNoteRow("Total " + lessons.size + " pelajaran tersimpan di perangkat ini. Ketuk ✕ untuk menghapus satu pelajaran; daftar dibatasi 100 entri terbaru.", settingsSp, appFont, pageW)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Ekspor Memori", "Unduh", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                exportLauncher.launch("lightos-asisten.json")
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Hapus Semua Memori", "Hapus", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                lessons = emptyList()
+                                                saveAsLessons(ctx, lessons)
+                                                setStrip("Memori dihapus")
+                                            }
+                                        }
+                                        item { SettingsSectionLabel("Privasi", settingsSp, appFont, pageW) }
+                                        item {
+                                            SettingsToggleRow("Memori Hanya di Perangkat", if (asLocalOnly) "Aktif" else "Mati", asLocalOnly, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                asLocalOnly = !asLocalOnly; saveAsBool(ctx, "as_local_only", asLocalOnly)
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow("Pelajaran dan pengaturan disimpan lokal di perangkat ini. Tidak ada yang dikirim ke server kecuali kamu memakai API eksternal.", settingsSp, appFont, pageW)
+                                        }
+                                    }
+                                }
+                            }
+
+                            LpView.ConfigKeyboard -> {
+                                Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
+                                    Text(
+                                        "Keyboard",
+                                        color = Color.White,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
+                                        fontWeight = FontWeight.ExtraLight,
+                                        fontFamily = appFont,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
+                                    )
+                                    Spacer(Modifier.height(previewH * 0.042f))
+                                    LazyColumn(state = settingsListState, modifier = Modifier.fillMaxSize()) {
                                         item { SettingsSectionLabel("Keyboard", settingsSp, appFont, pageW) }
                                         item {
                                             SettingsToggleRow("Keyboard Melayang", if (kbOn) "Aktif" else "Mati", kbOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
@@ -4530,158 +4706,6 @@ fun LightOSScreen() {
                                         }
                                         item {
                                             SettingsNoteRow("Keyboard melayang tampil di halaman AI dan Agen (tombol ⌨ di baris input, atau otomatis bila diaktifkan). Seret tombol ✥ di sudut kanan atas keyboard untuk memindahkannya; ✕ menutupnya. Geser dari tombol huruf ke sudutnya untuk karakter kecil di sudut itu (mis. ke atas dari q = 1, ke bawah dari m = !). Ketuk ⇧ sekali untuk huruf besar berikutnya, dua kali untuk kunci huruf besar. Posisi terakhir tersimpan otomatis. Keyboard juga belajar kata yang Anda ketik (tersimpan hanya di perangkat, maksimal 3.000 kata) dan menyarankan kata berikutnya setelah spasi; geser melintasi huruf untuk glide typing. Koreksi Otomatis memperbaiki kata yang tidak dikenal bila sangat mirip kata kamus saat spasi ditekan (default mati). Geser spasi ke kiri/kanan memindah kursor. Huruf Besar Otomatis mengkapitalkan awal kalimat. Mode Satu Tangan menyusutkan keyboard ke kiri/kanan. Kata terpelajar bisa diekspor/diimpor sebagai teks biasa.", settingsSp, appFont, pageW)
-                                        }
-                                        item { SettingsSectionLabel("Memori & Pelajaran", settingsSp, appFont, pageW) }
-                                        item {
-                                            SettingsToggleRow("Ingatan Aktif", if (asMemory) "Aktif" else "Mati", asMemory, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                asMemory = !asMemory; saveAsBool(ctx, "as_memory", asMemory)
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Belajar Otomatis", if (asAutoLearn) "Aktif" else "Mati", asAutoLearn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                asAutoLearn = !asAutoLearn; saveAsBool(ctx, "as_auto_learn", asAutoLearn)
-                                                setStrip(if (asAutoLearn) "Belajar otomatis aktif" else "Belajar otomatis mati")
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Tawarkan Belajar", if (asOffer) "Aktif" else "Mati", asOffer, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                asOffer = !asOffer; saveAsBool(ctx, "as_offer", asOffer)
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Jujur Tidak Tahu", if (asHonest) "Aktif" else "Mati", asHonest, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                asHonest = !asHonest; saveAsBool(ctx, "as_honest", asHonest)
-                                            }
-                                        }
-                                        item {
-                                            SettingsNoteRow("Cara mengajari asisten: ketik “pelajari: …” di percakapan — misalnya “pelajari: ibu kota Indonesia adalah Jakarta” — atau isi “Ajari Baru” di bawah ini. Kalau ditanya hal yang belum tahu, asisten akan menjawab jujur, lalu penjelasanmu bisa disimpan sebagai pelajaran.", settingsSp, appFont, pageW)
-                                        }
-                                        if (lessons.isEmpty()) {
-                                            item {
-                                                Text(
-                                                    "Belum ada pelajaran.",
-                                                    color = GrayDim,
-                                                    fontSize = settingsSp.sp,
-                                                    fontFamily = appFont,
-                                                    modifier = Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 10.dp, bottom = 10.dp)
-                                                )
-                                            }
-                                        } else {
-                                            itemsIndexed(lessons, key = { _, l -> l }) { _, lesson ->
-                                                Column(Modifier.fillMaxWidth()) {
-                                                    Row(
-                                                        Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = settingsPad, bottom = settingsPad),
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        Text(lesson, color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.weight(1f))
-                                                        Box(
-                                                            Modifier.clip(RoundedCornerShape(50))
-                                                                .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(50))
-                                                                .clickable {
-                                                                    lessons = lessons - lesson
-                                                                    saveAsLessons(ctx, lessons)
-                                                                }
-                                                                .padding(horizontal = 9.dp, vertical = 6.dp),
-                                                            contentAlignment = Alignment.Center
-                                                        ) {
-                                                            Text("Hapus", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, maxLines = 1)
-                                                        }
-                                                    }
-                                                    Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
-                                                }
-                                            }
-                                        }
-                                        item {
-                                            Column(Modifier.fillMaxWidth()) {
-                                                Row(
-                                                    Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = settingsPad, bottom = settingsPad),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text("Ajari Baru", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, maxLines = 1)
-                                                    BasicTextField(
-                                                        value = teachText,
-                                                        onValueChange = { teachText = it },
-                                                        singleLine = true,
-                                                        textStyle = TextStyle(color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont),
-                                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                                        keyboardActions = KeyboardActions(onSend = { saveTeach() }),
-                                                        modifier = Modifier.weight(1f)
-                                                            .padding(start = pageW * 0.0316f, end = 8.dp)
-                                                            .clip(RoundedCornerShape(50))
-                                                            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
-                                                            .background(Color.White.copy(alpha = 0.06f))
-                                                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                                                    )
-                                                    Box(
-                                                        Modifier.clip(RoundedCornerShape(50))
-                                                            .background(Color.White)
-                                                            .clickable { saveTeach() }
-                                                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Text("Kirim", color = Color.Black, fontSize = settingsSp.sp, fontWeight = FontWeight.Bold, fontFamily = appFont, maxLines = 1)
-                                                    }
-                                                }
-                                                Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Simpan Pelajaran", "Simpan", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                saveTeach()
-                                            }
-                                        }
-                                        item { SettingsSectionLabel("Katalog Pelajaran", settingsSp, appFont, pageW) }
-                                        if (lessons.isEmpty()) {
-                                            item {
-                                                SettingsNoteRow("Belum ada pelajaran tersimpan. Tambahkan lewat “Ajari Baru” di atas atau ketik “pelajari: …” di percakapan.", settingsSp, appFont, pageW)
-                                            }
-                                        } else {
-                                            items(lessons.size) { idx ->
-                                                val lesson = lessons[idx]
-                                                Row(
-                                                    Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = settingsPad, bottom = settingsPad),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text(lesson, color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.weight(1f))
-                                                    Text(
-                                                        "✕",
-                                                        color = Color.White,
-                                                        fontSize = settingsSp.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontFamily = appFont,
-                                                        modifier = Modifier.clickable {
-                                                            lessons = lessons.filterIndexed { i, _ -> i != idx }
-                                                            saveAsLessons(ctx, lessons)
-                                                            setStrip("Pelajaran dihapus")
-                                                        }.padding(horizontal = 8.dp, vertical = 4.dp)
-                                                    )
-                                                }
-                                                Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
-                                            }
-                                            item {
-                                                SettingsNoteRow("Total " + lessons.size + " pelajaran tersimpan di perangkat ini. Ketuk ✕ untuk menghapus satu pelajaran; daftar dibatasi 100 entri terbaru.", settingsSp, appFont, pageW)
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Ekspor Memori", "Unduh", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                exportLauncher.launch("lightos-asisten.json")
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Hapus Semua Memori", "Hapus", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                lessons = emptyList()
-                                                saveAsLessons(ctx, lessons)
-                                                setStrip("Memori dihapus")
-                                            }
-                                        }
-                                        item { SettingsSectionLabel("Privasi", settingsSp, appFont, pageW) }
-                                        item {
-                                            SettingsToggleRow("Memori Hanya di Perangkat", if (asLocalOnly) "Aktif" else "Mati", asLocalOnly, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                asLocalOnly = !asLocalOnly; saveAsBool(ctx, "as_local_only", asLocalOnly)
-                                            }
-                                        }
-                                        item {
-                                            SettingsNoteRow("Pelajaran dan pengaturan disimpan lokal di perangkat ini. Tidak ada yang dikirim ke server kecuali kamu memakai API eksternal.", settingsSp, appFont, pageW)
                                         }
                                     }
                                 }
