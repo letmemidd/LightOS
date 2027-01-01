@@ -280,20 +280,33 @@ object KbSuggest {
         return learned.any { it.lowercase() == w }
     }
 
+    /** True when [beforeText] ends a sentence (or is empty), so the
+     * next letter may be auto-capitalised. */
+    fun isSentenceStart(beforeText: String): Boolean {
+        val t = beforeText.trimEnd()
+        return t.isEmpty() || t.last() in ".!?"
+    }
+
     fun suggestionsFor(
         text: String,
         learned: List<String> = emptyList(),
-        bigrams: Map<String, List<String>> = emptyMap()
+        bigrams: Map<String, List<String>> = emptyMap(),
+        trigrams: Map<String, List<String>> = emptyMap()
     ): List<String> {
         val partial = currentPartial(text)
         if (partial.isEmpty()) {
-            // Next-word prediction: only right after a space, based on
-            // the last completed word and pairs learned from typing.
+            // Next-word prediction: only right after a space. Order:
+            // most specific first — learned triples (two previous
+            // words), then learned pairs, then built-in collocations.
             if (!text.endsWith(" ") && !text.endsWith("\n")) return emptyList()
-            val prev = text.trimEnd().split(Regex("\\s+")).lastOrNull()
-                ?.filter { it.isLetter() }?.lowercase().orEmpty()
+            val words = text.trimEnd().split(Regex("\\s+"))
+                .map { it.filter { ch -> ch.isLetter() }.lowercase() }
+                .filter { it.isNotEmpty() }
+            val prev = words.lastOrNull().orEmpty()
             if (prev.length < 2) return emptyList()
-            val nexts = (bigrams[prev].orEmpty() + BUILTIN_NEXT[prev].orEmpty())
+            val prev2 = words.getOrNull(words.size - 2).orEmpty()
+            val tri = if (prev2.length >= 2) trigrams["$prev2 $prev"].orEmpty() else emptyList()
+            val nexts = (tri + bigrams[prev].orEmpty() + BUILTIN_NEXT[prev].orEmpty())
                 .filter { it.length >= 2 }
                 .distinct()
             return nexts.take(3)
@@ -416,11 +429,14 @@ object KbLearn {
     private const val PREFS = "lightos_prefs"
     private const val KEY_WORDS = "kb_words_v1"
     private const val KEY_PAIRS = "kb_pairs_v1"
+    private const val KEY_TRIPLES = "kb_triples_v1"
     private const val MAX_WORDS = 3000
     private const val MAX_PAIRS = 4000
+    private const val MAX_TRIPLES = 4000
 
     private var wordsCache: MutableMap<String, Int>? = null
     private var pairsCache: MutableMap<String, Int>? = null
+    private var triplesCache: MutableMap<String, Int>? = null
 
     private fun norm(s: String): String = s.lowercase().filter { it.isLetter() }
 
@@ -480,14 +496,98 @@ object KbLearn {
         } catch (e: Exception) { }
     }
 
-    /** Forget everything learned (words and pairs). */
+    /** Forget everything learned (words, pairs, triples). */
     fun clearAll(ctx: Context) {
         wordsCache = mutableMapOf()
         pairsCache = mutableMapOf()
+        triplesCache = mutableMapOf()
         try {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .remove(KEY_WORDS).remove(KEY_PAIRS).apply()
+                .remove(KEY_WORDS).remove(KEY_PAIRS).remove(KEY_TRIPLES).apply()
         } catch (e: Exception) { }
+    }
+
+    private fun triples(ctx: Context): MutableMap<String, Int> {
+        triplesCache?.let { return it }
+        val m = mutableMapOf<String, Int>()
+        try {
+            val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_TRIPLES, "") ?: ""
+            for (line in raw.split('\n')) {
+                val idx = line.lastIndexOf(':')
+                if (idx > 0) {
+                    val c = line.substring(idx + 1).toIntOrNull() ?: 1
+                    m[line.substring(0, idx)] = c
+                }
+            }
+        } catch (e: Exception) { }
+        triplesCache = m
+        return m
+    }
+
+    fun loadTrigrams(ctx: Context): Map<String, List<String>> {
+        val grouped = mutableMapOf<String, MutableList<Pair<String, Int>>>()
+        for ((k, c) in triples(ctx)) {
+            val i = k.indexOf('>')
+            if (i > 0) {
+                val prevs = k.substring(0, i)
+                val next = k.substring(i + 1)
+                grouped.getOrPut(prevs) { mutableListOf() }.add(next to c)
+            }
+        }
+        val out = mutableMapOf<String, List<String>>()
+        for ((prevs, list) in grouped) {
+            out[prevs] = list.sortedByDescending { it.second }.map { it.first }.take(3)
+        }
+        return out
+    }
+
+    fun recordTriple(ctx: Context, w1: String, w2: String, w3: String) {
+        val a = norm(w1)
+        val b = norm(w2)
+        val c = norm(w3)
+        if (a.length < 2 || b.length < 2 || c.length < 2) return
+        if (a == b && b == c) return
+        val m = triples(ctx)
+        val key = "$a $b>$c"
+        m[key] = (m[key] ?: 0) + 1
+        try {
+            val top = m.entries.sortedByDescending { it.value }.take(MAX_TRIPLES)
+            val text = top.joinToString("\n") { "${it.key}:${it.value}" }
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_TRIPLES, text).apply()
+            if (m.size > MAX_TRIPLES) {
+                val keep = top.map { it.key }.toSet()
+                m.keys.retainAll(keep)
+            }
+        } catch (e: Exception) { }
+    }
+
+    /** Parse an imported word list: lowercase letter-runs of length >= 2. */
+    fun parseImport(text: String): List<String> =
+        text.lowercase().split(Regex("[^a-z]+")).filter { it.length >= 2 }
+
+    /** All learned words as plain text (one per line), best first. */
+    fun exportText(ctx: Context): String = loadWords(ctx).joinToString("\n")
+
+    /** Merge imported words into the learned set; returns how many
+     * distinct words were imported. */
+    fun importWords(ctx: Context, text: String): Int {
+        val parsed = parseImport(text)
+        if (parsed.isEmpty()) return 0
+        val m = words(ctx)
+        for (w in parsed) m[w] = (m[w] ?: 0) + 1
+        try {
+            val top = m.entries.sortedByDescending { it.value }.take(MAX_WORDS)
+            val joined = top.joinToString("\n") { "${it.key}:${it.value}" }
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_WORDS, joined).apply()
+            if (m.size > MAX_WORDS) {
+                val keep = top.map { it.key }.toSet()
+                m.keys.retainAll(keep)
+            }
+        } catch (e: Exception) { }
+        return parsed.distinct().size
     }
 
     fun loadBigrams(ctx: Context): Map<String, List<String>> {
@@ -990,7 +1090,10 @@ fun FloatingKeyboard(
     onSuggestion: ((String) -> Unit)? = null,
     learnedWords: List<String> = emptyList(),
     onGlideWord: ((String) -> Unit)? = null,
-    onGlidePreview: ((String?) -> Unit)? = null
+    onGlidePreview: ((String?) -> Unit)? = null,
+    onCursorLeft: (() -> Unit)? = null,
+    onCursorRight: (() -> Unit)? = null,
+    oneHandMode: Int = 0
 ) {
     var offX by remember { mutableStateOf(initialOffX.dp) }
     var offY by remember { mutableStateOf(initialOffY.dp) }
@@ -1002,9 +1105,15 @@ fun FloatingKeyboard(
         val kbH = screenH * heightFraction.coerceIn(0.18f, 0.62f)
         Box(
             Modifier
-                .align(Alignment.BottomCenter)
+                .align(
+                    when (oneHandMode) {
+                        1 -> Alignment.BottomStart
+                        2 -> Alignment.BottomEnd
+                        else -> Alignment.BottomCenter
+                    }
+                )
                 .offset { IntOffset(offX.roundToPx(), offY.roundToPx()) }
-                .width(screenW - 16.dp)
+                .width((screenW - 16.dp) * if (oneHandMode != 0) 0.72f else 1f)
                 .height(kbH)
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(0xFF0E0E10).copy(alpha = 0.97f))
@@ -1039,6 +1148,8 @@ fun FloatingKeyboard(
                 learnedWords = learnedWords,
                 onGlideWord = onGlideWord,
                 onGlidePreview = onGlidePreview,
+                onCursorLeft = onCursorLeft,
+                onCursorRight = onCursorRight,
                 onDragBy = { dx, dy ->
                     // dx/dy arrive in px; convert through the density of this composition.
                     val density = ctx.resources.displayMetrics.density

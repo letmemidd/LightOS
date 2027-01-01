@@ -47,7 +47,9 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -442,6 +444,10 @@ private fun loadAsFloat(ctx: Context, key: String, def: Float): Float =
     lightosPrefs(ctx).getFloat(key, def)
 private fun saveAsFloat(ctx: Context, key: String, v: Float) =
     lightosPrefs(ctx).edit().putFloat(key, v).apply()
+private fun loadAsInt(ctx: Context, key: String, def: Int): Int =
+    lightosPrefs(ctx).getInt(key, def)
+private fun saveAsInt(ctx: Context, key: String, v: Int) =
+    lightosPrefs(ctx).edit().putInt(key, v).apply()
 private fun bareAppMatch(ctx: Context, q: String): LauncherApp? {
     var t = q.trim().trimEnd('.', '!', ',')
     if (t.length < 2 || t.length > 26) return null
@@ -1038,7 +1044,7 @@ fun LightOSScreen() {
     var aiListening by remember { mutableStateOf(false) }
     var aiStreamingText by remember { mutableStateOf("") }
     var aiCurrentQ by remember { mutableStateOf("") }
-    var aiInput by remember { mutableStateOf("") }
+    var aiInput by remember { mutableStateOf(TextFieldValue("")) }
     var voiceOn by remember { mutableStateOf(loadVoiceOn(ctx)) }
     var asName by remember { mutableStateOf(loadAsString(ctx, "as_name", "Asisten").ifBlank { "Asisten" }) }
     var asRole by remember { mutableStateOf(loadAsString(ctx, "as_role", "")) }
@@ -1098,71 +1104,178 @@ fun LightOSScreen() {
     var kbPrevWord by remember { mutableStateOf("") }
     var kbGlidePreview by remember { mutableStateOf("") }
     var kbClearArmed by remember { mutableStateOf(false) }
+    var kbAutocap by remember { mutableStateOf(loadAsBool(ctx, "kb_autocap", true)) }
+    var kbOneHand by remember { mutableStateOf(loadAsInt(ctx, "kb_onehand", 0)) }
+    var kbTrigrams by remember { mutableStateOf(KbLearn.loadTrigrams(ctx)) }
+    var kbPendingCorr by remember { mutableStateOf<String?>(null) }
+    var kbPendingCorrLen by remember { mutableStateOf(0) }
+    var kbPrevPrevWord by remember { mutableStateOf("") }
+    var kbLastChar by remember { mutableStateOf(' ') }
+    var kbSentenceStart by remember { mutableStateOf(true) }
     LaunchedEffect(kbOn, view) {
         if (kbOn && (view == LpView.AiFull || view == LpView.Agent)) kbVisible = true
     }
 
-    // Word learning for the in-app keyboard (v1.2.66): mirror of the
-    // IME's tracker, operating on aiInput.
+    // Word learning + cursor-aware insertion for the in-app keyboard
+    // (v1.2.66; cursor-based since v1.2.68): aiInput is a
+    // TextFieldValue so the floating keyboard can move the cursor,
+    // insert mid-text, and offer safe-autocorrect chips.
+    fun kbSetText(newText: String, newCursor: Int) {
+        val c = newCursor.coerceIn(0, newText.length)
+        aiInput = TextFieldValue(newText, TextRange(c))
+    }
+
+    fun kbResetTracker(prefix: String) {
+        kbCurWord = KbSuggest.currentPartial(prefix)
+        val toks = prefix.trim().split(Regex("\\s+"))
+            .filter { it.any { c -> c.isLetter() } }
+            .map { it.filter { c -> c.isLetter() }.lowercase() }
+        val completed = if (kbCurWord.isEmpty()) toks else toks.dropLast(1)
+        kbPrevWord = completed.lastOrNull() ?: ""
+        kbPrevPrevWord = completed.getOrNull(completed.size - 2) ?: ""
+        val before = prefix.dropLast(kbCurWord.length)
+        kbSentenceStart = KbSuggest.isSentenceStart(before)
+        kbLastChar = before.lastOrNull() ?: ' '
+    }
+
     fun kbLearnWord(wRaw: String) {
         val w = wRaw.lowercase()
         if (w.length < 2) return
         KbLearn.recordWord(ctx, w)
         if (kbPrevWord.isNotBlank() && kbPrevWord != w) KbLearn.recordPair(ctx, kbPrevWord, w)
+        if (kbPrevWord.isNotBlank() && kbPrevPrevWord.isNotBlank()) {
+            KbLearn.recordTriple(ctx, kbPrevPrevWord, kbPrevWord, w)
+        }
+        kbPrevPrevWord = kbPrevWord
         kbPrevWord = w
         kbLearnedWords = KbLearn.loadWords(ctx)
         kbBigrams = KbLearn.loadBigrams(ctx)
+        kbTrigrams = KbLearn.loadTrigrams(ctx)
     }
 
     fun kbTypeInsert(t: String) {
+        val full = aiInput.text
+        val before0 = full.substring(0, aiInput.selection.min)
+        if (kbCurWord != KbSuggest.currentPartial(before0)) kbResetTracker(before0)
+        val selStart = aiInput.selection.min
+        val selEnd = aiInput.selection.max
+        val before = full.substring(0, selStart)
+        val after = full.substring(selEnd)
         when {
             t == " " -> {
+                // Safe autocorrect: offer as a chip, never rewrite silently.
+                kbPendingCorr = null
                 val word = kbCurWord
                 if (word.isNotEmpty()) {
-                    var learnedForm = word.lowercase()
                     if (kbAutocorrect && word.length >= 4) {
                         val corr = KbSuggest.autocorrect(word, kbLearnedWords)
                         if (corr != null) {
-                            aiInput = KbSuggest.replaceLastWord(aiInput, corr)
-                            learnedForm = corr.lowercase()
+                            kbPendingCorr = corr
+                            kbPendingCorrLen = word.length
                         }
                     }
-                    aiInput += " "
-                    kbLearnWord(learnedForm)
-                } else {
-                    aiInput += " "
+                    kbLearnWord(word)
                 }
+                kbSentenceStart = kbLastChar in ".!?"
+                val nb = before + " "
+                kbSetText(nb + after, nb.length)
+                kbLastChar = ' '
                 kbCurWord = ""
             }
             t.contains(" ") -> {
-                aiInput += t
-                val ws = t.split(Regex("\\s+"))
+                kbPendingCorr = null
+                var b = before
+                if (kbCurWord.isNotEmpty()) b = KbSuggest.replaceLastWord(b, "")
+                var ins = t
+                if (kbAutocap && kbSentenceStart) {
+                    ins = ins.replaceFirstChar { c -> if (c.isLowerCase()) c.uppercaseChar() else c }
+                }
+                val nb = b + ins
+                kbSetText(nb + after, nb.length)
+                val ws = ins.split(Regex("\\s+"))
                     .map { it.filter { c -> c.isLetter() }.lowercase() }
                     .filter { it.length >= 2 }
                 for (x in ws) kbLearnWord(x)
-                kbCurWord = KbSuggest.currentPartial(t)
+                kbCurWord = KbSuggest.currentPartial(ins)
+                kbLastChar = ins.lastOrNull() ?: kbLastChar
+                kbSentenceStart = ins.endsWith(" ") &&
+                    (ins.trimEnd().lastOrNull()?.let { it in ".!?" } == true)
             }
             else -> {
-                aiInput += t
-                kbCurWord = if (t.all { it.isLetter() }) kbCurWord + t else ""
+                kbPendingCorr = null
+                var ins = t
+                if (kbAutocap && t.length == 1 && t[0].isLetter() && t[0].isLowerCase() && kbSentenceStart) {
+                    ins = t.uppercase()
+                }
+                if (!ins.all { it.isLetter() } && kbCurWord.isNotEmpty()) kbLearnWord(kbCurWord)
+                val nb = before + ins
+                kbSetText(nb + after, nb.length)
+                kbCurWord = if (ins.all { it.isLetter() }) KbSuggest.currentPartial(nb) else ""
+                kbLastChar = ins.firstOrNull() ?: kbLastChar
+                if (ins.all { it.isLetter() }) kbSentenceStart = false
             }
         }
     }
 
     fun kbGlideCommit(w: String) {
-        if (kbCurWord.isNotEmpty()) aiInput = KbSuggest.replaceLastWord(aiInput, "")
+        if (kbCurWord.isNotEmpty()) {
+            val full = aiInput.text
+            val before = full.substring(0, aiInput.selection.min)
+            val after = full.substring(aiInput.selection.max)
+            val b = KbSuggest.replaceLastWord(before, "")
+            kbSetText(b + after, b.length)
+        }
         kbCurWord = ""
         kbTypeInsert(w + " ")
     }
 
+    fun kbAcceptCorrection() {
+        val corr = kbPendingCorr ?: return
+        val full = aiInput.text
+        val before = full.substring(0, aiInput.selection.min)
+        val after = full.substring(aiInput.selection.max)
+        var b = before
+        if (b.endsWith(" ")) b = b.dropLast(1)
+        b = KbSuggest.replaceLastWord(b, corr) + " "
+        kbSetText(b + after, b.length)
+        KbLearn.recordWord(ctx, corr.lowercase())
+        kbLearnedWords = KbLearn.loadWords(ctx)
+        kbPendingCorr = null
+        kbPendingCorrLen = 0
+        kbPrevWord = corr.lowercase()
+        kbCurWord = ""
+        kbLastChar = ' '
+        kbSentenceStart = false
+    }
+
+    fun kbMoveCursor(delta: Int) {
+        val cur = aiInput.selection.min
+        val nc = (cur + delta).coerceIn(0, aiInput.text.length)
+        aiInput = aiInput.copy(selection = TextRange(nc))
+        kbResetTracker(aiInput.text.substring(0, nc))
+    }
+
     LaunchedEffect(kbVisible) {
         if (kbVisible) {
-            kbCurWord = KbSuggest.currentPartial(aiInput)
-            val toks = aiInput.trim().split(Regex("\\s+"))
-                .filter { it.any { c -> c.isLetter() } }
-                .map { it.filter { c -> c.isLetter() }.lowercase() }
-            kbPrevWord = if (kbCurWord.isEmpty()) toks.lastOrNull() ?: ""
-            else toks.dropLast(1).lastOrNull() ?: ""
+            kbResetTracker(aiInput.text.substring(0, aiInput.selection.min))
+        }
+    }
+
+    val kbImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val text = ctx.contentResolver.openInputStream(uri)
+                    ?.bufferedReader()?.readText() ?: ""
+                val n = KbLearn.importWords(ctx, text)
+                kbLearnedWords = KbLearn.loadWords(ctx)
+                kbBigrams = KbLearn.loadBigrams(ctx)
+                kbTrigrams = KbLearn.loadTrigrams(ctx)
+                setStrip("Impor selesai: $n kata terpelajar ditambahkan/diperbarui")
+            } catch (e: Exception) {
+                setStrip("Gagal mengimpor kata terpelajar")
+            }
         }
     }
 
@@ -1579,7 +1692,7 @@ fun LightOSScreen() {
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 ?.firstOrNull()?.let {
-                    aiInput = it
+                    aiInput = TextFieldValue(it, TextRange(it.length))
                     MicAutoSend.handler?.invoke()
                 }
         }
@@ -1655,13 +1768,13 @@ fun LightOSScreen() {
                 aiListening = false
                 results?.getStringArrayList(RecognizerIntent.EXTRA_RESULTS)
                     ?.firstOrNull()?.let {
-                        aiInput = it
+                        aiInput = TextFieldValue(it, TextRange(it.length))
                         MicAutoSend.handler?.invoke()
                     }
             }
             override fun onPartialResults(partialResults: Bundle?) {
                 partialResults?.getStringArrayList(RecognizerIntent.EXTRA_RESULTS)
-                    ?.firstOrNull()?.let { aiInput = it }
+                    ?.firstOrNull()?.let { aiInput = TextFieldValue(it, TextRange(it.length)) }
             }
             override fun onEvent(eventType: Int, params: Bundle?) { }
         }
@@ -1729,7 +1842,7 @@ fun LightOSScreen() {
             try {
                 val text = withContext(Dispatchers.IO) { OwnAsr.transcribe(ctx, samples) }
                 if (text.isNotEmpty()) {
-                    aiInput = text
+                    aiInput = TextFieldValue(text, TextRange(text.length))
                     // Same as the floating panel: send right after speaking.
                     MicAutoSend.handler?.invoke()
                 } else {
@@ -1774,9 +1887,9 @@ fun LightOSScreen() {
     }
 
     val onSendText: () -> Unit = {
-        val q = aiInput.trim()
+        val q = aiInput.text.trim()
         if (q.isNotEmpty() && !aiBusy) {
-            aiInput = ""
+            aiInput = TextFieldValue("")
             // Agen app integration (v1.2.57): sends from the Agen page run
             // through this same pipeline with the selected agent's persona
             // (plus its user-set goal) as the system prompt override.
@@ -4217,7 +4330,25 @@ fun LightOSScreen() {
                                             SettingsToggleRow("Koreksi Otomatis", if (kbAutocorrect) "Aktif" else "Mati", kbAutocorrect, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 kbAutocorrect = !kbAutocorrect
                                                 saveAsBool(ctx, "kb_autocorrect", kbAutocorrect)
-                                                setStrip(if (kbAutocorrect) "Koreksi otomatis aktif: kata yang mirip kamus diperbaiki saat spasi ditekan" else "Koreksi otomatis mati")
+                                                setStrip(if (kbAutocorrect) "Koreksi aktif: tawaran koreksi muncul sebagai chip saran, tidak pernah mengganti diam-diam" else "Koreksi otomatis mati")
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Huruf Besar Otomatis", if (kbAutocap) "Aktif" else "Mati", kbAutocap, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbAutocap = !kbAutocap
+                                                saveAsBool(ctx, "kb_autocap", kbAutocap)
+                                                setStrip(if (kbAutocap) "Huruf pertama kalimat otomatis besar" else "Huruf besar otomatis mati")
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow(
+                                                "Mode Satu Tangan",
+                                                when (kbOneHand) { 1 -> "Kiri"; 2 -> "Kanan"; else -> "Mati" },
+                                                kbOneHand != 0, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f
+                                            ) {
+                                                kbOneHand = (kbOneHand + 1) % 3
+                                                saveAsInt(ctx, "kb_onehand", kbOneHand)
+                                                setStrip(when (kbOneHand) { 1 -> "Keyboard satu tangan: kiri"; 2 -> "Keyboard satu tangan: kanan"; else -> "Mode satu tangan mati" })
                                             }
                                         }
                                         item {
@@ -4233,6 +4364,7 @@ fun LightOSScreen() {
                                                     KbLearn.clearAll(ctx)
                                                     kbLearnedWords = emptyList()
                                                     kbBigrams = emptyMap()
+                                                    kbTrigrams = emptyMap()
                                                     kbClearArmed = false
                                                     kbPrevWord = ""
                                                     setStrip("Kata terpelajar dan prediksi kata berikutnya dihapus")
@@ -4244,6 +4376,30 @@ fun LightOSScreen() {
                                                 "Kata terpelajar terbanyak: " + kbLearnedWords.take(30).joinToString(", ").ifEmpty { "(belum ada — muncul setelah Anda mengetik dengan keyboard ini)" },
                                                 settingsSp, appFont, pageW
                                             )
+                                        }
+                                        item {
+                                            SettingsToggleRow("Ekspor Kata Terpelajar", "Bagikan", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                val text = KbLearn.exportText(ctx)
+                                                if (text.isBlank()) {
+                                                    setStrip("Belum ada kata terpelajar untuk diekspor")
+                                                } else {
+                                                    try {
+                                                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                                            type = "text/plain"
+                                                            putExtra(android.content.Intent.EXTRA_SUBJECT, "Kata terpelajar LightOS Keyboard")
+                                                            putExtra(android.content.Intent.EXTRA_TEXT, text)
+                                                        }
+                                                        ctx.startActivity(android.content.Intent.createChooser(intent, "Bagikan kata terpelajar"))
+                                                    } catch (e: Exception) {
+                                                        setStrip("Tidak bisa membuka berbagi")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Impor Kata Terpelajar", "Pilih file", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbImportLauncher.launch(arrayOf("text/plain", "text/*"))
+                                            }
                                         }
                                         item {
                                             SettingsToggleRow(
@@ -4273,7 +4429,7 @@ fun LightOSScreen() {
                                             SettingsNoteRow("Keyboard Sistem membuat LightOS bisa dipilih sebagai keyboard default untuk semua aplikasi (setelah diaktifkan di pengaturan Android, pilih LightOS Keyboard sebagai keyboard aktif). Mode Melayang menampilkannya sebagai jendela melayang yang bisa diseret lewat ✥; mode Menempel bawah menempel di dasar layar dan tingginya bisa diatur dengan menyeret ✥ ke atas/bawah. Pengaturan ukuran/angka/enter di atas berlaku untuk keduanya.", settingsSp, appFont, pageW)
                                         }
                                         item {
-                                            SettingsNoteRow("Keyboard melayang tampil di halaman AI dan Agen (tombol ⌨ di baris input, atau otomatis bila diaktifkan). Seret tombol ✥ di sudut kanan atas keyboard untuk memindahkannya; ✕ menutupnya. Geser dari tombol huruf ke sudutnya untuk karakter kecil di sudut itu (mis. ke atas dari q = 1, ke bawah dari m = !). Ketuk ⇧ sekali untuk huruf besar berikutnya, dua kali untuk kunci huruf besar. Posisi terakhir tersimpan otomatis. Keyboard juga belajar kata yang Anda ketik (tersimpan hanya di perangkat, maksimal 3.000 kata) dan menyarankan kata berikutnya setelah spasi; geser melintasi huruf untuk glide typing. Koreksi Otomatis memperbaiki kata yang tidak dikenal bila sangat mirip kata kamus saat spasi ditekan (default mati).", settingsSp, appFont, pageW)
+                                            SettingsNoteRow("Keyboard melayang tampil di halaman AI dan Agen (tombol ⌨ di baris input, atau otomatis bila diaktifkan). Seret tombol ✥ di sudut kanan atas keyboard untuk memindahkannya; ✕ menutupnya. Geser dari tombol huruf ke sudutnya untuk karakter kecil di sudut itu (mis. ke atas dari q = 1, ke bawah dari m = !). Ketuk ⇧ sekali untuk huruf besar berikutnya, dua kali untuk kunci huruf besar. Posisi terakhir tersimpan otomatis. Keyboard juga belajar kata yang Anda ketik (tersimpan hanya di perangkat, maksimal 3.000 kata) dan menyarankan kata berikutnya setelah spasi; geser melintasi huruf untuk glide typing. Koreksi Otomatis memperbaiki kata yang tidak dikenal bila sangat mirip kata kamus saat spasi ditekan (default mati). Geser spasi ke kiri/kanan memindah kursor. Huruf Besar Otomatis mengkapitalkan awal kalimat. Mode Satu Tangan menyusutkan keyboard ke kiri/kanan. Kata terpelajar bisa diekspor/diimpor sebagai teks biasa.", settingsSp, appFont, pageW)
                                         }
                                         item { SettingsSectionLabel("Memori & Pelajaran", settingsSp, appFont, pageW) }
                                         item {
@@ -4686,7 +4842,7 @@ fun LightOSScreen() {
                                                                 act is AgentAction.DocumentSummary && attachedDoc == null -> startAnswer(entry.prompt, "Belum ada dokumen yang dilampirkan. Ketuk tombol \u201c+\u201d di atas dulu, lalu coba lagi.")
                                                                 act != null -> startToolAnswer(entry.prompt, act, agentSysFor(agent.id), agent.id)
                                                                 else -> {
-                                                                    aiInput = entry.prompt
+                                                                    aiInput = TextFieldValue(entry.prompt, TextRange(entry.prompt.length))
                                                                     taskMsg = "Dimuat ke kolom perintah — ubah bila perlu lalu kirim."
                                                                 }
                                                             }
@@ -5155,7 +5311,11 @@ fun LightOSScreen() {
                         MicAiButton(aiListening, micAnimKey, controlsH) { micAnimKey++; onMic() }
                         BasicTextField(
                             value = aiInput,
-                            onValueChange = { aiInput = it },
+                            onValueChange = { v ->
+                                aiInput = v
+                                kbPendingCorr = null
+                                kbResetTracker(v.text.substring(0, v.selection.min))
+                            },
                             singleLine = true,
                             textStyle = TextStyle(color = Color.White, fontSize = 11.sp, fontFamily = appFont),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -5169,7 +5329,7 @@ fun LightOSScreen() {
                                 .padding(horizontal = 15.dp),
                             decorationBox = { inner ->
                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                                    if (aiInput.isEmpty()) {
+                                    if (aiInput.text.isEmpty()) {
                                         Text("perintah...", color = GrayDim, fontSize = 11.sp, fontFamily = appFont, maxLines = 1)
                                     }
                                     inner()
@@ -5198,6 +5358,10 @@ fun LightOSScreen() {
                         .size(width = pageW - zonePad * 2, height = echoTopY - borderTopY - pageH * 0.0054f)
                         .border(1.dp, Color.White.copy(alpha = 0.22f))
                 )
+                val kbPrefixNow = aiInput.text.substring(0, aiInput.selection.min)
+                val kbSuggestionsNow = (listOfNotNull(kbPendingCorr) +
+                    KbSuggest.suggestionsFor(kbPrefixNow, kbLearnedWords, kbBigrams, kbTrigrams))
+                    .distinct().take(3)
                 if (kbVisible && (view == LpView.AiFull || view == LpView.Agent)) {
                     FloatingKeyboard(
                         fontFamily = appFont,
@@ -5212,29 +5376,47 @@ fun LightOSScreen() {
                         },
                         onInsert = { t -> kbTypeInsert(t) },
                         onBackspace = {
-                            if (aiInput.isNotEmpty()) aiInput = aiInput.dropLast(1)
-                            if (kbCurWord.isNotEmpty()) kbCurWord = kbCurWord.dropLast(1)
+                            kbPendingCorr = null
+                            val fullText = aiInput.text
+                            val s0 = aiInput.selection.min
+                            val s1 = aiInput.selection.max
+                            when {
+                                s1 > s0 -> kbSetText(fullText.removeRange(s0, s1), s0)
+                                s0 > 0 -> kbSetText(fullText.removeRange(s0 - 1, s0), s0 - 1)
+                            }
+                            kbResetTracker(aiInput.text.substring(0, aiInput.selection.min))
                         },
                         onEnter = {
                             if (kbEnterSend) {
                                 if (!aiBusy) { sendAnimKey++; onSendText() }
                             } else {
-                                aiInput += "\n"
+                                kbTypeInsert("\n")
                             }
                         },
                         onClose = { kbVisible = false },
                         onVoice = { onMic() },
-                        previewText = if (kbGlidePreview.isNotEmpty()) kbGlidePreview else aiInput,
+                        previewText = if (kbGlidePreview.isNotEmpty()) kbGlidePreview else aiInput.text,
                         showPreview = kbPreview,
-                        suggestions = KbSuggest.suggestionsFor(aiInput, kbLearnedWords, kbBigrams),
+                        suggestions = kbSuggestionsNow,
                         onSuggestion = { w ->
-                            aiInput = KbSuggest.replaceLastWord(aiInput, w) + " "
-                            kbCurWord = ""
-                            kbLearnWord(w)
+                            if (w == kbPendingCorr) {
+                                kbAcceptCorrection()
+                            } else {
+                                val fullText = aiInput.text
+                                val b0 = fullText.substring(0, aiInput.selection.min)
+                                val a0 = fullText.substring(aiInput.selection.max)
+                                val nb = KbSuggest.replaceLastWord(b0, w) + " "
+                                kbSetText(nb + a0, nb.length)
+                                kbCurWord = ""
+                                kbLearnWord(w)
+                            }
                         },
                         learnedWords = kbLearnedWords,
                         onGlideWord = if (kbGlide) ({ w: String -> kbGlideCommit(w) }) else null,
-                        onGlidePreview = if (kbGlide) ({ kbGlidePreview = it ?: "" }) else null
+                        onGlidePreview = if (kbGlide) ({ kbGlidePreview = it ?: "" }) else null,
+                        onCursorLeft = { kbMoveCursor(-1) },
+                        onCursorRight = { kbMoveCursor(1) },
+                        oneHandMode = kbOneHand
                     )
                 }
                 if (screenOff) {

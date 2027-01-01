@@ -22,6 +22,7 @@ import android.view.View
 import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -70,8 +71,14 @@ class LightKeyboardService : InputMethodService() {
     private var glidePreviewState by mutableStateOf("")
     private var learnedState by mutableStateOf<List<String>>(emptyList())
     private var bigramsState by mutableStateOf<Map<String, List<String>>>(emptyMap())
+    private var trigramsState by mutableStateOf<Map<String, List<String>>>(emptyMap())
+    private var pendingCorr by mutableStateOf<String?>(null)
+    private var pendingCorrLen = 0
     private var curWord = ""
     private var prevWord = ""
+    private var prevPrevWord = ""
+    private var lastChar = ' '
+    private var sentenceStart = true
     private var recognizer: SpeechRecognizer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -81,6 +88,7 @@ class LightKeyboardService : InputMethodService() {
         wm = getSystemService(WINDOW_SERVICE) as? WindowManager
         learnedState = KbLearn.loadWords(this)
         bigramsState = KbLearn.loadBigrams(this)
+        trigramsState = KbLearn.loadTrigrams(this)
     }
 
     private fun useFloating(): Boolean =
@@ -109,6 +117,8 @@ class LightKeyboardService : InputMethodService() {
         refreshPreview()
         learnedState = KbLearn.loadWords(this)
         bigramsState = KbLearn.loadBigrams(this)
+        trigramsState = KbLearn.loadTrigrams(this)
+        pendingCorr = null
         resetTracker()
         if (useFloating()) showFloating()
     }
@@ -133,7 +143,9 @@ class LightKeyboardService : InputMethodService() {
         val manager = wm ?: return
         try {
             val dm = resources.displayMetrics
-            val widthPx = (dm.widthPixels - 16 * dm.density).toInt().coerceAtLeast(1)
+            val fullW = (dm.widthPixels - 16 * dm.density).toInt().coerceAtLeast(1)
+            val oneHandMode = prefs.getInt("kb_onehand", 0)
+            val widthPx = if (oneHandMode != 0) (fullW * 0.72f).toInt().coerceAtLeast(1) else fullW
             val heightPx = (dm.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
             val (view, owners) = imeComposeView(this) { ImeFloatingPad() }
             val lp = WindowManager.LayoutParams(
@@ -142,7 +154,11 @@ class LightKeyboardService : InputMethodService() {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT
             ).apply {
-                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                gravity = Gravity.BOTTOM or when (oneHandMode) {
+                    1 -> Gravity.START
+                    2 -> Gravity.END
+                    else -> Gravity.CENTER_HORIZONTAL
+                }
                 x = (prefs.getFloat("kb_ime_off_x", 0f) * dm.density).toInt()
                 y = (prefs.getFloat("kb_ime_off_y", 0f) * dm.density).toInt()
                 token = createdInputView?.windowToken ?: window?.window?.decorView?.windowToken
@@ -226,8 +242,12 @@ class LightKeyboardService : InputMethodService() {
         val toks = previewState.trim().split(Regex("\\s+"))
             .filter { it.any { c -> c.isLetter() } }
             .map { it.filter { c -> c.isLetter() }.lowercase() }
-        prevWord = if (curWord.isEmpty()) toks.lastOrNull() ?: ""
-        else toks.dropLast(1).lastOrNull() ?: ""
+        val completed = if (curWord.isEmpty()) toks else toks.dropLast(1)
+        prevWord = completed.lastOrNull() ?: ""
+        prevPrevWord = completed.getOrNull(completed.size - 2) ?: ""
+        val before = previewState.dropLast(curWord.length)
+        sentenceStart = KbSuggest.isSentenceStart(before)
+        lastChar = before.lastOrNull() ?: ' '
     }
 
     private fun learnWord(w: String) {
@@ -237,9 +257,34 @@ class LightKeyboardService : InputMethodService() {
         if (prevWord.isNotBlank() && prevWord != word) {
             KbLearn.recordPair(this, prevWord, word)
         }
+        if (prevWord.isNotBlank() && prevPrevWord.isNotBlank()) {
+            KbLearn.recordTriple(this, prevPrevWord, prevWord, word)
+        }
+        prevPrevWord = prevWord
         prevWord = word
         learnedState = KbLearn.loadWords(this)
         bigramsState = KbLearn.loadBigrams(this)
+        trigramsState = KbLearn.loadTrigrams(this)
+    }
+
+    /** Accept the pending safe-autocorrect chip (v1.2.68): replace the
+     * mistyped word (plus its trailing space) with the correction. */
+    private fun acceptCorrection() {
+        val corr = pendingCorr ?: return
+        val ic = currentInputConnection ?: return
+        try {
+            ic.deleteSurroundingText(pendingCorrLen + 1, 0)
+            ic.commitText(corr + " ", 1)
+        } catch (e: Exception) { }
+        KbLearn.recordWord(this, corr.lowercase())
+        learnedState = KbLearn.loadWords(this)
+        pendingCorr = null
+        pendingCorrLen = 0
+        prevWord = corr.lowercase()
+        curWord = ""
+        lastChar = ' '
+        sentenceStart = false
+        scheduleRefresh()
     }
 
     /**
@@ -251,36 +296,54 @@ class LightKeyboardService : InputMethodService() {
     private fun typeInsert(text: String) {
         when {
             text == " " -> {
-                var committed = " "
+                // Safe autocorrect (v1.2.68): never rewrite silently —
+                // offer the correction as a suggestion chip instead.
+                pendingCorr = null
                 val word = curWord
                 if (word.isNotEmpty()) {
-                    var learnedForm = word.lowercase()
                     if (prefs.getBoolean("kb_autocorrect", false) && word.length >= 4) {
                         val corr = KbSuggest.autocorrect(word, learnedState)
                         if (corr != null) {
-                            try {
-                                currentInputConnection?.deleteSurroundingText(word.length, 0)
-                            } catch (e: Exception) { }
-                            committed = corr + " "
-                            learnedForm = corr.lowercase()
+                            pendingCorr = corr
+                            pendingCorrLen = word.length
                         }
                     }
-                    learnWord(learnedForm)
+                    learnWord(word)
                 }
-                commitText(committed)
+                sentenceStart = lastChar in ".!?"
+                commitText(" ")
+                lastChar = ' '
                 curWord = ""
             }
             text.contains(" ") -> {
-                commitText(text)
-                val ws = text.split(Regex("\\s+"))
+                pendingCorr = null
+                var ins = text
+                if (prefs.getBoolean("kb_autocap", true) && sentenceStart) {
+                    ins = ins.replaceFirstChar { c -> if (c.isLowerCase()) c.uppercaseChar() else c }
+                }
+                commitText(ins)
+                val ws = ins.split(Regex("\\s+"))
                     .map { it.filter { c -> c.isLetter() }.lowercase() }
                     .filter { it.length >= 2 }
                 for (x in ws) learnWord(x)
-                curWord = KbSuggest.currentPartial(text)
+                curWord = KbSuggest.currentPartial(ins)
+                lastChar = ins.lastOrNull() ?: lastChar
+                sentenceStart = ins.endsWith(" ") &&
+                    (ins.trimEnd().lastOrNull()?.let { it in ".!?" } == true)
             }
             else -> {
-                commitText(text)
-                curWord = if (text.all { it.isLetter() }) curWord + text else ""
+                pendingCorr = null
+                var ins = text
+                if (prefs.getBoolean("kb_autocap", true) && text.length == 1 &&
+                    text[0].isLetter() && text[0].isLowerCase() && sentenceStart
+                ) {
+                    ins = text.uppercase()
+                }
+                if (!ins.all { it.isLetter() } && curWord.isNotEmpty()) learnWord(curWord)
+                commitText(ins)
+                curWord = if (ins.all { it.isLetter() }) curWord + ins else ""
+                lastChar = ins.firstOrNull() ?: lastChar
+                if (ins.all { it.isLetter() }) sentenceStart = false
             }
         }
     }
@@ -353,6 +416,7 @@ class LightKeyboardService : InputMethodService() {
     }
 
     private fun doBackspace() {
+        pendingCorr = null
         if (curWord.isNotEmpty()) curWord = curWord.dropLast(1)
         val ic = currentInputConnection ?: return
         try {
@@ -431,8 +495,10 @@ class LightKeyboardService : InputMethodService() {
             onVoice = { toggleVoice() },
             previewText = if (glidePreviewState.isNotEmpty()) glidePreviewState else previewState,
             showPreview = prefs.getBoolean("kb_preview", true),
-            suggestions = KbSuggest.suggestionsFor(previewState, learnedState, bigramsState),
-            onSuggestion = { replaceSuggestion(it) },
+            suggestions = (listOfNotNull(pendingCorr) +
+                KbSuggest.suggestionsFor(previewState, learnedState, bigramsState, trigramsState))
+                .distinct().take(3),
+            onSuggestion = { w -> if (w == pendingCorr) acceptCorrection() else replaceSuggestion(w) },
             learnedWords = learnedState,
             onGlideWord = if (prefs.getBoolean("kb_glide", true)) ({ w: String ->
                 try {
@@ -460,8 +526,17 @@ class LightKeyboardService : InputMethodService() {
         val screenHeightDp = dm.heightPixels / dm.density
         var heightDp by remember { mutableStateOf((screenHeightDp * heightFraction()).dp) }
         val density = LocalDensity.current
+        val oneHandMode = prefs.getInt("kb_onehand", 0)
+        Box(Modifier.fillMaxWidth().height(heightDp)) {
         KeyboardPad(
-            Modifier.fillMaxWidth().height(heightDp),
+            Modifier.fillMaxWidth(if (oneHandMode != 0) 0.72f else 1f).height(heightDp)
+                .align(
+                    when (oneHandMode) {
+                        1 -> Alignment.BottomStart
+                        2 -> Alignment.BottomEnd
+                        else -> Alignment.BottomCenter
+                    }
+                ),
             fontFamily = FontFamily.Default,
             showNumbers = prefs.getBoolean("kb_numbers", true),
             onInsert = { typeInsert(it) },
@@ -472,8 +547,10 @@ class LightKeyboardService : InputMethodService() {
             onVoice = { toggleVoice() },
             previewText = if (glidePreviewState.isNotEmpty()) glidePreviewState else previewState,
             showPreview = prefs.getBoolean("kb_preview", true),
-            suggestions = KbSuggest.suggestionsFor(previewState, learnedState, bigramsState),
-            onSuggestion = { replaceSuggestion(it) },
+            suggestions = (listOfNotNull(pendingCorr) +
+                KbSuggest.suggestionsFor(previewState, learnedState, bigramsState, trigramsState))
+                .distinct().take(3),
+            onSuggestion = { w -> if (w == pendingCorr) acceptCorrection() else replaceSuggestion(w) },
             learnedWords = learnedState,
             onGlideWord = if (prefs.getBoolean("kb_glide", true)) ({ w: String ->
                 try {
@@ -498,6 +575,7 @@ class LightKeyboardService : InputMethodService() {
                 prefs.edit().putFloat("kb_height_frac", (heightDp.value / screenHeightDp).coerceIn(0.18f, 0.62f)).apply()
             }
         )
+        }
     }
 }
 

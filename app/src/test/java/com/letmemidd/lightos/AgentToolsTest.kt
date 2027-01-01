@@ -267,6 +267,25 @@ class AgentToolsTest {
     }
 
     @Test
+    fun keyboardTrigramSentenceStartAndImportParse() {
+        val sg = com.letmemidd.lightos.ui.KbSuggest
+        val tri = mapOf("terima kasih" to listOf("banyak"))
+        assertEquals(
+            "banyak",
+            sg.suggestionsFor("terima kasih ", emptyList(), emptyMap(), tri).firstOrNull()
+        )
+        assertTrue(sg.isSentenceStart(""))
+        assertTrue(sg.isSentenceStart("halo."))
+        assertTrue(sg.isSentenceStart("halo! "))
+        assertFalse(sg.isSentenceStart("halo"))
+        assertFalse(sg.isSentenceStart("halo, "))
+        assertEquals(
+            listOf("halo", "dunia", "halo", "baru"),
+            com.letmemidd.lightos.ui.KbLearn.parseImport("Halo DUNIA\nhalo, baru! 123")
+        )
+    }
+
+    @Test
     fun plannerHintsAreAgentSpecific() {
         assertTrue(AgentProfiles.plannerHint("openclaw")!!.contains("operator"))
         assertTrue(AgentProfiles.plannerHint("hermes")!!.contains("perencana"))
