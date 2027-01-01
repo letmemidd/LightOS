@@ -63,7 +63,14 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
  */
 class LightKeyboardService : InputMethodService() {
 
-    private lateinit var prefs: SharedPreferences
+    // v1.2.76: must be lazy, not a lateinit assigned in onCreate().
+    // InputMethodService.onCreate() (super) calls onCreateInputView()
+    // before our onCreate() body runs, and onCreateInputView() reads
+    // prefs via useFloating() -> UninitializedPropertyAccessException
+    // crashed the process every time the keyboard was first shown.
+    private val prefs: SharedPreferences by lazy {
+        getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+    }
     private var wm: WindowManager? = null
     private var floatView: ComposeView? = null
     private var floatOwners: ImeOwners? = null
@@ -91,7 +98,6 @@ class LightKeyboardService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
-        prefs = getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
         wm = getSystemService(WINDOW_SERVICE) as? WindowManager
         learnedState = KbLearn.loadWords(this)
         bigramsState = KbLearn.loadBigrams(this)
