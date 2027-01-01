@@ -142,10 +142,13 @@ object EmailTools {
                     val total = folder.messageCount
                     if (total <= 0) emptyList() else folder.getMessages(maxOf(1, total - max + 1), total).toList()
                 } else {
-                    val term: SearchTerm = OrTerm(
-                        SubjectTerm(query),
-                        OrTerm(FromTerm(query), BodyTerm(query))
-                    )
+                    val terms = mutableListOf<SearchTerm>(SubjectTerm(query), BodyTerm(query))
+                    try {
+                        terms.add(FromTerm(javax.mail.internet.InternetAddress(query)))
+                    } catch (e: Exception) {
+                        // Query is not an address; subject/body terms still apply.
+                    }
+                    val term: SearchTerm = terms.reduce { acc, t -> OrTerm(acc, t) }
                     folder.search(term).takeLast(max)
                 }
                 return messages.map { toMailMessage(it) }.asReversed().take(max)
