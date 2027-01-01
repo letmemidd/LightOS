@@ -44,7 +44,22 @@ jobs:
       - name: Build debug APK and run unit tests
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace 2>&1 | tee build.log
+          code=${PIPESTATUS[0]}
+          if [ $code -ne 0 ]; then
+            echo "=====KOTLIN ERRORS====="
+            grep -E "^e: |error:" build.log | head -60 | while IFS= read -r line; do
+              file=$(echo "$line" | sed -n "s/^e: file:\/\/[^:]*\/app\///p" | cut -d: -f1)
+              ln=$(echo "$line" | sed -n "s/^e: file:\/\/[^:]*\/app\///p" | cut -d: -f2)
+              msg=$(echo "$line" | sed "s/^e: file:[^ ]* //")
+              if [ -n "$file" ] && [ -n "$ln" ]; then
+                echo "::error file=$file,line=$ln::$msg"
+              else
+                echo "::error::$line"
+              fi
+            done
+            exit $code
+          fi
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
