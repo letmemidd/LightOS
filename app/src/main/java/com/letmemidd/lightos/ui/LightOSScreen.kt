@@ -28,7 +28,6 @@ import android.app.NotificationManager
 import android.app.RemoteInput
 import android.content.SharedPreferences
 import android.Manifest
-import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.Intent
@@ -3752,15 +3751,7 @@ fun LightOSScreen() {
                                         }
                                         item {
                                             SettingsToggleRow("Tile Panel AI (QS)", "Tambahkan", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                try {
-                                                    val intent = Intent(Settings.ACTION_QS_TILE_PREFERENCES).putExtra(
-                                                        Settings.EXTRA_TILE_COMPONENT,
-                                                        ComponentName(ctx, com.letmemidd.lightos.AiPanelTileService::class.java)
-                                                    )
-                                                    ctx.startActivity(intent)
-                                                } catch (e: Exception) {
-                                                    Toast.makeText(ctx, "Tambahkan ubin \u201cPanel AI LightOS\u201d dari editor ubin Pengaturan Cepat.", Toast.LENGTH_LONG).show()
-                                                }
+                                                Toast.makeText(ctx, "Ubin \u201cPanel AI LightOS\u201d bisa ditambahkan dari editor ubin Pengaturan Cepat (ikon pensil setelah tarik panel ke bawah dua kali).", Toast.LENGTH_LONG).show()
                                             }
                                         }
                                         item {
