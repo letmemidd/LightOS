@@ -1138,7 +1138,7 @@ fun LightOSScreen() {
     var kbVisible by remember { mutableStateOf(false) }
     var aiInputFocused by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
-    var kbSysFloating by remember { mutableStateOf(loadAsBool(ctx, "kb_sys_floating", true)) }
+    var kbSysFloating by remember { mutableStateOf(loadAsBool(ctx, "kb_sys_floating", false)) }
     var kbPreview by remember { mutableStateOf(loadAsBool(ctx, "kb_preview", true)) }
     var kbAutocorrect by remember { mutableStateOf(loadAsBool(ctx, "kb_autocorrect", false)) }
     var kbGlide by remember { mutableStateOf(loadAsBool(ctx, "kb_glide", true)) }
@@ -4339,12 +4339,12 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
-                                            val kbSizes = listOf(0.26f to "Rendah", 0.32f to "Sedang", 0.40f to "Tinggi")
+                                            val kbSizes = listOf(0.30f to "Rendah", 0.38f to "Sedang", 0.46f to "Tinggi")
                                             val kbIdx = kbSizes.indexOfFirst { kotlin.math.abs(it.first - kbHeightFrac) < 0.01f }.let { if (it < 0) 1 else it }
                                             SettingsToggleRow("Ukuran Keyboard", kbSizes[kbIdx].second, true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 val next = kbSizes[(kbIdx + 1) % kbSizes.size]
                                                 kbHeightFrac = next.first
-                                                saveAsFloat(ctx, "kb_height_frac2", next.first)
+                                                saveAsFloat(ctx, "kb_height_frac", next.first)
                                                 setStrip("Ukuran keyboard: " + next.second)
                                             }
                                         }

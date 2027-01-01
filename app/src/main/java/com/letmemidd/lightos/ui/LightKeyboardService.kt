@@ -45,6 +45,7 @@ class LightKeyboardService : InputMethodService() {
     private var wm: WindowManager? = null
     private var floatView: ImeKeyboardView? = null
     private var floatLp: WindowManager.LayoutParams? = null
+    private var floatRetries = 0
     private var dockPad: ImeKeyboardView? = null
     private var floatPad: ImeKeyboardView? = null
     private var rootIsDummy = false
@@ -80,10 +81,13 @@ class LightKeyboardService : InputMethodService() {
         glideOn = prefs.getBoolean("kb_glide", true)
     }
 
-    // v1.2.81: floating (overlay) is the default for unset prefs, as
-    // requested ("keyboard overlay, jangan menggeser tampilan layar").
+    // v1.2.82: docked is the default again. On the user's device
+    // the floating TYPE_INPUT_METHOD window renders but its touches
+    // never arrive (typing dead, no press feedback), while the
+    // docked input view is the standard path every IME uses.
+    // Floating stays available via the handle tap / settings.
     private fun useFloating(): Boolean =
-        !floatingFailed && prefs.getBoolean("kb_sys_floating", true)
+        !floatingFailed && prefs.getBoolean("kb_sys_floating", false)
 
     private fun heightFraction(): Float = kbHeightFraction(this)
 
@@ -207,7 +211,7 @@ class LightKeyboardService : InputMethodService() {
 
     /** v1.2.81: tap on the move handle toggles docked <-> floating. */
     private fun toggleFloatMode() {
-        val target = !prefs.getBoolean("kb_sys_floating", true)
+        val target = !prefs.getBoolean("kb_sys_floating", false)
         prefs.edit().putBoolean("kb_sys_floating", target).commit()
         floatingFailed = false
         if (target) {
@@ -243,10 +247,19 @@ class LightKeyboardService : InputMethodService() {
             // back to docked when it is missing.
             val imeToken = window?.window?.decorView?.windowToken ?: createdInputView?.windowToken
             if (imeToken == null) {
+                // The IME window may not be attached yet on first
+                // show; retry briefly before the docked fallback.
+                if (floatRetries < 5 && useFloating()) {
+                    floatRetries++
+                    mainHandler.postDelayed({ if (floatView == null) showFloating() }, 120)
+                    return
+                }
+                floatRetries = 0
                 floatingFailed = true
                 try { setInputView(makeDockedRoot()) } catch (ignored: Exception) { }
                 return
             }
+            floatRetries = 0
             val lp = WindowManager.LayoutParams(
                 widthPx, heightPx,
                 WindowManager.LayoutParams.TYPE_INPUT_METHOD,
@@ -275,6 +288,7 @@ class LightKeyboardService : InputMethodService() {
     }
 
     private fun hideFloating() {
+        floatRetries = 0
         releaseRecognizer()
         val view = floatView ?: return
         floatView = null
@@ -301,10 +315,6 @@ class LightKeyboardService : InputMethodService() {
             .putFloat("kb_ime_off_x", lp.x / d)
             .putFloat("kb_ime_off_y", lp.y / d)
             .apply()
-    }
-
-    private fun hideKeyboard() {
-        try { requestHideSelf(0) } catch (e: Exception) { }
     }
 
     // ---- preview / suggestions / voice ----
@@ -644,7 +654,6 @@ class LightKeyboardService : InputMethodService() {
             override fun onInsert(text: String) = typeInsert(text)
             override fun onBackspace() = doBackspace()
             override fun onEnter() = doEnter()
-            override fun onClose() = hideKeyboard()
             override fun onPaste() = pasteClipboard()
             override fun onVoiceToggle() = toggleVoice()
             override fun onUndo() = imeUndo()
@@ -677,13 +686,6 @@ class LightKeyboardService : InputMethodService() {
                 if (floatView != null) moveFloatBy(dxPx, dyPx) else resizeDockedBy(-dyPx)
             }
             override fun onDragFloatEnd() {
-                if (floatView != null) persistFloatOffset() else persistDockedHeight()
-            }
-            override fun onNudge(dir: Int) {
-                if (floatView != null) moveFloatBy(0f, -dir * 56f * density())
-                else resizeDockedBy(dir * 28f * density())
-            }
-            override fun onNudgeEnd() {
                 if (floatView != null) persistFloatOffset() else persistDockedHeight()
             }
             override fun onCursorSteps(n: Int) = moveCursor(n)
