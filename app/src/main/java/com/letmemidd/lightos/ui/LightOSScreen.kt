@@ -198,7 +198,7 @@ import kotlin.math.roundToInt
 
 private data class ToolDef(val id: String, val label: String, val desc: String)
 
-private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, ConfigGesture, ConfigAssistant, ConfigKeyboard, AiFull, Detail, Agent }
+private enum class LpView { Tools, Folder, FolderNew, FolderEdit, Drawer, Config, ConfigDisplay, ConfigTools, ConfigPermission, ConfigGesture, ConfigAssistant, ConfigKeyboard, ConfigAgent, AiFull, Detail, Agent }
 
 private enum class KnobMode { Nav, Volume, Bright }
 private enum class VolSub { Normal, Vibrate, Silent }
@@ -2173,7 +2173,7 @@ fun LightOSScreen() {
                             }
                         }
                     }
-                    LpView.Config, LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant, LpView.ConfigKeyboard -> {
+                    LpView.Config, LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant, LpView.ConfigKeyboard, LpView.ConfigAgent -> {
                         val st = settingsListState
                         val dest = (st.firstVisibleItemIndex + delta).coerceAtLeast(0)
                         if (dest != st.firstVisibleItemIndex) {
@@ -2319,7 +2319,7 @@ fun LightOSScreen() {
     BackHandler(enabled = view != LpView.Tools) {
         view = when (view) {
             LpView.FolderEdit -> LpView.Folder
-            LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant, LpView.ConfigKeyboard -> LpView.Config
+            LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant, LpView.ConfigKeyboard, LpView.ConfigAgent -> LpView.Config
             LpView.AiFull -> aiReturnView
             LpView.Detail -> detailReturnView
             LpView.Agent -> agentReturnView
@@ -2332,7 +2332,7 @@ fun LightOSScreen() {
         when (action) {
             "back" -> view = when (view) {
                 LpView.FolderEdit -> LpView.Folder
-                LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant, LpView.ConfigKeyboard -> LpView.Config
+                LpView.ConfigDisplay, LpView.ConfigTools, LpView.ConfigPermission, LpView.ConfigGesture, LpView.ConfigAssistant, LpView.ConfigKeyboard, LpView.ConfigAgent -> LpView.Config
                 LpView.AiFull -> aiReturnView
                 LpView.Detail -> detailReturnView
                 LpView.Agent -> agentReturnView
@@ -3324,9 +3324,9 @@ fun LightOSScreen() {
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Tools }
                                     )
                                     Spacer(Modifier.height(previewH * 0.042f))
-                                    val defaultMenuOrder = listOf("Tampilan", "Perizinan", "Gestur", "Tools", "Asisten", "Keyboard")
+                                    val defaultMenuOrder = listOf("Asisten", "Agen", "Gestur", "Keyboard", "Perizinan", "Tampilan", "Tools")
                                     var menuOrder by remember { mutableStateOf(run {
-                                        val savedIds = loadAsString(ctx, "config_menu_order", "").split(",").filter { it in defaultMenuOrder }
+                                        val savedIds = loadAsString(ctx, "config_menu_order_v2", "").split(",").filter { it in defaultMenuOrder }
                                         if (savedIds.size == defaultMenuOrder.size) savedIds else defaultMenuOrder
                                     }) }
                                     var menuDragIndex by remember { mutableStateOf<Int?>(null) }
@@ -3371,7 +3371,7 @@ fun LightOSScreen() {
                                                                     val moved = m.removeAt(index)
                                                                     m.add(to, moved)
                                                                     menuOrder = m
-                                                                    saveAsString(ctx, "config_menu_order", menuOrder.joinToString(","))
+                                                                    saveAsString(ctx, "config_menu_order_v2", menuOrder.joinToString(","))
                                                                 }
                                                                 menuSuppressUntil = System.currentTimeMillis() + 300
                                                                 menuDragIndex = null
@@ -3392,6 +3392,7 @@ fun LightOSScreen() {
                                                             "Gestur" -> LpView.ConfigGesture
                                                             "Tools" -> LpView.ConfigTools
                                                             "Keyboard" -> LpView.ConfigKeyboard
+                                                            "Agen" -> LpView.ConfigAgent
                                                             else -> LpView.ConfigAssistant
                                                         }
                                                     }
@@ -4036,307 +4037,10 @@ fun LightOSScreen() {
                                                 } catch (e: Exception) { }
                                             }
                                         }
-                                        item { SettingsSectionLabel("Bola Melayang", settingsSp, appFont, pageW) }
                                         item {
-                                            SettingsToggleRow("Bola AI Melayang", if (floatBubble) "Aktif" else "Mati", floatBubble, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                val wantOn = !floatBubble
-                                                if (wantOn && !Settings.canDrawOverlays(ctx)) {
-                                                    try {
-                                                        val pi = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                        ctx.startActivity(pi)
-                                                        setStrip("Izinkan tampil di atas aplikasi lain, lalu aktifkan lagi")
-                                                    } catch (e: Exception) { setStrip("Tidak bisa membuka pengaturan izin") }
-                                                } else {
-                                                    floatBubble = wantOn
-                                                    saveAsBool(ctx, "as_float_bubble", wantOn)
-                                                    if (wantOn) {
-                                                        com.letmemidd.lightos.FloatingAi.start(ctx)
-                                                        setStrip("Bola AI melayang aktif")
-                                                    } else {
-                                                        com.letmemidd.lightos.FloatingAi.stop(ctx)
-                                                        setStrip("Bola AI melayang mati")
-                                                    }
-                                                }
+                                            SettingsToggleRow("Agen", "Buka ›", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                view = LpView.ConfigAgent
                                             }
-                                        }
-                                        item {
-                                            SettingsNoteRow("Bola AI adalah tombol AI yang melayang di atas aplikasi lain. Tahan lalu seret untuk memindahkan; sekali ketuk membuka panel AI LightOS. Membutuhkan izin “Tampilkan di atas aplikasi lain”.", settingsSp, appFont, pageW)
-                                        }
-                                        item {
-                                            SettingsToggleRow("Panel AI (uji sekarang)", "Buka panel", com.letmemidd.lightos.FloatingAi.canShow(ctx), settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                if (com.letmemidd.lightos.FloatingAi.canShow(ctx)) {
-                                                    com.letmemidd.lightos.FloatingAi.showPanel(ctx)
-                                                    setStrip("Panel AI dibuka")
-                                                } else {
-                                                    try {
-                                                        val pi = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                        ctx.startActivity(pi)
-                                                        setStrip("Izinkan tampil di atas aplikasi lain, lalu aktifkan Bola AI")
-                                                    } catch (e: Exception) { setStrip("Tidak bisa membuka pengaturan izin") }
-                                                }
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Tile Panel AI (QS)", "Tambahkan", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                Toast.makeText(ctx, "Ubin \u201cPanel AI LightOS\u201d bisa ditambahkan dari editor ubin Pengaturan Cepat (ikon pensil setelah tarik panel ke bawah dua kali).", Toast.LENGTH_LONG).show()
-                                            }
-                                        }
-                                        item {
-                                            SettingsNoteRow("GT Trigger (GT 30 Pro): buka Pengaturan GT Trigger, pilih aksi kustom / slot aplikasi pihak ketiga, lalu pilih shortcut \u201cPanel AI\u201d LightOS (tekan lama ikon LightOS untuk melihatnya). Hasilnya sama seperti ketukan pada Bola AI: panel tampil di atas aplikasi yang sedang dibuka. Bola AI harus aktif (izin tampil di atas aplikasi lain).", settingsSp, appFont, pageW)
-                                        }
-                                        item { SettingsSectionLabel("Briefing & Jadwal", settingsSp, appFont, pageW) }
-                                        item {
-                                            SettingsToggleRow("Riwayat Tugas", if (historyOn) "Aktif" else "Mati", historyOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                historyOn = !historyOn
-                                                saveAsBool(ctx, "task_history_on", historyOn)
-                                                if (!historyOn) {
-                                                    TaskHistory.clear(ctx)
-                                                    taskHistory = emptyList()
-                                                    setStrip("Riwayat tugas dimatikan dan dihapus")
-                                                } else {
-                                                    setStrip("Riwayat tugas aktif")
-                                                }
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Briefing Pagi", if (briefingOn) "Aktif" else "Mati", briefingOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                briefingOn = !briefingOn
-                                                saveAsBool(ctx, "briefing_on", briefingOn)
-                                                if (briefingOn) {
-                                                    com.letmemidd.lightos.AgentSchedules.rescheduleBriefing(ctx)
-                                                    setStrip("Briefing aktif — berikutnya " + ScheduleUiHints.nextBriefingLabel(ctx))
-                                                } else {
-                                                    com.letmemidd.lightos.AgentSchedules.cancelBriefing(ctx)
-                                                    setStrip("Briefing pagi mati")
-                                                }
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Waktu Briefing", briefingTime, true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                val times = listOf("05:00", "06:00", "07:00", "08:00")
-                                                briefingTime = times[(times.indexOf(briefingTime) + 1) % times.size]
-                                                saveAsString(ctx, "briefing_time", briefingTime)
-                                                if (briefingOn) com.letmemidd.lightos.AgentSchedules.rescheduleBriefing(ctx)
-                                                setStrip("Waktu briefing " + briefingTime)
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Berita di Briefing", if (briefingNews) "Aktif" else "Mati", briefingNews, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                briefingNews = !briefingNews
-                                                saveAsBool(ctx, "briefing_news", briefingNews)
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Suara Briefing Offline", if (briefingVoice) "Aktif" else "Mati", briefingVoice, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                briefingVoice = !briefingVoice
-                                                saveAsBool(ctx, "briefing_voice", briefingVoice)
-                                                if (briefingVoice && !OwnTts.isReady(ctx)) {
-                                                    setStrip("Suara offline belum diunduh — briefing tetap tampil sebagai notifikasi")
-                                                }
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Jalankan Briefing Sekarang", "Jalankan", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                com.letmemidd.lightos.AgentSchedules.enqueueBriefingNow(ctx, true)
-                                                setStrip("Briefing disusun — hasilnya masuk sebagai notifikasi")
-                                            }
-                                        }
-                                        item {
-                                            SettingsNoteRow("Briefing berisi jadwal hari ini, notifikasi terakhir, dan (bila aktif) berita terkini plus subjek email terbaru. Jadwal butuh izin Kalender. Jadwal tetap berjalan tanpa izin alarm tepat waktu, hanya kurang presisi.", settingsSp, appFont, pageW)
-                                        }
-                                        item { SettingsSectionLabel("Pemantau Web", settingsSp, appFont, pageW) }
-                                        item {
-                                            SettingsToggleRow("Pemantau Web Aktif", if (watchOn) "Aktif" else "Mati", watchOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                watchOn = !watchOn
-                                                saveAsBool(ctx, "watch_on", watchOn)
-                                                com.letmemidd.lightos.AgentSchedules.setWatcherEnabled(ctx, watchOn)
-                                                setStrip(if (watchOn) "Pemantau web aktif (cek ±1 jam saat online)" else "Pemantau web mati")
-                                            }
-                                        }
-                                        item {
-                                            Row(Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                BasicTextField(
-                                                    value = watchQuery,
-                                                    onValueChange = { watchQuery = it },
-                                                    singleLine = true,
-                                                    textStyle = TextStyle(color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont),
-                                                    modifier = Modifier.weight(1f)
-                                                        .clip(RoundedCornerShape(50))
-                                                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
-                                                        .background(Color.White.copy(alpha = 0.06f))
-                                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                                    decorationBox = { inner ->
-                                                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                                                            if (watchQuery.isEmpty()) {
-                                                                Text("Yang dipantau, mis. harga emas hari ini", color = GrayDim, fontSize = settingsSp.sp, fontFamily = appFont, maxLines = 1)
-                                                            }
-                                                            inner()
-                                                        }
-                                                    }
-                                                )
-                                                Spacer(Modifier.width(8.dp))
-                                                Box(
-                                                    Modifier.clip(RoundedCornerShape(50))
-                                                        .background(Color.White)
-                                                        .clickable {
-                                                            if (watchQuery.isBlank()) {
-                                                                setStrip("Isi yang mau dipantau dulu")
-                                                            } else {
-                                                                watchItems = WebWatchStore.add(ctx, watchQuery)
-                                                                watchQuery = ""
-                                                                if (watchOn) com.letmemidd.lightos.AgentSchedules.setWatcherEnabled(ctx, true)
-                                                                setStrip("Pantauan ditambahkan")
-                                                            }
-                                                        }
-                                                        .padding(horizontal = 14.dp, vertical = 9.dp)
-                                                ) {
-                                                    Text("Tambah", color = Color.Black, fontSize = settingsSp.sp, fontWeight = FontWeight.Bold, fontFamily = appFont, maxLines = 1)
-                                                }
-                                            }
-                                        }
-                                        items(watchItems) { q ->
-                                            Row(Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                Text(q, color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.weight(1f), maxLines = 1)
-                                                Text("✕", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.clickable {
-                                                    watchItems = WebWatchStore.remove(ctx, q)
-                                                }.padding(horizontal = 10.dp, vertical = 4.dp))
-                                            }
-                                        }
-                                        item {
-                                            SettingsNoteRow("Pemantau memeriksa hasil teratas tiap pantauan sekitar 1 jam sekali saat online, dan memberi notifikasi hanya bila hasilnya berubah. Maksimal 10 pantauan.", settingsSp, appFont, pageW)
-                                        }
-                                        item { SettingsSectionLabel("Email", settingsSp, appFont, pageW) }
-                                        item {
-                                            SettingsToggleRow("Email Aktif", if (emailOn) "Aktif" else "Mati", emailOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                emailOn = !emailOn
-                                                saveAsBool(ctx, "email_on", emailOn)
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Server Email", when (emailHost) {
-                                                "imap.gmail.com" -> "Gmail"
-                                                "imap-mail.outlook.com" -> "Outlook"
-                                                "imap.mail.yahoo.com" -> "Yahoo"
-                                                else -> "Kustom"
-                                            }, true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                val hosts = listOf("imap.gmail.com", "imap-mail.outlook.com", "imap.mail.yahoo.com")
-                                                val idx = hosts.indexOf(emailHost)
-                                                emailHost = hosts[(idx + 1) % hosts.size]
-                                                saveAsString(ctx, "email_host", emailHost)
-                                            }
-                                        }
-                                        item {
-                                            Row(Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                BasicTextField(
-                                                    value = emailAddr,
-                                                    onValueChange = { emailAddr = it },
-                                                    singleLine = true,
-                                                    textStyle = TextStyle(color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont),
-                                                    modifier = Modifier.fillMaxWidth()
-                                                        .clip(RoundedCornerShape(50))
-                                                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
-                                                        .background(Color.White.copy(alpha = 0.06f))
-                                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                                    decorationBox = { inner ->
-                                                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                                                            if (emailAddr.isEmpty()) {
-                                                                Text("Alamat email, mis. nama@gmail.com", color = GrayDim, fontSize = settingsSp.sp, fontFamily = appFont, maxLines = 1)
-                                                            }
-                                                            inner()
-                                                        }
-                                                    }
-                                                )
-                                            }
-                                        }
-                                        item {
-                                            Row(Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                BasicTextField(
-                                                    value = emailHost,
-                                                    onValueChange = { emailHost = it },
-                                                    singleLine = true,
-                                                    textStyle = TextStyle(color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont),
-                                                    modifier = Modifier.fillMaxWidth()
-                                                        .clip(RoundedCornerShape(50))
-                                                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
-                                                        .background(Color.White.copy(alpha = 0.06f))
-                                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                                    decorationBox = { inner ->
-                                                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                                                            if (emailHost.isEmpty()) {
-                                                                Text("Server IMAP, mis. imap.gmail.com", color = GrayDim, fontSize = settingsSp.sp, fontFamily = appFont, maxLines = 1)
-                                                            }
-                                                            inner()
-                                                        }
-                                                    }
-                                                )
-                                            }
-                                        }
-                                        item {
-                                            Row(Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                BasicTextField(
-                                                    value = emailPw,
-                                                    onValueChange = { emailPw = it },
-                                                    singleLine = true,
-                                                    visualTransformation = PasswordVisualTransformation(),
-                                                    textStyle = TextStyle(color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont),
-                                                    modifier = Modifier.fillMaxWidth()
-                                                        .clip(RoundedCornerShape(50))
-                                                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
-                                                        .background(Color.White.copy(alpha = 0.06f))
-                                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                                    decorationBox = { inner ->
-                                                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                                                            if (emailPw.isEmpty()) {
-                                                                Text(
-                                                                    if (EmailTools.hasPassword(ctx)) "Kata sandi aplikasi (tersimpan — kosongkan bila tetap)" else "Kata sandi aplikasi",
-                                                                    color = GrayDim, fontSize = settingsSp.sp, fontFamily = appFont, maxLines = 1
-                                                                )
-                                                            }
-                                                            inner()
-                                                        }
-                                                    }
-                                                )
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Simpan & Uji Email", "Uji", EmailTools.hasPassword(ctx), settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                EmailTools.saveAccount(ctx, emailAddr, emailHost, 993, emailAddr, emailPw)
-                                                emailPw = ""
-                                                scope.launch {
-                                                    val result = EmailTools.test(ctx)
-                                                    setStrip(result)
-                                                }
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Hapus Akun Email", "Hapus", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                EmailTools.clearAccount(ctx)
-                                                emailAddr = ""
-                                                emailHost = "imap.gmail.com"
-                                                emailPw = ""
-                                                setStrip("Akun email dihapus dari perangkat ini")
-                                            }
-                                        }
-                                        item {
-                                            SettingsNoteRow("Email dibaca lewat IMAP SSL dengan kata sandi aplikasi (Gmail: myaccount.google.com > Keamanan > Kata sandi aplikasi; Outlook/Yahoo serupa). Kata sandi tersimpan terenkripsi di perangkat dan tidak pernah ditampilkan lagi. Perintah: \u201cbaca email\u201d, \u201ccari email tentang rapat\u201d.", settingsSp, appFont, pageW)
-                                        }
-                                        item { SettingsSectionLabel("Mode Guru & Agen Otomatis", settingsSp, appFont, pageW) }
-                                        item {
-                                            SettingsToggleRow("Mode Guru", if (guruOn) "Aktif" else "Mati", guruOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                guruOn = !guruOn
-                                                saveAsBool(ctx, "guru_on", guruOn)
-                                                setStrip(if (guruOn) "Mode Guru aktif — soal, materi, jurnal dibantu dengan format guru" else "Mode Guru mati")
-                                            }
-                                        }
-                                        item {
-                                            SettingsToggleRow("Agen Otomatis", if (autoAgentOn) "Aktif" else "Mati", autoAgentOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                autoAgentOn = !autoAgentOn
-                                                saveAsBool(ctx, "auto_agent_on", autoAgentOn)
-                                                setStrip(if (autoAgentOn) "Agen dipilih otomatis sesuai tugas — Anda tidak perlu memilih agen" else "Agen manual (pakai agen terpilih)")
-                                            }
-                                        }
-                                        item {
-                                            SettingsNoteRow("Dengan Agen Otomatis, Hermes menangani materi/soal/riset/ringkasan, OpenClaw menangani eksekusi aplikasi dan tugas bertahap, OpenBot menangani kontrol perangkat cepat. Bila pengenalan ragu, agen terpilih di halaman Agen yang dipakai. Perintah guru: \u201ccatat jurnal: ...\u201d, \u201cjurnal hari ini\u201d, \u201csimpan soal: ...\u201d, \u201ctampilkan bank soal\u201d, \u201ccari bank soal tentang turunan\u201d. Lampirkan Excel (.xlsx) atau CSV di halaman Agen lalu \u201crekap nilai KKM 75\u201d / \u201crekap absen\u201d; foto tabel juga bisa (OCR). Untuk data siswa (nama+nilai), pertimbangkan Sumber=Lokal.", settingsSp, appFont, pageW)
                                         }
                                         item {
                                             SettingsToggleRow("Keyboard", "Buka ›", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
@@ -4711,6 +4415,352 @@ fun LightOSScreen() {
                                 }
                             }
 
+                            LpView.ConfigAgent -> {
+                                val agent = AGENTS[selectedAgentId] ?: AGENTS["openclaw"] ?: AGENTS.values.first()
+                                Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
+                                    Text(
+                                        "Agen",
+                                        color = Color.White,
+                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
+                                        fontWeight = FontWeight.ExtraLight,
+                                        fontFamily = appFont,
+                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth().clickable { view = LpView.Config }
+                                    )
+                                    Spacer(Modifier.height(previewH * 0.042f))
+                                    LazyColumn(state = settingsListState, modifier = Modifier.fillMaxSize()) {
+                                        item { SettingsSectionLabel("Bola Melayang", settingsSp, appFont, pageW) }
+                                        item {
+                                            SettingsToggleRow("Bola AI Melayang", if (floatBubble) "Aktif" else "Mati", floatBubble, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                val wantOn = !floatBubble
+                                                if (wantOn && !Settings.canDrawOverlays(ctx)) {
+                                                    try {
+                                                        val pi = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        ctx.startActivity(pi)
+                                                        setStrip("Izinkan tampil di atas aplikasi lain, lalu aktifkan lagi")
+                                                    } catch (e: Exception) { setStrip("Tidak bisa membuka pengaturan izin") }
+                                                } else {
+                                                    floatBubble = wantOn
+                                                    saveAsBool(ctx, "as_float_bubble", wantOn)
+                                                    if (wantOn) {
+                                                        com.letmemidd.lightos.FloatingAi.start(ctx)
+                                                        setStrip("Bola AI melayang aktif")
+                                                    } else {
+                                                        com.letmemidd.lightos.FloatingAi.stop(ctx)
+                                                        setStrip("Bola AI melayang mati")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow("Bola AI adalah tombol AI yang melayang di atas aplikasi lain. Tahan lalu seret untuk memindahkan; sekali ketuk membuka panel AI LightOS. Membutuhkan izin “Tampilkan di atas aplikasi lain”.", settingsSp, appFont, pageW)
+                                        }
+                                        item {
+                                            SettingsToggleRow("Panel AI (uji sekarang)", "Buka panel", com.letmemidd.lightos.FloatingAi.canShow(ctx), settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                if (com.letmemidd.lightos.FloatingAi.canShow(ctx)) {
+                                                    com.letmemidd.lightos.FloatingAi.showPanel(ctx)
+                                                    setStrip("Panel AI dibuka")
+                                                } else {
+                                                    try {
+                                                        val pi = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        ctx.startActivity(pi)
+                                                        setStrip("Izinkan tampil di atas aplikasi lain, lalu aktifkan Bola AI")
+                                                    } catch (e: Exception) { setStrip("Tidak bisa membuka pengaturan izin") }
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Tile Panel AI (QS)", "Tambahkan", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                Toast.makeText(ctx, "Ubin \u201cPanel AI LightOS\u201d bisa ditambahkan dari editor ubin Pengaturan Cepat (ikon pensil setelah tarik panel ke bawah dua kali).", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow("GT Trigger (GT 30 Pro): buka Pengaturan GT Trigger, pilih aksi kustom / slot aplikasi pihak ketiga, lalu pilih shortcut \u201cPanel AI\u201d LightOS (tekan lama ikon LightOS untuk melihatnya). Hasilnya sama seperti ketukan pada Bola AI: panel tampil di atas aplikasi yang sedang dibuka. Bola AI harus aktif (izin tampil di atas aplikasi lain).", settingsSp, appFont, pageW)
+                                        }
+                                        item { SettingsSectionLabel("Briefing & Jadwal", settingsSp, appFont, pageW) }
+                                        item {
+                                            SettingsToggleRow("Riwayat Tugas", if (historyOn) "Aktif" else "Mati", historyOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                historyOn = !historyOn
+                                                saveAsBool(ctx, "task_history_on", historyOn)
+                                                if (!historyOn) {
+                                                    TaskHistory.clear(ctx)
+                                                    taskHistory = emptyList()
+                                                    setStrip("Riwayat tugas dimatikan dan dihapus")
+                                                } else {
+                                                    setStrip("Riwayat tugas aktif")
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Briefing Pagi", if (briefingOn) "Aktif" else "Mati", briefingOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                briefingOn = !briefingOn
+                                                saveAsBool(ctx, "briefing_on", briefingOn)
+                                                if (briefingOn) {
+                                                    com.letmemidd.lightos.AgentSchedules.rescheduleBriefing(ctx)
+                                                    setStrip("Briefing aktif — berikutnya " + ScheduleUiHints.nextBriefingLabel(ctx))
+                                                } else {
+                                                    com.letmemidd.lightos.AgentSchedules.cancelBriefing(ctx)
+                                                    setStrip("Briefing pagi mati")
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Waktu Briefing", briefingTime, true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                val times = listOf("05:00", "06:00", "07:00", "08:00")
+                                                briefingTime = times[(times.indexOf(briefingTime) + 1) % times.size]
+                                                saveAsString(ctx, "briefing_time", briefingTime)
+                                                if (briefingOn) com.letmemidd.lightos.AgentSchedules.rescheduleBriefing(ctx)
+                                                setStrip("Waktu briefing " + briefingTime)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Berita di Briefing", if (briefingNews) "Aktif" else "Mati", briefingNews, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                briefingNews = !briefingNews
+                                                saveAsBool(ctx, "briefing_news", briefingNews)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Suara Briefing Offline", if (briefingVoice) "Aktif" else "Mati", briefingVoice, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                briefingVoice = !briefingVoice
+                                                saveAsBool(ctx, "briefing_voice", briefingVoice)
+                                                if (briefingVoice && !OwnTts.isReady(ctx)) {
+                                                    setStrip("Suara offline belum diunduh — briefing tetap tampil sebagai notifikasi")
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Jalankan Briefing Sekarang", "Jalankan", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                com.letmemidd.lightos.AgentSchedules.enqueueBriefingNow(ctx, true)
+                                                setStrip("Briefing disusun — hasilnya masuk sebagai notifikasi")
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow("Briefing berisi jadwal hari ini, notifikasi terakhir, dan (bila aktif) berita terkini plus subjek email terbaru. Jadwal butuh izin Kalender. Jadwal tetap berjalan tanpa izin alarm tepat waktu, hanya kurang presisi.", settingsSp, appFont, pageW)
+                                        }
+                                        item { SettingsSectionLabel("Pemantau Web", settingsSp, appFont, pageW) }
+                                        item {
+                                            SettingsToggleRow("Pemantau Web Aktif", if (watchOn) "Aktif" else "Mati", watchOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                watchOn = !watchOn
+                                                saveAsBool(ctx, "watch_on", watchOn)
+                                                com.letmemidd.lightos.AgentSchedules.setWatcherEnabled(ctx, watchOn)
+                                                setStrip(if (watchOn) "Pemantau web aktif (cek ±1 jam saat online)" else "Pemantau web mati")
+                                            }
+                                        }
+                                        item {
+                                            Row(Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                BasicTextField(
+                                                    value = watchQuery,
+                                                    onValueChange = { watchQuery = it },
+                                                    singleLine = true,
+                                                    textStyle = TextStyle(color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont),
+                                                    modifier = Modifier.weight(1f)
+                                                        .clip(RoundedCornerShape(50))
+                                                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                                                        .background(Color.White.copy(alpha = 0.06f))
+                                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                    decorationBox = { inner ->
+                                                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                                            if (watchQuery.isEmpty()) {
+                                                                Text("Yang dipantau, mis. harga emas hari ini", color = GrayDim, fontSize = settingsSp.sp, fontFamily = appFont, maxLines = 1)
+                                                            }
+                                                            inner()
+                                                        }
+                                                    }
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Box(
+                                                    Modifier.clip(RoundedCornerShape(50))
+                                                        .background(Color.White)
+                                                        .clickable {
+                                                            if (watchQuery.isBlank()) {
+                                                                setStrip("Isi yang mau dipantau dulu")
+                                                            } else {
+                                                                watchItems = WebWatchStore.add(ctx, watchQuery)
+                                                                watchQuery = ""
+                                                                if (watchOn) com.letmemidd.lightos.AgentSchedules.setWatcherEnabled(ctx, true)
+                                                                setStrip("Pantauan ditambahkan")
+                                                            }
+                                                        }
+                                                        .padding(horizontal = 14.dp, vertical = 9.dp)
+                                                ) {
+                                                    Text("Tambah", color = Color.Black, fontSize = settingsSp.sp, fontWeight = FontWeight.Bold, fontFamily = appFont, maxLines = 1)
+                                                }
+                                            }
+                                        }
+                                        items(watchItems) { q ->
+                                            Row(Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Text(q, color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.weight(1f), maxLines = 1)
+                                                Text("✕", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.clickable {
+                                                    watchItems = WebWatchStore.remove(ctx, q)
+                                                }.padding(horizontal = 10.dp, vertical = 4.dp))
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow("Pemantau memeriksa hasil teratas tiap pantauan sekitar 1 jam sekali saat online, dan memberi notifikasi hanya bila hasilnya berubah. Maksimal 10 pantauan.", settingsSp, appFont, pageW)
+                                        }
+                                        item { SettingsSectionLabel("Email", settingsSp, appFont, pageW) }
+                                        item {
+                                            SettingsToggleRow("Email Aktif", if (emailOn) "Aktif" else "Mati", emailOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                emailOn = !emailOn
+                                                saveAsBool(ctx, "email_on", emailOn)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Server Email", when (emailHost) {
+                                                "imap.gmail.com" -> "Gmail"
+                                                "imap-mail.outlook.com" -> "Outlook"
+                                                "imap.mail.yahoo.com" -> "Yahoo"
+                                                else -> "Kustom"
+                                            }, true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                val hosts = listOf("imap.gmail.com", "imap-mail.outlook.com", "imap.mail.yahoo.com")
+                                                val idx = hosts.indexOf(emailHost)
+                                                emailHost = hosts[(idx + 1) % hosts.size]
+                                                saveAsString(ctx, "email_host", emailHost)
+                                            }
+                                        }
+                                        item {
+                                            Row(Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                BasicTextField(
+                                                    value = emailAddr,
+                                                    onValueChange = { emailAddr = it },
+                                                    singleLine = true,
+                                                    textStyle = TextStyle(color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                        .clip(RoundedCornerShape(50))
+                                                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                                                        .background(Color.White.copy(alpha = 0.06f))
+                                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                    decorationBox = { inner ->
+                                                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                                            if (emailAddr.isEmpty()) {
+                                                                Text("Alamat email, mis. nama@gmail.com", color = GrayDim, fontSize = settingsSp.sp, fontFamily = appFont, maxLines = 1)
+                                                            }
+                                                            inner()
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        item {
+                                            Row(Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                BasicTextField(
+                                                    value = emailHost,
+                                                    onValueChange = { emailHost = it },
+                                                    singleLine = true,
+                                                    textStyle = TextStyle(color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                        .clip(RoundedCornerShape(50))
+                                                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                                                        .background(Color.White.copy(alpha = 0.06f))
+                                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                    decorationBox = { inner ->
+                                                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                                            if (emailHost.isEmpty()) {
+                                                                Text("Server IMAP, mis. imap.gmail.com", color = GrayDim, fontSize = settingsSp.sp, fontFamily = appFont, maxLines = 1)
+                                                            }
+                                                            inner()
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        item {
+                                            Row(Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                BasicTextField(
+                                                    value = emailPw,
+                                                    onValueChange = { emailPw = it },
+                                                    singleLine = true,
+                                                    visualTransformation = PasswordVisualTransformation(),
+                                                    textStyle = TextStyle(color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                        .clip(RoundedCornerShape(50))
+                                                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                                                        .background(Color.White.copy(alpha = 0.06f))
+                                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                    decorationBox = { inner ->
+                                                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                                            if (emailPw.isEmpty()) {
+                                                                Text(
+                                                                    if (EmailTools.hasPassword(ctx)) "Kata sandi aplikasi (tersimpan — kosongkan bila tetap)" else "Kata sandi aplikasi",
+                                                                    color = GrayDim, fontSize = settingsSp.sp, fontFamily = appFont, maxLines = 1
+                                                                )
+                                                            }
+                                                            inner()
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Simpan & Uji Email", "Uji", EmailTools.hasPassword(ctx), settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                EmailTools.saveAccount(ctx, emailAddr, emailHost, 993, emailAddr, emailPw)
+                                                emailPw = ""
+                                                scope.launch {
+                                                    val result = EmailTools.test(ctx)
+                                                    setStrip(result)
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Hapus Akun Email", "Hapus", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                EmailTools.clearAccount(ctx)
+                                                emailAddr = ""
+                                                emailHost = "imap.gmail.com"
+                                                emailPw = ""
+                                                setStrip("Akun email dihapus dari perangkat ini")
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow("Email dibaca lewat IMAP SSL dengan kata sandi aplikasi (Gmail: myaccount.google.com > Keamanan > Kata sandi aplikasi; Outlook/Yahoo serupa). Kata sandi tersimpan terenkripsi di perangkat dan tidak pernah ditampilkan lagi. Perintah: \u201cbaca email\u201d, \u201ccari email tentang rapat\u201d.", settingsSp, appFont, pageW)
+                                        }
+                                        item { SettingsSectionLabel("Mode Guru & Agen Otomatis", settingsSp, appFont, pageW) }
+                                        item {
+                                            SettingsToggleRow("Mode Guru", if (guruOn) "Aktif" else "Mati", guruOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                guruOn = !guruOn
+                                                saveAsBool(ctx, "guru_on", guruOn)
+                                                setStrip(if (guruOn) "Mode Guru aktif — soal, materi, jurnal dibantu dengan format guru" else "Mode Guru mati")
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Agen Otomatis", if (autoAgentOn) "Aktif" else "Mati", autoAgentOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                autoAgentOn = !autoAgentOn
+                                                saveAsBool(ctx, "auto_agent_on", autoAgentOn)
+                                                setStrip(if (autoAgentOn) "Agen dipilih otomatis sesuai tugas — Anda tidak perlu memilih agen" else "Agen manual (pakai agen terpilih)")
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow("Dengan Agen Otomatis, Hermes menangani materi/soal/riset/ringkasan, OpenClaw menangani eksekusi aplikasi dan tugas bertahap, OpenBot menangani kontrol perangkat cepat. Bila pengenalan ragu, agen terpilih di halaman Agen yang dipakai. Perintah guru: \u201ccatat jurnal: ...\u201d, \u201cjurnal hari ini\u201d, \u201csimpan soal: ...\u201d, \u201ctampilkan bank soal\u201d, \u201ccari bank soal tentang turunan\u201d. Lampirkan Excel (.xlsx) atau CSV di halaman Agen lalu \u201crekap nilai KKM 75\u201d / \u201crekap absen\u201d; foto tabel juga bisa (OCR). Untuk data siswa (nama+nilai), pertimbangkan Sumber=Lokal.", settingsSp, appFont, pageW)
+                                        }
+                                        item { SettingsSectionLabel("Kunci Profil Agen", settingsSp, appFont, pageW) }
+                                        item {
+                                            SettingsNoteRow("Profil aktif: " + agent.name + ". Mati = agen ini tidak boleh memakainya sama sekali, juga tidak lewat rencana AI. Ganti agen aktif di halaman Agen.", settingsSp, appFont, pageW)
+                                        }
+                                        item {
+                                            Column(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f)) {
+                                                val lockRow: @Composable (String, Boolean, (Boolean) -> Unit) -> Unit = { label, on, setOn ->
+                                                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(label, color = Color.White, fontSize = (previewH.value * 0.03f * fontScaleFix).sp, fontFamily = appFont, modifier = Modifier.weight(1f))
+                                                        Box(
+                                                            Modifier.clip(RoundedCornerShape(50))
+                                                                .background(if (on) Color.White else Color.Transparent)
+                                                                .border(1.dp, if (on) Color.White else Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                                                .clickable { setOn(!on) }
+                                                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                                                        ) {
+                                                            Text(if (on) "Aktif" else "Mati", color = if (on) Color.Black else Color.White, fontSize = (previewH.value * 0.028f * fontScaleFix).sp, fontWeight = FontWeight.Bold, fontFamily = appFont, maxLines = 1)
+                                                        }
+                                                    }
+                                                }
+                                                lockRow("Aksi layar (baca/ketuk/ketik)", lockLayar) { v -> lockLayar = v; AgentProfiles.setLocked(ctx, agent.id, "layar", !v) }
+                                                lockRow("Riset web", lockWeb) { v -> lockWeb = v; AgentProfiles.setLocked(ctx, agent.id, "web", !v) }
+                                                lockRow("Draf balasan", lockKirim) { v -> lockKirim = v; AgentProfiles.setLocked(ctx, agent.id, "kirim", !v) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             LpView.AiFull -> {
                                 Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f, start = pageW * 0.0474f, end = pageW * 0.0474f)) {
                                     Box(Modifier.fillMaxWidth()) {
@@ -5050,27 +5100,6 @@ fun LightOSScreen() {
                                             fontFamily = appFont,
                                             modifier = Modifier.fillMaxWidth()
                                         )
-                                        val lockRow: @Composable (String, Boolean, (Boolean) -> Unit) -> Unit = { label, on, setOn ->
-                                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                Text(label, color = Color.White, fontSize = (previewH.value * 0.03f * fontScaleFix).sp, fontFamily = appFont, modifier = Modifier.weight(1f))
-                                                Box(
-                                                    Modifier.clip(RoundedCornerShape(50))
-                                                        .background(if (on) Color.White else Color.Transparent)
-                                                        .border(1.dp, if (on) Color.White else Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
-                                                        .clickable { setOn(!on) }
-                                                        .padding(horizontal = 14.dp, vertical = 7.dp)
-                                                ) {
-                                                    Text(if (on) "Aktif" else "Mati", color = if (on) Color.Black else Color.White, fontSize = (previewH.value * 0.028f * fontScaleFix).sp, fontWeight = FontWeight.Bold, fontFamily = appFont, maxLines = 1)
-                                                }
-                                            }
-                                        }
-                                        Spacer(Modifier.height(10.dp))
-                                        Text("Kunci profil " + agent.name, color = GrayText, fontSize = (previewH.value * 0.03f * fontScaleFix).sp, fontFamily = appFont, modifier = Modifier.fillMaxWidth())
-                                        Spacer(Modifier.height(2.dp))
-                                        Text("Mati = agen ini tidak boleh memakainya sama sekali, juga tidak lewat rencana AI.", color = GrayDim, fontSize = (previewH.value * 0.027f * fontScaleFix).sp, fontFamily = appFont, modifier = Modifier.fillMaxWidth())
-                                        lockRow("Aksi layar (baca/ketuk/ketik)", lockLayar) { v -> lockLayar = v; AgentProfiles.setLocked(ctx, agent.id, "layar", !v) }
-                                        lockRow("Riset web", lockWeb) { v -> lockWeb = v; AgentProfiles.setLocked(ctx, agent.id, "web", !v) }
-                                        lockRow("Draf balasan", lockKirim) { v -> lockKirim = v; AgentProfiles.setLocked(ctx, agent.id, "kirim", !v) }
                                         Spacer(Modifier.height(8.dp))
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                             Box(
