@@ -107,7 +107,6 @@ class AgentToolsTest {
     }
 
     @Test
-    @Test
     fun agentChainPrefixParses() {
         val a = AgentCore.parse("kerjakan berantai: cari harga emas lalu catat hasilnya")
         assertTrue(a is AgentAction.AgentChain)
@@ -127,6 +126,7 @@ class AgentToolsTest {
         assertFalse(AgentCore.parse("buka gmail") is AgentAction.EmailList)
     }
 
+    @Test
     fun plannerHintsAreAgentSpecific() {
         assertTrue(AgentProfiles.plannerHint("openclaw")!!.contains("operator"))
         assertTrue(AgentProfiles.plannerHint("hermes")!!.contains("perencana"))
