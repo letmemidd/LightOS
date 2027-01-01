@@ -145,7 +145,7 @@ class LightKeyboardService : InputMethodService() {
 
     private fun installOwnersOnImeWindow(owners: ImeOwners) {
         try {
-            val decor = window?.decorView ?: return
+            val decor = window?.window?.decorView ?: return
             decor.setViewTreeLifecycleOwner(owners)
             decor.setViewTreeSavedStateRegistryOwner(owners)
             decor.setViewTreeViewModelStoreOwner(owners)
@@ -156,7 +156,7 @@ class LightKeyboardService : InputMethodService() {
     override fun onDestroy() {
         hideFloating()
         try {
-            val decor = window?.decorView
+            val decor = window?.window?.decorView
             decor?.setViewTreeLifecycleOwner(null)
             decor?.setViewTreeSavedStateRegistryOwner(null)
             decor?.setViewTreeViewModelStoreOwner(null)
