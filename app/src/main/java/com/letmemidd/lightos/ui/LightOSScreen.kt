@@ -100,9 +100,12 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -1112,6 +1115,14 @@ fun LightOSScreen() {
     var kbPrevPrevWord by remember { mutableStateOf("") }
     var kbLastChar by remember { mutableStateOf(' ') }
     var kbSentenceStart by remember { mutableStateOf(true) }
+    var kbThemeLight by remember { mutableStateOf(loadAsBool(ctx, "kb_theme_light", false)) }
+    var kbFontScale by remember { mutableStateOf(loadAsFloat(ctx, "kb_font_scale", 1f)) }
+    var kbSound by remember { mutableStateOf(loadAsBool(ctx, "kb_sound", false)) }
+    var kbVibrate by remember { mutableStateOf(loadAsBool(ctx, "kb_vibrate", false)) }
+    var kbSnippets by remember { mutableStateOf(KbSnippets.load(ctx)) }
+    var kbSnippetDialog by remember { mutableStateOf(false) }
+    var kbSnippetDraft by remember { mutableStateOf("") }
+    var kbUndoStack by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
     LaunchedEffect(kbOn, view) {
         if (kbOn && (view == LpView.AiFull || view == LpView.Agent)) kbVisible = true
     }
@@ -1223,6 +1234,7 @@ fun LightOSScreen() {
             val before = full.substring(0, aiInput.selection.min)
             val after = full.substring(aiInput.selection.max)
             val b = KbSuggest.replaceLastWord(before, "")
+            kbPushUndo()
             kbSetText(b + after, b.length)
         }
         kbCurWord = ""
@@ -1231,6 +1243,7 @@ fun LightOSScreen() {
 
     fun kbAcceptCorrection() {
         val corr = kbPendingCorr ?: return
+        kbPushUndo()
         val full = aiInput.text
         val before = full.substring(0, aiInput.selection.min)
         val after = full.substring(aiInput.selection.max)
@@ -1246,6 +1259,20 @@ fun LightOSScreen() {
         kbCurWord = ""
         kbLastChar = ' '
         kbSentenceStart = false
+    }
+
+    fun kbPushUndo() {
+        val snap = aiInput.text to aiInput.selection.min
+        kbUndoStack = (kbUndoStack + snap).takeLast(20)
+    }
+
+    fun kbDoUndo() {
+        if (kbUndoStack.isEmpty()) return
+        val (text, cursor) = kbUndoStack.last()
+        kbUndoStack = kbUndoStack.dropLast(1)
+        kbPendingCorr = null
+        kbSetText(text, cursor)
+        kbResetTracker(text.substring(0, cursor.coerceIn(0, text.length)))
     }
 
     fun kbMoveCursor(delta: Int) {
@@ -1277,6 +1304,36 @@ fun LightOSScreen() {
                 setStrip("Gagal mengimpor kata terpelajar")
             }
         }
+    }
+
+    if (kbSnippetDialog) {
+        AlertDialog(
+            onDismissRequest = { kbSnippetDialog = false },
+            title = { Text("Frasa Cepat Baru") },
+            text = {
+                OutlinedTextField(
+                    value = kbSnippetDraft,
+                    onValueChange = { kbSnippetDraft = it },
+                    singleLine = true,
+                    label = { Text("mis. Terima kasih, Pak/Bu") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (KbSnippets.add(ctx, kbSnippetDraft)) {
+                        kbSnippets = KbSnippets.load(ctx)
+                        kbSnippetDialog = false
+                        kbSnippetDraft = ""
+                        setStrip("Frasa cepat ditambahkan")
+                    } else {
+                        setStrip("Frasa tidak ditambahkan: kosong, duplikat, atau terlalu panjang")
+                    }
+                }) { Text("Simpan") }
+            },
+            dismissButton = {
+                TextButton(onClick = { kbSnippetDialog = false }) { Text("Batal") }
+            }
+        )
     }
 
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
@@ -4352,6 +4409,47 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
+                                            SettingsToggleRow("Tema Keyboard", if (kbThemeLight) "Terang" else "Gelap", kbThemeLight, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbThemeLight = !kbThemeLight
+                                                saveAsBool(ctx, "kb_theme_light", kbThemeLight)
+                                                setStrip(if (kbThemeLight) "Tema keyboard terang" else "Tema keyboard gelap")
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow(
+                                                "Ukuran Huruf Tombol",
+                                                when { kbFontScale < 0.95f -> "Kecil"; kbFontScale > 1.1f -> "Besar"; else -> "Normal" },
+                                                kbFontScale != 1f, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f
+                                            ) {
+                                                kbFontScale = when { kbFontScale < 0.95f -> 1f; kbFontScale < 1.1f -> 1.25f; else -> 0.85f }
+                                                saveAsFloat(ctx, "kb_font_scale", kbFontScale)
+                                                setStrip("Ukuran huruf tombol diubah")
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Suara Klik", if (kbSound) "Aktif" else "Mati", kbSound, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbSound = !kbSound
+                                                saveAsBool(ctx, "kb_sound", kbSound)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Getaran Tombol", if (kbVibrate) "Aktif" else "Mati", kbVibrate, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbVibrate = !kbVibrate
+                                                saveAsBool(ctx, "kb_vibrate", kbVibrate)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Frasa Cepat", "${kbSnippets.size} frasa", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbSnippetDialog = true
+                                            }
+                                        }
+                                        item {
+                                            SettingsNoteRow(
+                                                "Frasa cepat: " + kbSnippets.joinToString(" · ").ifEmpty { "(belum ada — tambahkan frasa lewat baris di atas; muncul sebagai chip di keyboard, tekan lama chip untuk menghapusnya)" },
+                                                settingsSp, appFont, pageW
+                                            )
+                                        }
+                                        item {
                                             SettingsToggleRow(
                                                 "Hapus Kata Terpelajar",
                                                 if (kbClearArmed) "Tap lagi!" else "${kbLearnedWords.size} kata",
@@ -5377,6 +5475,7 @@ fun LightOSScreen() {
                         onInsert = { t -> kbTypeInsert(t) },
                         onBackspace = {
                             kbPendingCorr = null
+                            if (aiInput.text.isNotEmpty()) kbPushUndo()
                             val fullText = aiInput.text
                             val s0 = aiInput.selection.min
                             val s1 = aiInput.selection.max
@@ -5405,6 +5504,7 @@ fun LightOSScreen() {
                                 val fullText = aiInput.text
                                 val b0 = fullText.substring(0, aiInput.selection.min)
                                 val a0 = fullText.substring(aiInput.selection.max)
+                                kbPushUndo()
                                 val nb = KbSuggest.replaceLastWord(b0, w) + " "
                                 kbSetText(nb + a0, nb.length)
                                 kbCurWord = ""
@@ -5416,7 +5516,16 @@ fun LightOSScreen() {
                         onGlidePreview = if (kbGlide) ({ kbGlidePreview = it ?: "" }) else null,
                         onCursorLeft = { kbMoveCursor(-1) },
                         onCursorRight = { kbMoveCursor(1) },
-                        oneHandMode = kbOneHand
+                        oneHandMode = kbOneHand,
+                        lightTheme = kbThemeLight,
+                        fontScale = kbFontScale,
+                        onUndo = { kbDoUndo() },
+                        snippets = kbSnippets,
+                        onSnippet = { kbTypeInsert(it) },
+                        onSnippetRemove = { snip ->
+                            KbSnippets.remove(ctx, snip)
+                            kbSnippets = KbSnippets.load(ctx)
+                        }
                     )
                 }
                 if (screenOff) {
