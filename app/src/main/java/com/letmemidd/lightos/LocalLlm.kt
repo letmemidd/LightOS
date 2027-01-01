@@ -299,11 +299,12 @@ object LocalLlm {
         prompt: String,
         onChunk: (String) -> Unit
     ) {
-        // NOTE: topK/topP/temperature are currently unused on-device: the
-        // ConversationConfig SamplerConfig path killed native conversation
-        // creation on the target device in every earlier backend trial, so
-        // decoding stays at engine defaults locally (cloud calls do send
-        // the temperature). Revisit only with device-verified evidence.
+        // Sampler experiment (v1.2.50): topK/topP/temperature (the
+        // Kreativitas setting) are now passed to ConversationConfig —
+        // guarded by a persisted attempt flag: if the process dies while
+        // a sampler conversation is in use, the next launch disqualifies
+        // the sampler permanently and falls back to engine defaults.
+        // Java-level creation failures retry once without the sampler.
         withContext(Dispatchers.IO) {
             probe(ctx, "tahap: generate mulai")
             val model = selectedModel(ctx)
@@ -319,7 +320,21 @@ object LocalLlm {
                 conversationChars = 0L
                 probe(ctx, "tahap: conversation direset (batas konteks perkiraan)")
             }
-            val key = systemInstruction
+            // Sampler self-heal: a leftover attempt flag means the previous
+            // process ended (a native crash cannot be caught in Java) while
+            // a sampler-enabled conversation was in use — disqualify the
+            // sampler permanently. Cleared after every successful send.
+            val llmPrefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (!llmPrefs.getBoolean("sampler_dead", false) && llmPrefs.getBoolean("sampler_attempt", false)) {
+                llmPrefs.edit().putBoolean("sampler_attempt", false).putBoolean("sampler_dead", true).apply()
+                probe(ctx, "sampler: percobaan sebelumnya tidak selesai (kemungkinan crash) — sampler dinonaktifkan permanen")
+            }
+            val useSampler = !llmPrefs.getBoolean("sampler_dead", false)
+            val key = if (useSampler) {
+                systemInstruction + "\n[sampler:" + topK + "," + topP + "," + temperature + "]"
+            } else {
+                systemInstruction
+            }
             if (conversation == null || conversationKey != key) {
                 try {
                     conversation?.close()
@@ -334,21 +349,39 @@ object LocalLlm {
                 // v1.2.26 the first send also carries NO injected system
                 // text (see below): v1.2.25 still died before the first
                 // token even with the injection (sysChars=339 userChars=2).
-                probe(ctx, "tahap: sebelum createConversation(native)")
+                probe(ctx, "tahap: sebelum createConversation(native) sampler=" + useSampler)
+                if (useSampler) {
+                    // Mark BEFORE the native call: if the process dies
+                    // inside it, the flag survives on disk and the next
+                    // launch disables the sampler for good (self-heal).
+                    llmPrefs.edit().putBoolean("sampler_attempt", true).apply()
+                }
                 try {
                     // Thinking OFF (v1.2.30): with thinking enabled the
                     // model burned most of its budget (and wall-clock)
                     // generating reasoning the UI then stripped, leaving
                     // slow, odd final answers.
-                    conversation = eng.createConversation(
-                        ConversationConfig(
-                            thinkingConfig = ThinkingConfig(enableThinking = false)
-                        )
+                    conversation = createConversationOnce(
+                        eng,
+                        if (useSampler) Triple(topK, topP, temperature) else null
                     )
                 } catch (t: Throwable) {
-                    conversation = null
-                    conversationKey = ""
-                    throw IllegalStateException("Percakapan model gagal dibuat: " + (t.message ?: t.javaClass.simpleName), t)
+                    if (!useSampler) {
+                        conversation = null
+                        conversationKey = ""
+                        throw IllegalStateException("Percakapan model gagal dibuat: " + (t.message ?: t.javaClass.simpleName), t)
+                    }
+                    // Java-level failure with the sampler: disqualify it
+                    // and retry once without so the user still gets served.
+                    llmPrefs.edit().putBoolean("sampler_attempt", false).putBoolean("sampler_dead", true).apply()
+                    probe(ctx, "sampler: createConversation DENGAN sampler gagal (" + (t.message ?: t.javaClass.simpleName) + ") — ulangi tanpa sampler")
+                    try {
+                        conversation = createConversationOnce(eng, null)
+                    } catch (t2: Throwable) {
+                        conversation = null
+                        conversationKey = ""
+                        throw IllegalStateException("Percakapan model gagal dibuat: " + (t2.message ?: t2.javaClass.simpleName), t2)
+                    }
                 }
                 probe(ctx, "tahap: sesudah createConversation, sysChars=" + systemInstruction.length + " userChars=" + prompt.length)
                 conversationKey = key
@@ -404,8 +437,30 @@ object LocalLlm {
             // first send dies, the next attempt must re-inject it.
             injectedKey = conversationKey
             conversationChars += toSend.length
+            // Generation succeeded: the sampler (if attempted) is proven
+            // safe for this conversation — clear the attempt flag.
+            llmPrefs.edit().putBoolean("sampler_attempt", false).apply()
             probe(ctx, "tahap: sendMessageStream selesai")
             clearProbe(ctx)
+        }
+    }
+
+    private fun createConversationOnce(eng: Engine, sampler: Triple<Int, Double, Double>?): Conversation {
+        // Thinking OFF (v1.2.30) in both variants.
+        val thinking = ThinkingConfig(enableThinking = false)
+        return if (sampler == null) {
+            eng.createConversation(ConversationConfig(thinkingConfig = thinking))
+        } else {
+            eng.createConversation(
+                ConversationConfig(
+                    samplerConfig = SamplerConfig(
+                        topK = sampler.first.coerceAtLeast(1),
+                        topP = sampler.second.coerceIn(0.0, 1.0),
+                        temperature = sampler.third.coerceAtLeast(0.0)
+                    ),
+                    thinkingConfig = thinking
+                )
+            )
         }
     }
 
