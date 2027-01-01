@@ -165,7 +165,7 @@ class AgentToolsTest {
             "Dewi | 80 | Hadir\n" +
             "Eko | 40 | Alpa"
         val out = GradeRecap.compute(sheet, 75)
-        assertTrue(out.contains("5 baris")
+        assertTrue(out.contains("5 baris"))
         assertTrue(out.contains("Rata-rata: 69"))
         assertTrue(out.contains("Median: 75"))
         assertTrue(out.contains("Tuntas (≥ 75): 3"))
