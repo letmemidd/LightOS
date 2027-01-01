@@ -1138,7 +1138,7 @@ fun LightOSScreen() {
     var kbVisible by remember { mutableStateOf(false) }
     var aiInputFocused by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
-    var kbSysFloating by remember { mutableStateOf(loadAsBool(ctx, "kb_sys_floating", false)) }
+    var kbSysFloating by remember { mutableStateOf(loadAsBool(ctx, "kb_sys_floating", true)) }
     var kbPreview by remember { mutableStateOf(loadAsBool(ctx, "kb_preview", true)) }
     var kbAutocorrect by remember { mutableStateOf(loadAsBool(ctx, "kb_autocorrect", false)) }
     var kbGlide by remember { mutableStateOf(loadAsBool(ctx, "kb_glide", true)) }
