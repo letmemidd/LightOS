@@ -3855,7 +3855,7 @@ fun LightOSScreen() {
                             }
 
                             LpView.Agent -> {
-                                val agent = AGENTS[selectedAgentId] ?: AGENTS["openclaw"]
+                                val agent = AGENTS[selectedAgentId] ?: AGENTS["openclaw"] ?: AGENTS.values.first()
                                 Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f, start = pageW * 0.0474f, end = pageW * 0.0474f)) {
                                     Text(
                                         "Agen",
