@@ -730,6 +730,11 @@ private fun asSamplerFor(temp: String): Triple<Int, Double, Double> = samplerFor
 
 private fun stripAsThinking(text: String): String = stripModelThinking(text)
 
+/** Bridges voice-result callbacks (defined before onSendText) to the send action. */
+private object MicAutoSend {
+    var handler: (() -> Unit)? = null
+}
+
 private val GrayText = Color(0xFFA1A1AA)
 private val GrayDim = Color(0xFF71717A)
 private val GrayQ = Color(0xFF8B8B93)
@@ -1250,7 +1255,10 @@ fun LightOSScreen() {
         aiListening = false
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()?.let { aiInput = it }
+                ?.firstOrNull()?.let {
+                    aiInput = it
+                    MicAutoSend.handler?.invoke()
+                }
         }
     }
 
@@ -1298,7 +1306,10 @@ fun LightOSScreen() {
             override fun onResults(results: Bundle?) {
                 aiListening = false
                 results?.getStringArrayList(RecognizerIntent.EXTRA_RESULTS)
-                    ?.firstOrNull()?.let { aiInput = it }
+                    ?.firstOrNull()?.let {
+                        aiInput = it
+                        MicAutoSend.handler?.invoke()
+                    }
             }
             override fun onPartialResults(partialResults: Bundle?) {
                 partialResults?.getStringArrayList(RecognizerIntent.EXTRA_RESULTS)
@@ -1371,6 +1382,8 @@ fun LightOSScreen() {
                 val text = withContext(Dispatchers.IO) { OwnAsr.transcribe(ctx, samples) }
                 if (text.isNotEmpty()) {
                     aiInput = text
+                    // Same as the floating panel: send right after speaking.
+                    MicAutoSend.handler?.invoke()
                 } else {
                     Toast.makeText(ctx, "Suara tidak dikenali, coba bicara lebih jelas", Toast.LENGTH_SHORT).show()
                 }
@@ -1474,6 +1487,13 @@ fun LightOSScreen() {
                 }
             }
         }
+    }
+
+    // Voice results (own ASR / system recognizer / speech activity) send
+    // immediately once transcribed — same behavior as the floating panel.
+    MicAutoSend.handler = { onSendText() }
+    DisposableEffect(Unit) {
+        onDispose { MicAutoSend.handler = null }
     }
 
     fun openTool(tool: ToolDef) {
@@ -3982,7 +4002,7 @@ fun LightOSScreen() {
                             singleLine = true,
                             textStyle = TextStyle(color = Color.White, fontSize = 11.sp, fontFamily = appFont),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { if (aiBusy) stopAi() else { sendAnimKey++; onSendText() } }),
+                            keyboardActions = KeyboardActions(onSend = { if (aiBusy) stopAi() else if (asrRecording) stopOwnRecording() else if (aiListening) { try { onDeviceRecog?.stopListening() } catch (e: Exception) { } } else { sendAnimKey++; onSendText() } }),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(controlsH)
@@ -3999,7 +4019,7 @@ fun LightOSScreen() {
                                 }
                             }
                         )
-                        SendAiButton(sendAnimKey, controlsH) { if (aiBusy) stopAi() else { sendAnimKey++; onSendText() } }
+                        SendAiButton(sendAnimKey, controlsH) { if (aiBusy) stopAi() else if (asrRecording) stopOwnRecording() else if (aiListening) { try { onDeviceRecog?.stopListening() } catch (e: Exception) { } } else { sendAnimKey++; onSendText() } }
                         SpeakerAiButton(voiceOn, voiceAnimKey, controlsH) {
                             voiceAnimKey++
                             voiceOn = !voiceOn
