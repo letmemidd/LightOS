@@ -261,9 +261,10 @@ class AgentToolsTest {
     fun clipboardHistoryRoundTrips() {
         val clip = com.letmemidd.lightos.ui.KbClip
         val items = listOf("halo dunia", "baris pertama\nbaris kedua", "ketiga")
-        assertEquals(items, clip.decode(clip.encode(items)))
-        assertEquals(emptyList<String>(), clip.decode(""))
-        assertEquals(listOf("satu"), clip.decode(clip.encode(listOf("satu"))))
+        val stamped = items.mapIndexed { i, t -> (1000L + i) to t }
+        assertEquals(stamped, clip.decode(clip.encode(stamped)))
+        assertEquals(emptyList<Pair<Long, String>>(), clip.decode(""))
+        assertEquals(listOf(7L to "satu"), clip.decode(clip.encode(listOf(7L to "satu"))))
     }
 
     @Test
