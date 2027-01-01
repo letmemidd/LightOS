@@ -785,6 +785,19 @@ class LightKeyboardService : InputMethodService() {
         } catch (e: Exception) { }
     }
 
+    private fun selectAllText() {
+        val ic = currentInputConnection ?: return
+        try {
+            if (!ic.performContextMenuAction(android.R.id.selectAll)) {
+                val req = ExtractedTextRequest().apply { token = (SystemClock.uptimeMillis() % 100000).toInt() }
+                val et = ic.getExtractedText(req, 0)
+                if (et != null && et.text != null) {
+                    ic.setSelection(et.startOffset, et.startOffset + et.text.length)
+                }
+            }
+        } catch (e: Exception) { }
+    }
+
     private fun pasteNextHistory() {
         val t = KbClip.next(this)
             ?: clipboardText(this)?.also { KbClip.record(this, it) }
@@ -851,6 +864,8 @@ class LightKeyboardService : InputMethodService() {
             override fun onDeleteWordForward() = deleteWordForward()
             override fun onSwitchLayout(dir: Int) = cycleLayout(dir)
             override fun onOpenSettings() = openLightOS()
+            override fun onTab() = sendKeyCode(KeyEvent.KEYCODE_TAB)
+            override fun onSelectAll() = selectAllText()
             override fun onShowInputMethodPicker() {
                 try {
                     val imm = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager

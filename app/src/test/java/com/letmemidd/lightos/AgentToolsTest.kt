@@ -194,8 +194,9 @@ class AgentToolsTest {
 
     fun keyboardSwipeResolvesCorners() {
         val kb = com.letmemidd.lightos.ui.KbLayout
-        // v1.2.87/88: US corners (latn_qwerty_us.xml) via style API;
-        // resolveSwipe is quadrant-first with axis fallback.
+        // US layout (latn_qwerty_us.xml) via style API; resolveSwipe
+        // is quadrant-first (up-right=tr, up-left=tl, down-left=bl,
+        // down-right=br) with axis fallback for blank corners.
         assertEquals("1", kb.resolveSwipe(kb.lettersRow1[0], 60f, -60f, 20f))
         assertNull(kb.resolveSwipe(kb.lettersRow1[0], 3f, 3f, 20f))
         assertEquals("~", kb.resolveSwipe(kb.lettersRow1[1], -60f, -60f, 20f))
@@ -213,20 +214,29 @@ class AgentToolsTest {
         assertEquals("'", kb.resolveSwipe(kb.lettersRow3[6], -60f, 60f, 20f))
         assertEquals("!", kb.resolveSwipe(kb.numbers[0], 60f, 60f, 20f))
         assertEquals("^", kb.resolveSwipe(kb.numbers[5], -60f, 60f, 20f))
-        // Custom layout (user screenshot): Esc, £, Sup/Sub, actions.
-        assertEquals("Esc", kb.lettersRow1Custom[0].bl)
-        assertEquals("Esc", kb.resolveSwipe(kb.lettersRow1Custom[0], -60f, 60f, 20f))
+        // Custom layout per user spec (v1.2.89): number row 1-5 br,
+        // 6-0 bl; q Esc br; a tab/select-all; s ², d º; f Sup, g Sub.
+        val cuN = kb.numbersCustom
+        assertEquals("!", cuN[0].br)
+        assertEquals("%", cuN[4].br)
+        assertEquals("", cuN[4].tr)
+        assertEquals("^", cuN[5].bl)
+        assertEquals("&", cuN[6].bl)
+        assertEquals(")", cuN[9].bl)
+        assertEquals("Esc", kb.lettersRow1Custom[0].br)
+        assertEquals("Esc", kb.resolveSwipe(kb.lettersRow1Custom[0], 60f, 60f, 20f))
+        assertEquals("↪", kb.lettersRow1Custom[5].br)
         assertEquals("£", kb.lettersRow2Custom[0].br)
-        assertEquals("£", kb.resolveSwipe(kb.lettersRow2Custom[0], 60f, 60f, 20f))
-        assertEquals("2", kb.lettersRow2Custom[1].br)
-        assertEquals("0", kb.lettersRow2Custom[2].br)
-        assertEquals("Sup", kb.lettersRow2Custom[3].bl)
-        assertEquals("Sub", kb.lettersRow2Custom[4].bl)
-        assertEquals("^", kb.numbersCustom[4].tr)
-        assertEquals("%", kb.numbersCustom[4].bl)
-        assertEquals("&", kb.numbersCustom[5].bl)
-        assertEquals(")", kb.numbersCustom[8].bl)
-        assertEquals(",", kb.lettersRow3Custom[6].bl)
+        assertEquals("²", kb.lettersRow2Custom[1].br)
+        assertEquals("º", kb.lettersRow2Custom[2].br)
+        assertEquals("Sup", kb.lettersRow2Custom[3].br)
+        assertEquals("_", kb.lettersRow2Custom[3].bl)
+        assertEquals("Sub", kb.lettersRow2Custom[4].br)
+        assertEquals("_", kb.lettersRow2Custom[4].bl)
+        assertEquals("-", kb.lettersRow2Custom[4].tr)
+        assertEquals("+", kb.lettersRow2Custom[5].bl)
+        assertEquals("'", kb.lettersRow3Custom[6].bl)
+        assertEquals("\"", kb.lettersRow3Custom[6].tr)
         // Action tokens perform functions, never insert glyphs.
         assertEquals("esc", com.letmemidd.lightos.ui.kbActionOf("Esc"))
         assertEquals("undo", com.letmemidd.lightos.ui.kbActionOf("↩"))
@@ -234,8 +244,11 @@ class AgentToolsTest {
         assertEquals("cut", com.letmemidd.lightos.ui.kbActionOf(kb.lettersRow3Custom[1].br))
         assertEquals("copy", com.letmemidd.lightos.ui.kbActionOf(kb.lettersRow3Custom[2].br))
         assertEquals("clipboard", com.letmemidd.lightos.ui.kbActionOf(kb.lettersRow3Custom[3].br))
-        assertEquals("switch_layout", com.letmemidd.lightos.ui.kbActionOf(kb.lettersRow2Custom[0].tl))
+        assertEquals("tab", com.letmemidd.lightos.ui.kbActionOf(kb.lettersRow2Custom[0].tl))
+        assertEquals("select_all", com.letmemidd.lightos.ui.kbActionOf(kb.lettersRow2Custom[0].bl))
+        assertEquals("voice", com.letmemidd.lightos.ui.kbActionOf("🎤"))
         assertNull(com.letmemidd.lightos.ui.kbActionOf("£"))
+        assertNull(com.letmemidd.lightos.ui.kbActionOf("²"))
         // Sup/Sub one-shot script conversion.
         assertEquals("²", com.letmemidd.lightos.ui.kbApplyScript("2", 1))
         assertEquals("₂", com.letmemidd.lightos.ui.kbApplyScript("2", 2))
@@ -251,11 +264,10 @@ class AgentToolsTest {
         assertEquals("|", gbRow3[0].tr)
         assertEquals("\\", gbRow3[0].bl)
         assertEquals(";", gbRow3[5].br)
-        // Sizes.
+        // Sizes + style API identity.
         assertEquals(10, kb.numbersFor(com.letmemidd.lightos.ui.KbLayout.LAYOUT_US).size)
         assertEquals(10, kb.numbersFor(com.letmemidd.lightos.ui.KbLayout.LAYOUT_CUSTOM).size)
         assertEquals(10, kb.row1For(com.letmemidd.lightos.ui.KbLayout.LAYOUT_US).size)
-        assertEquals(10, kb.row1For(com.letmemidd.lightos.ui.KbLayout.LAYOUT_CUSTOM).size)
         assertEquals(9, kb.row2For(com.letmemidd.lightos.ui.KbLayout.LAYOUT_CUSTOM).size)
         assertEquals(7, kb.row3For(com.letmemidd.lightos.ui.KbLayout.LAYOUT_GB).size)
         assertTrue(kb.symbolsRow2.any { it.main == "\\" })

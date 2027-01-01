@@ -1273,6 +1273,10 @@ fun LightOSScreen() {
         } catch (e: Exception) { }
     }
 
+    fun kbSelectAll() {
+        aiInput = aiInput.copy(selection = TextRange(0, aiInput.text.length))
+    }
+
     fun kbCopySelection() {
         val s0 = aiInput.selection.min; val s1 = aiInput.selection.max
         if (s1 <= s0) return
@@ -6076,6 +6080,7 @@ fun LightOSScreen() {
                         onDeleteForward = { kbDeleteForwardChar() },
                         onSwitchLayout = { d -> kbSwitchLayout(d) },
                         onOpenKbSettings = { view = LpView.ConfigKeyboard },
+                        onSelectAll = { kbSelectAll() },
                         oneHandMode = kbOneHand,
                         lightTheme = kbThemeLight,
                         fontScale = kbFontScale,

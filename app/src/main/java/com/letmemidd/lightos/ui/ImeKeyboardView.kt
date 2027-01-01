@@ -58,6 +58,8 @@ interface ImePadHost {
     fun onDeleteWordForward()
     fun onSwitchLayout(dir: Int)
     fun onOpenSettings()
+    fun onTab()
+    fun onSelectAll()
     fun onShowInputMethodPicker()
     fun onPreviewTap()
 }
@@ -119,6 +121,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private var spacePickerPref = true
     private var spaceLayoutPref = true
     private var scriptMode = 0
+    private var cursorMode = true
     private var spaceSensPx = 32f
     private var radiusPx = 8f
     private var borderPx = 0.5f
@@ -850,13 +853,13 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         // space (corners , and .)
         row.addView(makeKey(KbKey(" ", "", "", "←", "→"), 4.4f).root)
         // cursor arrows
-        row.addView(makeKey(KbKey("", "↖", "→", "↙"), 1.1f, Z_ARROWS, glyph = "↕").root)
+        row.addView(makeKey(KbKey("", "↖", "→", "↙"), 1.1f, Z_ARROWS, glyph = if (cursorMode) "↕" else "⊘").root)
         // backspace on non-letter pages (mirrors the Compose pad)
         if (page != 0) {
             row.addView(makeKey(KbKey(""), 1.4f, Z_BACK, glyph = "⌫").root)
         }
         // enter
-        row.addView(makeKey(KbKey(""), 1.7f, Z_ENTER, glyph = "↵").root)
+        row.addView(makeKey(KbKey("", "🎤"), 1.7f, Z_ENTER, glyph = "↵").root)
         applyRowGaps(row)
         return row
     }
@@ -1222,7 +1225,10 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                 else if (dx > 0f && dy < 0f) { shiftTap(); shiftTap() }
             }
             Z_ARROWS -> {
-                if (dist >= touchSlop) {
+                if (dist < touchSlop) {
+                    cursorMode = !cursorMode
+                    buildKeys()
+                } else if (cursorMode) {
                     if (abs(dx) >= abs(dy)) host?.onCursorSteps(if (dx >= 0f) 1 else -1)
                     else host?.onCursorLine(if (dy >= 0f) 1 else -1)
                 }
@@ -1238,8 +1244,9 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                 }
             }
             Z_ARROW -> { /* acted on down (+repeat) */ }
-            Z_ENTER -> if (dist < touchSlop) {
-                host?.onEnter()
+            Z_ENTER -> {
+                if (dist < touchSlop) host?.onEnter()
+                else if (dy < 0f) host?.onVoiceToggle()
             }
             Z_PAGE -> {
                 if (dist < touchSlop || dx > touchSlop * 2) {
@@ -1324,7 +1331,9 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             "cut" -> { host?.onCut(); true }
             "copy" -> { host?.onCopy(); true }
             "clipboard" -> { host?.onPaste(); true }
-            "switch_layout" -> { host?.onSwitchLayout(1); buildKeys(); true }
+            "tab" -> { host?.onTab(); true }
+            "select_all" -> { host?.onSelectAll(); true }
+            "voice" -> { host?.onVoiceToggle(); true }
             else -> false
         }
     }
