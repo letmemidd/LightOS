@@ -950,17 +950,15 @@ private fun Modifier.kbTap(onTap: () -> Unit): Modifier {
                 ?: return@awaitEachGesture
             val start = down.position
             var last = start
-            var canceled = false
             var up = false
-            while (!up && !canceled) {
+            while (!up) {
                 val ev = awaitPointerEvent(PointerEventPass.Main)
                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                 last = ch.position
                 if (!ch.pressed && ch.previousPressed) up = true
-                if (ch.isCanceled) canceled = true
                 ch.consume()
             }
-            if (!canceled) {
+            if (up) {
                 val dx = last.x - start.x
                 val dy = last.y - start.y
                 if (sqrt(dx * dx + dy * dy) < viewConfiguration.touchSlop) current()
@@ -1066,7 +1064,7 @@ fun KeyboardPad(
                     Modifier.size(width = 44.dp, height = 32.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (voiceActive) Color(0xFF8E2434) else Color.Transparent)
-                        .then(kbTap { onVoice() }),
+                        .then(Modifier.kbTap { onVoice() }),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Filled.Mic, contentDescription = "Suara", tint = if (voiceActive) Color.White else colors.handleText, modifier = Modifier.size(18.dp))
@@ -1095,7 +1093,7 @@ fun KeyboardPad(
             if (onUndo != null) {
                 Box(
                     Modifier.size(width = 40.dp, height = 32.dp)
-                        .then(kbTap { onUndo() }),
+                        .then(Modifier.kbTap { onUndo() }),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Filled.Undo, contentDescription = "Urungkan", tint = colors.handleText, modifier = Modifier.size(18.dp))
@@ -1104,7 +1102,7 @@ fun KeyboardPad(
             if (onClose != null) {
                 Box(
                     Modifier.size(width = 40.dp, height = 32.dp)
-                        .then(kbTap { onClose() }),
+                        .then(Modifier.kbTap { onClose() }),
                     contentAlignment = Alignment.Center
                 ) {
                     Text("✕", color = colors.handleText.copy(alpha = 0.8f), fontSize = 14.sp, fontFamily = fontFamily)
@@ -1123,9 +1121,8 @@ fun KeyboardPad(
                                     val start = down.position
                                     var last = start
                                     var moved = false
-                                    var canceled = false
                                     var up = false
-                                    while (!up && !canceled) {
+                                    while (!up) {
                                         val ev = awaitPointerEvent(PointerEventPass.Main)
                                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                         val dxTotal = ch.position.x - start.x
@@ -1138,11 +1135,10 @@ fun KeyboardPad(
                                         }
                                         last = ch.position
                                         if (!ch.pressed && ch.previousPressed) up = true
-                                        if (ch.isCanceled) canceled = true
                                         ch.consume()
                                     }
-                                    if (!moved && !canceled) toggleFloatState.value?.invoke()
-                                    if (moved && !canceled) dragEndState.value?.invoke()
+                                    if (up && !moved) toggleFloatState.value?.invoke()
+                                    if (up && moved) dragEndState.value?.invoke()
                                 }
                             }
                         } else Modifier
@@ -1165,7 +1161,7 @@ fun KeyboardPad(
                     Box(
                         Modifier.fillMaxWidth()
                             .padding(horizontal = 10.dp, vertical = 6.dp)
-                            .then(kbTap {
+                            .then(Modifier.kbTap {
                                 clipOpen = false
                                 KbClip.record(ctx, item)
                                 onInsert(item)
@@ -1185,7 +1181,7 @@ fun KeyboardPad(
                 Box(
                     Modifier.fillMaxWidth()
                         .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .then(kbTap { clipOpen = false })
+                        .then(Modifier.kbTap { clipOpen = false })
                 ) {
                     Text("✕ tutup riwayat", color = colors.chipText, fontSize = 12.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
                 }
@@ -1231,7 +1227,7 @@ fun KeyboardPad(
                                 .clip(RoundedCornerShape(13.dp))
                                 .background(colors.chipBg)
                                 .border(0.5.dp, colors.previewBorder, RoundedCornerShape(13.dp))
-                                .then(kbTap { onSuggestion(sug) })
+                                .then(Modifier.kbTap { onSuggestion(sug) })
                                 .padding(horizontal = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -1457,7 +1453,7 @@ fun KeyboardKeysArea(
             Box(
                 Modifier.weight(1.4f).fillMaxHeight()
                     .then(kbChrome(page == 1, colors))
-                    .then(kbTap { kbFeedback(); page = if (page == 1) 0 else 1 }),
+                    .then(Modifier.kbTap { kbFeedback(); page = if (page == 1) 0 else 1 }),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -1470,7 +1466,7 @@ fun KeyboardKeysArea(
             Box(
                 Modifier.weight(1f).fillMaxHeight()
                     .then(kbChrome(page == 2, colors))
-                    .then(kbTap { kbFeedback(); page = if (page == 2) 0 else 2 }),
+                    .then(Modifier.kbTap { kbFeedback(); page = if (page == 2) 0 else 2 }),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Filled.EmojiEmotions, contentDescription = "Emoji", tint = if (page == 2) colors.keyTextSel else colors.keyText, modifier = Modifier.size(18.dp))
@@ -1491,7 +1487,7 @@ fun KeyboardKeysArea(
             Box(
                 Modifier.weight(0.9f).fillMaxHeight()
                     .then(kbChrome(false, colors))
-                    .then(kbTap { kbFeedback(); onCursorLeft?.invoke() }),
+                    .then(Modifier.kbTap { kbFeedback(); onCursorLeft?.invoke() }),
                 contentAlignment = Alignment.Center
             ) {
                 Text("←", color = colors.keyText, fontSize = (15f * fontScale).sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
@@ -1500,7 +1496,7 @@ fun KeyboardKeysArea(
             Box(
                 Modifier.weight(0.9f).fillMaxHeight()
                     .then(kbChrome(false, colors))
-                    .then(kbTap { kbFeedback(); onCursorRight?.invoke() }),
+                    .then(Modifier.kbTap { kbFeedback(); onCursorRight?.invoke() }),
                 contentAlignment = Alignment.Center
             ) {
                 Text("→", color = colors.keyText, fontSize = (15f * fontScale).sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
@@ -1513,7 +1509,7 @@ fun KeyboardKeysArea(
             Box(
                 Modifier.weight(1.4f).fillMaxHeight()
                     .then(kbChrome(false, colors))
-                    .then(kbTap { kbFeedback(); onEnter() }),
+                    .then(Modifier.kbTap { kbFeedback(); onEnter() }),
                 contentAlignment = Alignment.Center
             ) {
                 Text("↵", color = colors.keyText, fontSize = (16f * fontScale).sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
@@ -1716,18 +1712,16 @@ private fun KbKeyView(
                     pressed = true
                     val start = down.position
                     var last = start
-                    var canceled = false
                     var up = false
-                    while (!up && !canceled) {
+                    while (!up) {
                         val ev = awaitPointerEvent(PointerEventPass.Main)
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                         last = ch.position
                         if (!ch.pressed && ch.previousPressed) up = true
-                        if (ch.isCanceled) canceled = true
                         ch.consume()
                     }
                     pressed = false
-                    if (!canceled) {
+                    if (up) {
                         val dx = last.x - start.x
                         val dy = last.y - start.y
                         if (sqrt(dx * dx + dy * dy) < viewConfiguration.touchSlop) {
@@ -1791,7 +1785,7 @@ private fun KbShiftKey(
     Box(
         modifier
             .then(kbChrome(shift > 0, colors))
-            .then(kbTap { onTap() }),
+            .then(Modifier.kbTap { onTap() }),
         contentAlignment = Alignment.Center
     ) {
         Text(
