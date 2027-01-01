@@ -1710,7 +1710,7 @@ fun LightOSScreen() {
                 }
             } else if (agentAction is AgentAction.DocumentSummary) {
                 if (attachedDoc == null) {
-                    startAnswer(q, "Belum ada dokumen yang dilampirkan. Ketuk \u201cPilih dokumen\u201d di halaman Agen, pilih berkasnya, lalu minta ringkasannya.")
+                    startAnswer(q, "Belum ada dokumen yang dilampirkan. Ketuk tombol \u201c+\u201d di samping kotak Tujuan di halaman Agen, pilih berkasnya, lalu minta ringkasannya.")
                 } else {
                     startToolAnswer(q, agentAction, turnSysOverride, turnAgentId)
                 }
@@ -4314,26 +4314,34 @@ fun LightOSScreen() {
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth()
                                     )
-                                    if (autoAgentOn) {
-                                        Text(
-                                            "Agen otomatis aktif — tugasmu langsung dikerjakan agen yang tepat (Hermes: materi & soal · OpenClaw: aplikasi & tugas · OpenBot: kontrol perangkat). Ketuk agen hanya untuk fallback manual.",
-                                            color = GrayDim,
-                                            fontSize = (previewH.value * 0.027f * fontScaleFix).sp,
-                                            fontFamily = appFont,
-                                            lineHeight = (previewH.value * 0.034f * fontScaleFix).sp,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                        Spacer(Modifier.height(6.dp))
-                                    }
                                     Spacer(Modifier.height(previewH * 0.021f))
                                     Text("Tujuan untuk " + agent.name, color = GrayText, fontSize = (previewH.value * 0.03f * fontScaleFix).sp, fontFamily = appFont, modifier = Modifier.fillMaxWidth())
                                     Spacer(Modifier.height(6.dp))
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            Modifier.size(previewH * 0.05f)
+                                                .clip(RoundedCornerShape(50))
+                                                .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                                .background(if (attachedDoc != null) Color.White else Color.Transparent)
+                                                .clickable { if (!docBusy) documentLauncher.launch(arrayOf("*/*")) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                if (docBusy) "\u2026" else "+",
+                                                color = if (attachedDoc != null) Color.Black else Color.White,
+                                                fontSize = (previewH.value * 0.04f * fontScaleFix).sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = appFont,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
                                     BasicTextField(
                                         value = agentGoalText,
                                         onValueChange = { agentGoalText = it; saveAsString(ctx, "agent_goal_" + selectedAgentId, it) },
                                         singleLine = true,
                                         textStyle = TextStyle(color = Color.White, fontSize = (previewH.value * 0.032f * fontScaleFix).sp, fontFamily = appFont),
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.weight(1f)
                                             .clip(RoundedCornerShape(50))
                                             .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
                                             .background(Color.White.copy(alpha = 0.06f))
@@ -4347,16 +4355,9 @@ fun LightOSScreen() {
                                             }
                                         }
                                     )
+                                    }
                                     Spacer(Modifier.height(4.dp))
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            Modifier.clip(RoundedCornerShape(50))
-                                                .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
-                                                .clickable { if (!docBusy) documentLauncher.launch(arrayOf("*/*")) }
-                                                .padding(horizontal = 14.dp, vertical = 8.dp)
-                                        ) {
-                                            Text(if (docBusy) "Membaca…" else "Pilih dokumen", color = Color.White, fontSize = (previewH.value * 0.03f * fontScaleFix).sp, fontFamily = appFont, maxLines = 1)
-                                        }
                                         if (attachedDoc != null) {
                                             Spacer(Modifier.width(10.dp))
                                             Box(
@@ -4388,7 +4389,7 @@ fun LightOSScreen() {
                                                 when {
                                                     act is AgentAction.DocumentSummary -> {
                                                         if (attachedDoc == null) {
-                                                            startAnswer(title, "Belum ada dokumen yang dilampirkan. Ketuk \u201cPilih dokumen\u201d di atas, pilih berkasnya, lalu jalankan tugas ini lagi.")
+                                                            startAnswer(title, "Belum ada dokumen yang dilampirkan. Ketuk tombol \u201c+\u201d di atas, pilih berkasnya, lalu jalankan tugas ini lagi.")
                                                         } else {
                                                             startToolAnswer(title, act, sys, agent.id)
                                                         }
@@ -4472,7 +4473,7 @@ fun LightOSScreen() {
                                                         .clickable {
                                                             val act = AgentCore.parse(entry.prompt)
                                                             when {
-                                                                act is AgentAction.DocumentSummary && attachedDoc == null -> startAnswer(entry.prompt, "Belum ada dokumen yang dilampirkan. Ketuk \u201cPilih dokumen\u201d di atas dulu, lalu coba lagi.")
+                                                                act is AgentAction.DocumentSummary && attachedDoc == null -> startAnswer(entry.prompt, "Belum ada dokumen yang dilampirkan. Ketuk tombol \u201c+\u201d di atas dulu, lalu coba lagi.")
                                                                 act != null -> startToolAnswer(entry.prompt, act, agentSysFor(agent.id), agent.id)
                                                                 else -> {
                                                                     aiInput = entry.prompt

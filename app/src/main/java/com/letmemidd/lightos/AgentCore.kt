@@ -834,7 +834,7 @@ object AgentCore {
 
     private suspend fun documentSummaryText(documentText: String?, aiAnswer: AiAnswer?): String {
         if (documentText.isNullOrBlank()) {
-            return "Belum ada dokumen yang dilampirkan. Buka aplikasi Agen lalu ketuk \u201cPilih dokumen\u201d, pilih berkasnya, lalu minta ringkasannya."
+            return "Belum ada dokumen yang dilampirkan. Buka aplikasi Agen lalu ketuk tombol \u201c+\u201d di samping kotak Tujuan, pilih berkasnya, lalu minta ringkasannya."
         }
         if (aiAnswer == null) {
             return "AI tidak tersedia untuk merangkum dokumen saat ini; berikut awal dokumen:\n" + documentText.take(1800)
@@ -856,7 +856,7 @@ object AgentCore {
 
     private suspend fun documentAskText(documentText: String?, question: String, aiAnswer: AiAnswer?): String {
         if (documentText.isNullOrBlank()) {
-            return "Belum ada dokumen yang dilampirkan. Buka aplikasi Agen lalu ketuk \u201cPilih dokumen\u201d, pilih berkasnya, lalu tanyakan isinya."
+            return "Belum ada dokumen yang dilampirkan. Buka aplikasi Agen lalu ketuk tombol \u201c+\u201d di samping kotak Tujuan, pilih berkasnya, lalu tanyakan isinya."
         }
         val excerpts = DocumentReader.relevantExcerpts(documentText, question, 4500)
         if (aiAnswer == null) {
@@ -1293,7 +1293,7 @@ object AgentCore {
             AgentAction.BankList -> BankSoal.list(ctx)
             is AgentAction.BankSearch -> BankSoal.search(ctx, action.query)
             is AgentAction.GradeRecap -> if (documentText.isNullOrBlank()) {
-                "Lampirkan dulu berkas nilai/absennya (Excel .xlsx, CSV, atau foto tabel) lewat tombol \u201cPilih dokumen\u201d di halaman Agen, lalu minta rekap lagi."
+                "Lampirkan dulu berkas nilai/absennya (Excel .xlsx, CSV, atau foto tabel) lewat tombol \u201c+\u201d di samping kotak Tujuan halaman Agen, lalu minta rekap lagi."
             } else {
                 GradeRecap.compute(documentText, action.kkm)
             }
