@@ -29,12 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.ViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.lifecycle.setViewTreeViewModelStoreOwner
-import androidx.lifecycle.viewmodel.MutableViewModelStore
-import androidx.lifecycle.viewmodel.ViewModelStore
-import androidx.lifecycle.viewmodel.ViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
@@ -263,14 +258,12 @@ class LightKeyboardService : InputMethodService() {
  * Compose, so the owners live in a plain holder object wired to the
  * view through the ViewTree setters and attach-state callbacks.
  */
-private class ImeOwners : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
+private class ImeOwners : LifecycleOwner, SavedStateRegistryOwner {
     val registry = LifecycleRegistry(this)
     private val controller = SavedStateRegistryController.create(this)
-    private val store = MutableViewModelStore()
 
     override val lifecycle: Lifecycle get() = registry
     override val savedStateRegistry: SavedStateRegistry get() = controller.savedStateRegistry
-    override val viewModelStore: ViewModelStore get() = store
 
     init {
         controller.performAttach()
@@ -286,7 +279,6 @@ private class ImeOwners : LifecycleOwner, SavedStateRegistryOwner, ViewModelStor
         registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
-        store.clear()
     }
 }
 
@@ -294,9 +286,7 @@ private fun imeComposeView(ctx: Context, content: @Composable () -> Unit): Pair<
     val owners = ImeOwners()
     val view = ComposeView(ctx)
     view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnLifecycleDestroyed(owners))
-    ViewTreeLifecycleOwner.set(view, owners)
     view.setViewTreeLifecycleOwner(owners)
-    view.setViewTreeViewModelStoreOwner(owners)
     view.setViewTreeSavedStateRegistryOwner(owners)
     view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View?) { owners.onAttach() }
