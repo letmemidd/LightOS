@@ -26,11 +26,10 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewTreeLifecycleOwner
-import androidx.lifecycle.ViewTreeViewModelStoreOwner
-import androidx.lifecycle.setViewTreeSavedStateRegistryOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.lifecycle.viewmodel.MutableViewModelStore
@@ -55,9 +54,11 @@ class LightKeyboardService : InputMethodService() {
 
     private lateinit var prefs: SharedPreferences
     private var wm: WindowManager? = null
-    private var floatView: ImeComposeView? = null
+    private var floatView: ComposeView? = null
+    private var floatOwners: ImeOwners? = null
     private var floatLp: WindowManager.LayoutParams? = null
     private var floatingFailed = false
+    private var createdInputView: View? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -74,15 +75,16 @@ class LightKeyboardService : InputMethodService() {
     private fun density(): Float = resources.displayMetrics.density
 
     override fun onCreateInputView(): View {
-        return if (useFloating()) {
-            ImeComposeView(this).apply {
-                setContent {
-                    Box(Modifier.fillMaxWidth().height(2.dp).background(Color.Transparent))
-                }
+        val view: View = if (useFloating()) {
+            val (cv, _) = imeComposeView(this) {
+                Box(Modifier.fillMaxWidth().height(2.dp).background(Color.Transparent))
             }
+            cv
         } else {
             dockedView()
         }
+        createdInputView = view
+        return view
     }
 
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
@@ -100,9 +102,8 @@ class LightKeyboardService : InputMethodService() {
         super.onWindowHidden()
     }
 
-    private fun dockedView(): ImeComposeView {
-        val view = ImeComposeView(this)
-        view.setContent { ImeDockedPad() }
+    private fun dockedView(): ComposeView {
+        val (view, _) = imeComposeView(this) { ImeDockedPad() }
         return view
     }
 
@@ -113,8 +114,7 @@ class LightKeyboardService : InputMethodService() {
             val dm = resources.displayMetrics
             val widthPx = (dm.widthPixels - 16 * dm.density).toInt().coerceAtLeast(1)
             val heightPx = (dm.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
-            val view = ImeComposeView(this)
-            view.setContent { ImeFloatingPad() }
+            val (view, owners) = imeComposeView(this) { ImeFloatingPad() }
             val lp = WindowManager.LayoutParams(
                 widthPx, heightPx,
                 WindowManager.LayoutParams.TYPE_INPUT_METHOD,
@@ -124,10 +124,11 @@ class LightKeyboardService : InputMethodService() {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 x = (prefs.getFloat("kb_ime_off_x", 0f) * dm.density).toInt()
                 y = (prefs.getFloat("kb_ime_off_y", 0f) * dm.density).toInt()
-                token = inputView?.windowToken ?: window?.window?.decorView?.windowToken
+                token = createdInputView?.windowToken ?: window?.window?.decorView?.windowToken
             }
             manager.addView(view, lp)
             floatView = view
+            floatOwners = owners
             floatLp = lp
         } catch (e: Exception) {
             // Some OEMs reject IME-token windows; fall back to docked.
@@ -139,6 +140,7 @@ class LightKeyboardService : InputMethodService() {
     private fun hideFloating() {
         val view = floatView ?: return
         floatView = null
+        floatOwners = null
         floatLp = null
         try { wm?.removeView(view) } catch (e: Exception) { }
     }
@@ -161,6 +163,10 @@ class LightKeyboardService : InputMethodService() {
             .putFloat("kb_ime_off_x", lp.x / d)
             .putFloat("kb_ime_off_y", lp.y / d)
             .apply()
+    }
+
+    private fun hideKeyboard() {
+        try { requestHideSelf(0) } catch (e: Exception) { }
     }
 
     // ---- input actions ----
@@ -216,7 +222,7 @@ class LightKeyboardService : InputMethodService() {
             onInsert = { commitText(it) },
             onBackspace = { doBackspace() },
             onEnter = { doEnter() },
-            onClose = { try { hideSelfFromInputMethod() } catch (e: Exception) { } },
+            onClose = { hideKeyboard() },
             onPaste = { pasteClipboard() },
             onVoice = null,
             onDragBy = { dx, dy -> moveFloatBy(dx, dy) },
@@ -237,7 +243,7 @@ class LightKeyboardService : InputMethodService() {
             onInsert = { commitText(it) },
             onBackspace = { doBackspace() },
             onEnter = { doEnter() },
-            onClose = { try { hideSelfFromInputMethod() } catch (e: Exception) { } },
+            onClose = { hideKeyboard() },
             onPaste = { pasteClipboard() },
             onVoice = null,
             onDragBy = { _, dy ->
@@ -252,43 +258,54 @@ class LightKeyboardService : InputMethodService() {
 }
 
 /**
- * ComposeView with the lifecycle/saved-state plumbing an IME needs
- * (the service is not an Activity). Mirrors the pattern used by
- * overlay IME implementations.
+ * Lifecycle/saved-state/viewmodel owners for a ComposeView hosted by
+ * the IME service (not an Activity). ComposeView is final in current
+ * Compose, so the owners live in a plain holder object wired to the
+ * view through the ViewTree setters and attach-state callbacks.
  */
-private class ImeComposeView(ctx: Context) : ComposeView(ctx),
-    ViewTreeLifecycleOwner,
-    ViewTreeViewModelStoreOwner,
-    SavedStateRegistryOwner {
+private class ImeOwners : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
+    val registry = LifecycleRegistry(this)
+    private val controller = SavedStateRegistryController.create(this)
+    private val store = MutableViewModelStore()
 
-    private val lifecycleRegistry = LifecycleRegistry(this)
-    private val savedStateController = SavedStateRegistryController.create(this)
-    private val viewModelStore = MutableViewModelStore()
-
-    override val lifecycle: Lifecycle get() = lifecycleRegistry
-    override val viewModelStore: ViewModelStore get() = viewModelStore
-    override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
+    override val lifecycle: Lifecycle get() = registry
+    override val savedStateRegistry: SavedStateRegistry get() = controller.savedStateRegistry
+    override val viewModelStore: ViewModelStore get() = store
 
     init {
-        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnLifecycleDestroyed(this))
-        savedStateController.performAttach()
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        controller.performAttach()
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
     }
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        setViewTreeLifecycleOwner(this)
-        setViewTreeViewModelStoreOwner(this)
-        setViewTreeSavedStateRegistryOwner(this)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+    fun onAttach() {
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
     }
 
-    override fun onDetachedFromWindow() {
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
-        viewModelStore.clear()
-        super.onDetachedFromWindow()
+    fun onDetach() {
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        store.clear()
     }
 }
+
+private fun imeComposeView(ctx: Context, content: @Composable () -> Unit): Pair<ComposeView, ImeOwners> {
+    val owners = ImeOwners()
+    val view = ComposeView(ctx)
+    view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnLifecycleDestroyed(owners))
+    ViewTreeLifecycleOwner.set(view, owners)
+    view.setViewTreeLifecycleOwner(owners)
+    view.setViewTreeViewModelStoreOwner(owners)
+    view.setViewTreeSavedStateRegistryOwner(owners)
+    view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View?) { owners.onAttach() }
+        override fun onViewDetachedFromWindow(v: View?) { owners.onDetach() }
+    })
+    view.setContent(content)
+    return view to owners
+}
+
+// Referenced to keep the observer import honest for future lifecycle hooks.
+@Suppress("unused")
+private val imeLifecycleTouch: LifecycleEventObserver = LifecycleEventObserver { _, _ -> }
