@@ -130,13 +130,13 @@ object KbLayout {
     val numbersCustom: List<KbKey> = listOf(
         KbKey("1", br = "!"), KbKey("2", br = "@"),
         KbKey("3", br = "#"), KbKey("4", br = "$"),
-        KbKey("5", tr = "^", bl = "%"), KbKey("6", bl = "&"),
-        KbKey("7", bl = "*"), KbKey("8", bl = "("),
-        KbKey("9", bl = ")"), KbKey("0")
+        KbKey("5", br = "%"), KbKey("6", bl = "^"),
+        KbKey("7", bl = "&"), KbKey("8", bl = "*"),
+        KbKey("9", bl = "("), KbKey("0", bl = ")")
     )
 
     val lettersRow1Custom: List<KbKey> = listOf(
-        KbKey("q", bl = "Esc"), KbKey("w", tl = "~"), KbKey("e"),
+        KbKey("q", br = "Esc"), KbKey("w", tl = "~"), KbKey("e"),
         KbKey("r"), KbKey("t"), KbKey("y", br = "↪"),
         KbKey("u"), KbKey("i"), KbKey("o"),
         KbKey("p")
@@ -144,16 +144,16 @@ object KbLayout {
 
     val lettersRow2Custom: List<KbKey> = listOf(
         KbKey("a", tl = "⇄", tr = "`", bl = "▦", br = "£"),
-        KbKey("s", br = "2"), KbKey("d", br = "0"),
-        KbKey("f", bl = "Sup", br = "_"), KbKey("g", tr = "-", bl = "Sub", br = "+"),
-        KbKey("h", tr = "="), KbKey("j", bl = "{", br = "}"),
+        KbKey("s", br = "²"), KbKey("d", br = "º"),
+        KbKey("f", bl = "_", br = "Sup"), KbKey("g", tr = "-", bl = "_", br = "Sub"),
+        KbKey("h", tr = "=", bl = "+"), KbKey("j", bl = "{", br = "}"),
         KbKey("k", bl = "[", br = "]"), KbKey("l", tr = "|", bl = "\\")
     )
 
     val lettersRow3Custom: List<KbKey> = listOf(
         KbKey("z", br = "↩"), KbKey("x", br = "✂"), KbKey("c", tr = "<", bl = ".", br = "⧉"),
         KbKey("v", tr = ">", bl = ",", br = "▤"), KbKey("b", tr = "?", bl = "/"),
-        KbKey("n", tr = ":", bl = ";"), KbKey("m", tr = "\"", bl = ",")
+        KbKey("n", tr = ":", bl = ";"), KbKey("m", tr = "\"", bl = "'")
     )
 
     // Upstream latn_qwerty_gb.xml visible corners (loc omitted).
@@ -269,8 +269,10 @@ fun kbActionOf(token: String): String? = when (token) {
     "↪" -> "redo"
     "✂" -> "cut"
     "⧉" -> "copy"
-    "▤", "▦" -> "clipboard"
-    "⇄" -> "switch_layout"
+    "▤" -> "clipboard"
+    "▦" -> "select_all"
+    "⇄" -> "tab"
+    "🎤" -> "voice"
     else -> null
 }
 
@@ -1224,7 +1226,8 @@ fun KeyboardPad(
     onDeleteWordForward: (() -> Unit)? = null,
     onDeleteForward: (() -> Unit)? = null,
     onSwitchLayout: ((Int) -> Unit)? = null,
-    onOpenKbSettings: (() -> Unit)? = null
+    onOpenKbSettings: (() -> Unit)? = null,
+    onSelectAll: (() -> Unit)? = null
 ) {
     val ctx = LocalContext.current
     val colors = kbColorsFor(lightTheme, ctx)
@@ -1491,6 +1494,8 @@ fun KeyboardPad(
             onDeleteForward = onDeleteForward,
             onSwitchLayout = onSwitchLayout,
             onOpenKbSettings = onOpenKbSettings,
+            onVoice = onVoice,
+            onSelectAll = onSelectAll,
             onGlidePreview = onGlidePreview,
             colors = colors,
             fontScale = fontScale
@@ -1528,7 +1533,9 @@ fun KeyboardKeysArea(
     onDeleteWordForward: (() -> Unit)? = null,
     onDeleteForward: (() -> Unit)? = null,
     onSwitchLayout: ((Int) -> Unit)? = null,
-    onOpenKbSettings: (() -> Unit)? = null
+    onOpenKbSettings: (() -> Unit)? = null,
+    onVoice: (() -> Unit)? = null,
+    onSelectAll: (() -> Unit)? = null
 ) {
     var shift by remember { mutableStateOf(0) } // 0 off, 1 once, 2 locked
     var lastShiftTapMs by remember { mutableStateOf(0L) }
@@ -1569,9 +1576,12 @@ fun KeyboardKeysArea(
     }
 
     var scriptMode by remember { mutableStateOf(0) } // 0 none, 1 sup, 2 sub
+    var cursorMode by remember { mutableStateOf(true) } // cluster tap toggles
 
     fun typeText(text: String, isLetterMain: Boolean) {
         kbFeedback()
+        if (text == "↕" || text == "⊘") { cursorMode = !cursorMode; return }
+        if (text == "↖" || text == "↙" || text == "→") return
         when (text) {
             "Sup" -> { scriptMode = 1; return }
             "Sub" -> { scriptMode = 2; return }
@@ -1583,8 +1593,11 @@ fun KeyboardKeysArea(
             "cut" -> { onCut?.invoke(); return }
             "copy" -> { onCopy?.invoke(); return }
             "clipboard" -> { onPaste?.invoke(); return }
-            "switch_layout" -> { onSwitchLayout?.invoke(1); return }
+            "tab" -> { onInsert("\t"); return }
+            "select_all" -> { onSelectAll?.invoke(); return }
+            "voice" -> { onVoice?.invoke(); return }
         }
+        if (text == "↵") { onEnter(); return }
         val out = kbApplyScript(text, scriptMode)
         if (scriptMode != 0) scriptMode = 0
         onInsert(out)
@@ -1844,31 +1857,30 @@ fun KeyboardKeysArea(
             ) { t, letter -> typeText(t, letter) }
             Spacer(Modifier.width(kbHSpaceDp))
             KbKeyView(
-                key = KbKey("↕", tl = "↖", tr = "→", bl = "↙"),
+                key = KbKey(if (cursorMode) "↕" else "⊘", tl = "↖", tr = "→", bl = "↙"),
                 baseModifier = Modifier.weight(1.1f).fillMaxHeight(),
                 fontFamily = fontFamily,
                 shifted = false,
-                onSwipeLeft = onCursorLeft,
-                onSwipeRight = onCursorRight,
-                onSwipeUp = onCursorUp,
-                onSwipeDown = onCursorDown,
-                swipeOnly = true,
+                onSwipeLeft = if (cursorMode) onCursorLeft else null,
+                onSwipeRight = if (cursorMode) onCursorRight else null,
+                onSwipeUp = if (cursorMode) onCursorUp else null,
+                onSwipeDown = if (cursorMode) onCursorDown else null,
                 colors = colors,
                 fontScale = fontScale
-            ) { _, _ -> }
+            ) { t, letter -> typeText(t, letter) }
             Spacer(Modifier.width(kbHSpaceDp))
             if (page != 0) {
                 KbBackspaceKey(fontFamily, { kbFeedback(); onBackspace() }, Modifier.weight(1.4f).fillMaxHeight(), onDeleteWordBack = onDeleteWordBack, onDeleteWordForward = onDeleteWordForward, onDeleteForward = onDeleteForward, colors = colors, fontScale = fontScale)
                 Spacer(Modifier.width(kbHSpaceDp))
             }
-            Box(
-                Modifier.weight(1.7f).fillMaxHeight()
-                    .then(kbChrome(false, colors))
-                    .then(Modifier.kbTap { kbFeedback(); onEnter() }),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("↵", color = colors.keyText, fontSize = (16f * fontScale).sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
-            }
+            KbKeyView(
+                key = KbKey("↵", tl = "🎤"),
+                baseModifier = Modifier.weight(1.7f).fillMaxHeight(),
+                fontFamily = fontFamily,
+                shifted = false,
+                colors = colors,
+                fontScale = fontScale
+            ) { t, letter -> typeText(t, letter) }
         }
     }
     }
@@ -1916,7 +1928,8 @@ fun FloatingKeyboard(
     onDeleteWordForward: (() -> Unit)? = null,
     onDeleteForward: (() -> Unit)? = null,
     onSwitchLayout: ((Int) -> Unit)? = null,
-    onOpenKbSettings: (() -> Unit)? = null
+    onOpenKbSettings: (() -> Unit)? = null,
+    onSelectAll: (() -> Unit)? = null
 ) {
     var offX by remember { mutableStateOf(initialOffX.dp) }
     var offY by remember { mutableStateOf(initialOffY.dp) }
@@ -1991,6 +2004,7 @@ fun FloatingKeyboard(
                 onDeleteForward = onDeleteForward,
                 onSwitchLayout = onSwitchLayout,
                 onOpenKbSettings = onOpenKbSettings,
+                onSelectAll = onSelectAll,
                 onDragBy = { dx, dy ->
                     // dx/dy arrive in px; convert through the density of this composition.
                     val density = ctx.resources.displayMetrics.density
