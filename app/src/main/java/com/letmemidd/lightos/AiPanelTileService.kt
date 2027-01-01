@@ -28,14 +28,13 @@ class AiPanelTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        if (FloatingAi.canShow(this)) {
-            FloatingAi.showPanel(this)
+        if (FloatingAi.canShow(this) && FloatingAi.showPanel(this)) {
             return
         }
-        val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(SettingsOpenRequest.EXTRA_OPEN_SETTINGS, true)
-        }
+        // No overlay permission (or the panel could not be started):
+        // go straight to the system overlay-permission screen instead
+        // of opening the app, which would land on the homescreen.
+        val intent = AiPanelActivity.overlayPermissionIntent(this)
         try {
             if (Build.VERSION.SDK_INT >= 34) {
                 val pi = android.app.PendingIntent.getActivity(

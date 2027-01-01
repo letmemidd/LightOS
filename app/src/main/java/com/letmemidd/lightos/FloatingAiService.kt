@@ -32,6 +32,7 @@ import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.Toast
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -85,14 +86,22 @@ object FloatingAi {
 
     /** Starts the bubble service (if needed) and opens its overlay panel.
      *  Entry points: GT Trigger shortcut / QS tile via AiPanelActivity. */
-    fun showPanel(ctx: Context) {
-        if (!canShow(ctx)) return
+    fun showPanel(ctx: Context): Boolean {
+        if (!canShow(ctx)) return false
+        val intent = Intent(ctx, FloatingAiService::class.java).setAction(ACTION_SHOW_PANEL)
         try {
-            ContextCompat.startForegroundService(
-                ctx,
-                Intent(ctx, FloatingAiService::class.java).setAction(ACTION_SHOW_PANEL)
-            )
+            ContextCompat.startForegroundService(ctx, intent)
+            return true
         } catch (e: Exception) {
+            // Background FGS starts are restricted on newer Android;
+            // if the service is already running a plain startService
+            // may still deliver the show-panel command.
+            return try {
+                ctx.startService(intent)
+                true
+            } catch (ignored: Exception) {
+                false
+            }
         }
     }
 
@@ -519,7 +528,19 @@ class FloatingAiService : Service() {
             updateMicBtn()
             input.post { input.requestFocus() }
         } catch (e: Exception) {
-            openAiPanel()
+            // v1.2.73: do not bounce to the full-screen app (a HOME
+            // activity, so it looked like returning to the homescreen).
+            // Stay in the current app and tell the user what to check.
+            panelView = null
+            panelShown = false
+            try { LocalLlm.probe(applicationContext, "panel overlay gagal: " + (e.message ?: e.javaClass.simpleName)) } catch (ignored: Exception) { }
+            try {
+                Toast.makeText(
+                    applicationContext,
+                    "Panel AI tidak bisa tampil sebagai overlay. Periksa izin Bola AI di Pengaturan > Agen.",
+                    Toast.LENGTH_LONG
+                ).show()
+            } catch (ignored: Exception) { }
         }
     }
 
