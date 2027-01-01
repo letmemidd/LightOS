@@ -28,13 +28,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -147,13 +150,19 @@ object KbLayout {
  * Lightweight Indonesian word completion (v1.2.65): a compact common-
  * word list kept on-device. Suggestions are derived from the trailing
  * partial word of the current text — no network, no model. This is a
- * deliberate small step toward the autocorrect/suggestion features
- * Unexpected Keyboard lacks; full glide typing remains future work.
+ * deliberate step toward the autocorrect/suggestion features
+ * Unexpected Keyboard lacks. v1.2.66 adds: a larger built-in list
+ * (DICT2), words/pairs learned from the user's own typing (KbLearn,
+ * on-device only), next-word prediction from learned pairs, glide
+ * decoding (glideWord), and light autocorrect (edit distance).
  */
 object KbSuggest {
 
     private const val DICT =
         "yang dan di ke dari untuk dengan adalah ini itu tidak akan pada juga saya kamu dia kami kita mereka bisa lebih ada telah dapat oleh atau jika seperti sangat sudah harus ketika karena maka sehingga setiap namun serta lain hal memang mungkin hanya saja bahkan lagi masih pun para antara sebelum sesudah tentang dalam tanpa sampai melalui terhadap selama sambil sejak hingga sebagai menjadi membuat menggunakan dipakai dilakukan terjadi kemudian pertama kedua ketiga terakhir awal akhir mulai selesai datang pergi pulang langsung segera cepat lambat mudah sulit besar kecil panjang pendek tinggi rendah baik buruk baru lama pagi siang sore malam hari ini minggu bulan tahun waktu jam menit detik kemarin besok lusa sekarang nanti dulu tadi selalu sering kadang jarang pernah belum sudah sedang ingin mau perlu harus bisa sanggup mampu boleh silakan coba lihat dengar baca tulis kata bicara tanya jawab pikir ingat lupa tahu paham mengerti senang sedih marah takut lapar haus sehat sakit kuat lemah bersih kotor panas dingin terang gelap jauh dekat atas bawah depan belakang kiri kanan tengah luar semua banyak sedikit beberapa setiap lainnya orang teman keluarga ayah ibu anak kakak adik guru siswa murid sekolah kelas pelajaran matematika bahasa indonesia inggris buku pulpen pensil penghapus penggaris tas meja kursi papan papan tulis kapur spidol ujian soal jawaban latihan tugas materi contoh rumus hitung tambah kurang kali bagi hasil benar salah nilai angka satu dua tiga empat lima enam tujuh delapan sembilan sepuluh nol ratus ribu juta nol titik koma persen rumah jalan kota desa kantor pasar toko uang harga mahal murah beli jual makan minum nasi air teh kopi susu buah apel pisang mangga jeruk telur daging sayur beras masak dapur kamar mandi pintu jendela atap lantai dinding lampu kipas televisi telepon komputer laptop ponsel baterai layar tombol suara musik lagu film berita surat email pesan kirim terima telepon pesan singkat halo selamat pagi siang sore malam terima kasih sama sama maaf permisi tolong baik terima kasih ya tidak iya bukan benar salah mungkin tentu pasti harap semoga jangan lupa ingat selalu belajar mengajar membaca menulis mendengar berbicara bertanya menjawab berpikir bekerja bermain berjalan berlari duduk berdiri tidur bangun mandi makan minum pergi datang pulang singgah menunggu mencari menemukan membawa mengambil memberikan menerima menjawab memakai"
+
+    private const val DICT2 =
+        "melihat memperhatikan mengamati memeriksa menguji mencoba berusaha melakukan menyelesaikan mengerjakan menyiapkan menyediakan mengatur menyusun menyimpan menaruh meletakkan membawa mengambil mengangkat mendorong menarik membuka menutup mengunci menghidupkan mematikan menyalakan melanjutkan menghentikan memulai mengakhiri menghadiri mengikuti meninggalkan menunggu mencari menemukan membawa memberikan menerima menawarkan mengirimkan menerima menyerahkan menyambut menemani mengantar menjemput menyusul menyalip berhenti berjalan berlari melompat duduk berdiri bangun tidur beristirahat bekerja belajar bermain bernyanyi menari berolahraga berenang menggambar melukis memasak mencuci menjahit menanam menyiram memetik memotong membelah mengupas mengaduk menggoreng merebus membakar memanggang menyeduh menuang mengepel menyapu membersihkan merapikan menata mengajar mendidik membimbing melatih menilai mengevaluasi menerangkan menjelaskan menunjukkan membacakan menuliskan mencatat meringkas menghafal memahami menguasai mempraktikkan berlatih berdiskusi bertanya bercerita berpidato menguraikan membahas mengulas memuji menyalahkan mengakui menolak menyetujui menyarankan menganjurkan melarang membolehkan mengizinkan meminta memohon mengharapkan menantikan berharap berdoa beribadah bersyukur bersabar berani jujur rendah hati sopan santun ramah tamah mengendarai menyetir berangkat tiba mendarat lepas landas terbang berlayar berlabuh singgah transit berhenti berjalan kaki bersepeda bermotor naik turun masuk keluar pulang pergi mudik merantau berkunjung bertamu mengundang menjamu melayani membantu menolong menyelamatkan melindungi menjaga mengawasi mengintai menguntit mengejar menangkap melepaskan membebaskan mengikat melepaskan menyeret menyeret menggantung menggantung memanjat merayap merangkak berenang menyelam mengapung tenggelam rumah halaman teras pagar gerbang jalan gang lorong ruang dapur gudang garasi balkon tangga jendela pintu kunci gembok engsel tirai karpet lantai dinding atap genting plafon balok tiang fondasi sumur pompa kran bak ember gayung handuk sabun sikat pasta gigi sampo kepala rambut dahi mata alis hidung pipi mulut bibir gigi lidah dagu leher bahu lengan siku tangan jari kuku jempol telunjuk tengah manis kelingking dada punggung perut pinggang pusar kaki lutut betis paha tumit telapak betis otak jantung paru hati ginjal tulang otot kulit darah gunung bukit lembah sungai danau laut pantai pulau hutan rimba padang rumput savana gurun salju es embun kabut awan hujan badai petir kilat pelangi matahari bulan bintang komet meteor langit bumi antariksa planet mars venus jupiter saturnus bumi bulan kucing anjing burung ayam bebek angsa itik puyuh merpati elang rajawali ikan lele mas mujair bandeng tuna tongkol kakap hiu paus lumba singa harimau macan tutul singa kuda zebra jerapah gajah badak kerbau sapi banteng kambing domba babi monyet orangutan gorila simpanse beruang panda koala kanguru rusa kijang kelinci marmut tikus tupai bajing landak ular piton kobra kadal tokek cicak bunglon katak kodok kecebong kupu kumbang lebah tawon semut rayap belalang jangkrik nyamuk lalat capung laba laba kalajengking kelabang cacing lintah udang kepiting lobster cumi gurita ubur ubur kerang mutiara tiram bintang laut teripang nasi jagung singkong ubi kentang roti mie bihun bihun soun gandum beras tepung gula garam minyak kecap saus sambal terasi petis kerupuk emping kacang tanah kedelai hijau merah mete mede kemiri kelapa santan rendang soto bakso siomay batagor sate gule tongseng opor semur balado rica dendeng abon sambal lalapan lauk pauk sayur sop bayam kangkung wortel tomat cabai bawang merah putih jahe kunyit lengkuas serai kemangi ketimun terong labu pare oyong gambas buncis kacang panjang jagung muda tauge kubis kol sawi pakcoy selada seledri daun bawang apel pisang mangga jeruk anggur stroberi ceri persik pir melon semangka pepaya nanas durian rambutan manggis leci kelengkeng salak markisa sirsak jambu duku matoa sawo alpukat lemon jeruk nipis telur daging ayam sapi kambing bebek ikan udang susu keju mentega margarin yoghurt es krim cokelat permen kue bolu roti bakar donat lemper arem risoles pastel lumpia martabak terang bulan kue lapis klepon cenil ongol onde onde petani nelayan pedagang guru dosen dokter perawat bidan apoteker polisi tentara pelaut pilot masinis supir sopir kondektur pengusaha karyawan buruh kuli tukang bangunan arsitek insinyur pengacara hakim jaksa wartawan penulis penyair penyanyi pelukis seniman penari aktor aktris sutradara produser kamerawan fotografer nelayan pemburu peternak pedagang kaki lima pemilik toko kasir pelayan pelayan restoran koki juru masak penjahit tukang cukur tukang kayu tukang besi montir mekanik teknisi programer desainer sastrawan budayawan seniman sekolah madrasah universitas institut sekolah tinggi akademi politeknik perpustakaan laboratorium kelas ruangan kantor ruang guru ruang kepala ruang tata usaha aula lapangan upacara halaman parkir kantin koperasi uks masjid musala toilet kamar mandi gudang rumah sakit puskesmas klinik apotek pasar tradisional modern pertokoan mal plaza stasiun bandara pelabuhan terminal halte museum taman kebun binatang kebun raya sawah ladang tegal hutan kota desa kelurahan kecamatan kabupaten provinsi pulau semenanjung teluk selat samudra benua pagi siang sore malam dini tengah hari tengah malam subuh fajar senja magrib isya zuhur asar waktu saat tempo masa era zaman abad tahun bulan minggu hari jam menit detik milidetik sekarang nanti tadi kemarin besok lusa kini kini besar kecil panjang pendek tinggi rendah luas sempit dalam dangkal tebal tipis berat ringan keras lunak kasar halus tajam tumpul lurus bengkok miring tegak kuat lemah rapuh kokoh stabil goyah cepat lambat segera langsung tiba tiba perlahan pelan cepat kilat secepat hangat panas dingin sejuk segar pengap lembap kering basah beku cair padat gas uap asap api bara arang abu bara bening keruh jernih kotor bersih suci najis haram halal jujur sabar tawakal ikhlas syukur berdoa ibadah masjid gereja pura vihara kelenteng kitab suci alquran injil weda tripitaka tuhan allah dewa malaikat nabi rasul iman takwa dosa pahala surga neraka akhirat dunia setuju setuju tidak yakin ragu bimbang percaya tidak percaya sangsi optimis pesimis realistis idealis senang gembira bahagia sedih kecewa marah kesal jengkel takut cemas khawatir gelisah tenang santai tegang rileks bosan jenuh antusias bersemangat lesu ngantuk lapar kenyang haus segar lelah capek sehat sakit demam flu batuk pilek pusing mual muntah diare luka memar bengkak gatal perih nyeri aljabar geometri trigonometri kalkulus statistika probabilitas peluang persamaan pertidaksamaan fungsi grafik sudut segitiga lingkaran persegi panjang segiempat trapesium jajaran genjang belah ketupat layang layang segi banyak kubus balok prisma limas tabung kerucut bola volume luas keliling diameter jari radius busur tali busur juring tembereng kongruen sebangun sudut siku lancip tumpul refleks lurus berpenyiku berpelurus sejajar tegak lurus kemiringan gradien konstanta variabel koefisien suku suku sejenis diskriminan akar pangkat eksponen logaritma logaritmik natural bilangan bulat cacah asli prima komposit rasional irasional real imajiner kompleks desimal persen permil rasio perbandingan senilai berbalik nilai pecahan campuran persen vektor skalar matriks determinan invers transpos sudut elevasi depresi sinus kosinus tangen kotangen sekan kosekan identitas limit turunan diferensial integral antiturunan aplikasi integral mean median modus kuartil desil persentil jangkauan rentang simpangan variansi standar deviasi frekuensi relatif tabel histogram diagram batang garis lingkaran pencar ogive z skor baku kombinatorik permutasi kombinasi faktorial prinsip cacah kejadian saling lepas bebas bersyarat ekspektasi distribusi frekuensi kumulatif komputer laptop ponsel tablet televisi radio kamera printer proyektor pemindai layar keyboard tetikus pengeras suara mikrofon baterai kabel nirkabel sinyal jaringan internet wifi bluetooth data informasi perangkat lunak keras keras mobil motor sepeda bus kereta api pesawat kapal laut perahu feri becak andong ojek taksi angkot truk pikap jalan raya jembatan terowongan marka lampu lalu lintas rambu tanda peringatan persimpangan bundaran tol gerbang pengetahuan wawasan pengalaman kemampuan keterampilan kecakapan sikap perilaku karakter kepribadian watak emosi perasaan hati batin pikiran akal budi gagasan ide pendapat pandangan sudut pandang persepsi keyakinan kepercayaan prinsip nilai norma aturan hukum undang undang peraturan ketentuan syarat syarat kriteria standar ukuran takaran dosis takaran harapan impian cita cita tujuan sasaran target rencana strategi langkah tahapan cara metode teknik pendekatan prosedur proses tahapan urutan urutan hasil akibat dampak efek pengaruh peran tugas fungsi manfaat kegunaan guna keperluan kebutuhan kekurangan kelebihan kekurangan kekurangan kesalahan kekeliruan kebenaran fakta bukti data bukti nyata dugaan asumsi hipotesis teori dalil aksioma definisi pengertian makna arti maksud tujuan keadilan kesetaraan kebebasan kemerdekaan kedamaian ketertiban keamanan kenyamanan kerukunan persatuan kesatuan keselarasan keseimbangan stabilitas kemakmuran kesejahteraan kebahagiaan kesedihan kegembiraan kemarahan keberanian kejujuran kesabaran kesabaran kerendahan hati kesederhanaan kemewahan kekayaan kemiskinan kelaparan kekeringan banjir gempa tsunami gunung berapi letusan bahasa sastra puisi prosa pantun syair drama novel cerpen dongeng legenda mitos fabel hikayat epos lirik narasi dialog monolog narator tokoh watak alur tema amanat latar konflik klimaks antiklimaks resolution sejarah purba kuno modern kolonial penjajahan kemerdekaan revolusi reformasi kerajaan kesultanan empire geografi peta atlas globe benua samudra iklim cuaca musim hujan kemarau dingin sedang tropis lintang bujur khatulistiwa kutub utara selatan biologi sel jaringan organ sistem rangka otot saraf pencernaan pernapasan sirkulasi ekskresi reproduksi fotosintesis respirasi transpor tumbuhan hewan manusia bakteri virus jamur alga lumut pakis biji buah bunga fisika gerak gaya energi panas listrik magnet cahaya bunyi gelombang frekuensi amplitudo kecepatan percepatan momentum impuls tekanan massa berat volume massa jenis kimia unsur senyawa molekul atom proton neutron elektron ion asam basa garam oksida reduksi oksidasi larutan suspensi koloid perubahan kimia fisika olahraga sepak bola voli basket badminton tenis meja renang lari marathon tinju gulat angkat berat senam pencak silat karate judo taekwondo panahan berkuda layar dayung selancar selancar salju musik lagu nada ritme irama melodi harmoni not balok tangga nada mayor minor alat musik gitar piano biola seruling drum terompet saksofon gamelan angklung kecapi sasando seni lukis gambar sketsa warna corak tekstur komposisi perspektif bayangan cahaya gelap terang kontras budaya adat istiadat tradisi upacara ritual festival perayaan pakaian daerah rumah adat tarian lagu daerah bahasa daerah suku bangsa ras etnis ekonomi pasar permintaan penawaran harga inflasi deflasi investasi tabungan pinjaman bunga kredit debit modal usaha dagang ekspor impor neraca surplus defisit moneter fiskal politik pemerintah negara warga masyarakat sosial budaya hukum peradilan legislatif eksekutif yudikatif pemilu demokrasi partai oposisi koalisi meskipun walaupun agar supaya sehingga karena sebab akibat lalu kemudian setelah sebelum ketika saat sementara selama sampai sejak hingga oleh dengan tanpa untuk kepada pada di ke dari antara melalui terhadap tentang mengenai pertama kedua ketiga keempat kelima keenam ketujuh kedelapan kesembilan kesepuluh terakhir awal akhir berikutnya sebelumnya kemudian satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas dua belas nol ratus ribu juta miliar triliun matahari bulan bintang bumi planet mengambilkan membawakan mengirimkan menunjukkan menampakkan memperlihatkan menyelenggarakan mengadakan mengadakan melakukan melaksanakan menjalankan menempuh melewati melintasi menyeberangi mendaki menuruni mengelilingi menyusuri menjelajahi mengunjungi menyinggahi mendatangi menghadiri mengikuti menyaksikan melihat memperhatikan mengamati menonton menyimak mendengarkan menyerap memahami mengerti mengetahui menyadari menyimpulkan memutuskan menentukan menetapkan memastikan menjamin menjanjikan mengancam memperingatkan mengingatkan memberitahu kabari kabar berita kabar laporkan melaporkan mengabarkan mengumumkan memberitakan menyiarkan menerbitkan mencetak menuliskan mengetik mengetik menyalin menggandakan memfotokopi memindai menggambar melukis mewarnai melukis memahat mengukir membentuk mencetak merajut merenda menyulam menjahit membordir membaca membaca menulis menulis mendengar mendengar berbicara berbicara bertanya bertanya menjawab menjawab berpikir berpikir bekerja bekerja bermain bermain belajar belajar mengajar mengajar berdoa berdoa mengaji mengaji membaca membaca berjalan berjalan berlari berlari duduk duduk berdiri berdiri berbaring berbaring bangun bangun tidur tidur memasak memasak mencuci mencuci menjahit menjahit menanam menanam menyiram menyiram memetik memetik memotong memotong mengupas mengupas mengaduk mengaduk menggoreng menggoreng merebus merebus membakar membakar memanggang memanggang menyeduh menyeduh menuang menuang mengepel mengepel menyapu menyapu membersihkan membersihkan merapikan merapikan menata menata menyimpan menyimpan mengambil mengambil menaruh menaruh meletakkan meletakkan membawa membawa mengangkat mengangkat mendorong mendorong menarik menarik membuka membuka menutup menutup mengunci mengunci menghidupkan menghidupkan mematikan mematikan menyalakan menyalakan menerima menerima memberikan memberikan menawarkan menawarkan mengirimkan mengirimkan menyerahkan menyerahkan menyambut menyambut menemani menemani mengantar mengantar menjemput menjemput menyusul menyusul menyalip menyalip berhenti berhenti berangkat berangkat tiba tiba mendarat mendarat terbang terbang berlayar berlayar berlabuh berlabuh singgah singgah transit transit pulang pulang pergi pergi mudik mudik merantau merantau berkunjung berkunjung bertamu bertamu mengundang mengundang menjamu menjamu melayani melayani membantu membantu menolong menolong menyelamatkan menyelamatkan melindungi melindungi menjaga menjaga mengawasi mengawasi mengejar mengejar menangkap menangkap melepaskan melepaskan membebaskan membebaskan mengikat mengikat menyeret menyeret menggantung menggantung memanjat memanjat merayap merayap merangkak merangkak menyelam menyelam mengapung mengapung tenggelam tenggelam mencari mencari menemukan menemukan menunggu menunggu berpikir berpikir bertanya bertanya menjawab menjawab mengingat mengingat melupakan melupakan mengenang mengenang merindukan merindukan mengharapkan mengharapkan mencintai mencintai menyayangi menyayangi mengasihi mengasihi membenci membenci menyukai menyukai menggemari menggemari marah marah kesal kesal kecewa kecewa sedih sedih senang senang bahagia bahagia gembira gembira takut takut cemas cemas khawatir khawatir gelisah gelisah berani berani malu malu bangga bangga iri iri dengki dengki cemburu cemburu jujur jujur bohong bohong tulus tulus ikhlas ikhlas sabar sabar cepat cepat lambat lambat segera segera langsung langsung perlahan perlahan mudah mudah sulit sulit gampang gampang sukar sukar besar besar kecil kecil panjang panjang pendek pendek tinggi tinggi rendah rendah luas luas sempit sempit dalam dalam dangkal dangkal tebal tebal tipis tipis berat berat ringan ringan keras keras lunak lunak kasar kasar halus halus tajam tajam tumpul tumpul lurus lurus bengkok bengkok miring miring tegak tegak kuat kuat lemah lemah rapuh rapuh kokoh kokoh panas panas dingin dingin hangat hangat sejuk sejuk segar segar pengap pengap lembap lembap kering kering basah basah beku beku terang terang gelap gelap redup redup remang remang cerah cerah mendung mendung bening bening keruh keruh jernih jernih kotor kotor bersih bersih baru baru lama lama tua tua muda muda atas atas bawah bawah depan depan belakang belakang kiri kiri kanan kanan tengah tengah luar luar dalam dalam dekat dekat jauh jauh pagi pagi siang siang sore sore malam malam hari hari ini ini kemarin kemarin besok besok lusa lusa minggu minggu bulan bulan tahun tahun waktu waktu jam jam menit menit detik detik sekarang sekarang nanti nanti dulu dulu tadi tadi selalu selalu sering sering kadang kadang jarang jarang pernah pernah belum belum sudah sudah sedang sedang ingin ingin mau mau perlu perlu harus harus bisa bisa sanggup sanggup mampu mampu boleh boleh silakan silakan coba coba lihat lihat dengar dengar baca baca tulis tulis kata kata bicara bicara tanya tanya jawab jawab pikir pikir ingat ingat lupa lupa tahu tahu paham paham mengerti mengerti siswa siswa guru guru sekolah sekolah kelas kelas pelajaran pelajaran matematika matematika bahasa bahasa indonesia indonesia inggris inggris buku buku pulpen pulpen pensil pensil penghapus penghapus penggaris penggaris tas tas meja meja kursi kursi papan papan tulis tulis kapur kapur spidol spidol ujian ujian soal soal jawaban jawaban latihan latihan tugas tugas materi materi contoh contoh rumus rumus hitung hitung tambah tambah kurang kurang kali kali bagi bagi hasil hasil benar benar salah salah nilai nilai angka angka satu satu dua dua tiga tiga empat empat lima lima enam enam tujuh tujuh delapan delapan sembilan sembilan sepuluh sepuluh nol nol ratus ratus ribu ribu juta juta titik titik koma koma persen persen rumah rumah jalan jalan kota kota desa desa kantor kantor pasar pasar toko toko uang uang harga harga mahal mahal murah murah beli beli jual jual makan makan minum minum nasi nasi air air teh teh kopi kopi susu susu buah buah apel apel pisang pisang mangga mangga jeruk jeruk telur telur daging daging sayur sayur beras beras masak masak dapur dapur kamar kamar mandi mandi pintu pintu jendela jendela atap atap lantai lantai dinding dinding lampu lampu kipas kipas televisi televisi telepon telepon komputer komputer laptop laptop ponsel ponsel baterai baterai layar layar tombol tombol suara suara musik musik lagu lagu film film berita berita surat surat email email pesan pesan kirim kirim terima terima singkat singkat halo halo selamat selamat terima terima kasih kasih sama sama maaf maaf permisi permisi tolong tolong baik baik ya ya tidak tidak iya iya bukan bukan mungkin mungkin tentu tentu pasti pasti harap harap semoga semoga jangan jangan ayah ayah ibu ibu anak anak kakak kakak adik adik orang orang teman teman keluarga keluarga semua semua banyak banyak sedikit sedikit beberapa beberapa setiap setiap lainnya lainnya para para para"
 
     fun currentPartial(text: String): String {
         var i = text.length
@@ -161,22 +170,260 @@ object KbSuggest {
         return text.substring(i)
     }
 
-    fun suggestionsFor(text: String): List<String> {
+    private val WORDS: List<String> by lazy {
+        (DICT + " " + DICT2).split(' ').filter { it.isNotEmpty() }.distinct()
+    }
+
+    private fun capped(w: String, cap: Boolean): String =
+        if (cap) w.replaceFirstChar { c -> c.uppercaseChar() } else w
+
+    fun isKnown(word: String, learned: List<String> = emptyList()): Boolean {
+        val w = word.lowercase()
+        if (w.length < 2) return false
+        if (w in WORDS) return true
+        return learned.any { it.lowercase() == w }
+    }
+
+    fun suggestionsFor(
+        text: String,
+        learned: List<String> = emptyList(),
+        bigrams: Map<String, List<String>> = emptyMap()
+    ): List<String> {
         val partial = currentPartial(text)
+        if (partial.isEmpty()) {
+            // Next-word prediction: only right after a space, based on
+            // the last completed word and pairs learned from typing.
+            if (!text.endsWith(" ") && !text.endsWith("\n")) return emptyList()
+            val prev = text.trimEnd().split(Regex("\\s+")).lastOrNull()
+                ?.filter { it.isLetter() }?.lowercase().orEmpty()
+            if (prev.length < 2) return emptyList()
+            val nexts = bigrams[prev].orEmpty()
+                .filter { it.length >= 2 && it.lowercase() != prev }
+                .distinct()
+            return nexts.take(3)
+        }
         if (partial.length < 2) return emptyList()
         val lower = partial.lowercase()
         val cap = partial.first().isUpperCase()
-        return DICT.split(' ')
-            .filter { it.length > lower.length && it.startsWith(lower) }
-            .distinct()
+        val learnedHits = learned
+            .filter { it.length > lower.length && it.lowercase().startsWith(lower) }
+        val dictHits = WORDS.filter { it.length > lower.length && it.startsWith(lower) }
+        return (learnedHits + dictHits)
+            .distinctBy { it.lowercase() }
             .take(3)
-            .map { if (cap) it.replaceFirstChar { c -> c.uppercaseChar() } else it }
+            .map { capped(it, cap) }
+    }
+
+    private fun editDistance(a: String, b: String): Int {
+        if (a == b) return 0
+        var prevRow = IntArray(b.length + 1) { it }
+        var curRow = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            curRow[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                curRow[j] = minOf(prevRow[j] + 1, curRow[j - 1] + 1, prevRow[j - 1] + cost)
+            }
+            val tmp = prevRow; prevRow = curRow; curRow = tmp
+        }
+        return prevRow[b.length]
+    }
+
+    /**
+     * Light autocorrect: if [word] (length >= 4) is not known, return the
+     * closest dictionary/learned word within edit distance 1 (2 for long
+     * words), or null when nothing is close enough. Capitalisation of the
+     * original word is preserved.
+     */
+    fun autocorrect(word: String, learned: List<String> = emptyList()): String? {
+        val w = word.lowercase().filter { it.isLetter() }
+        if (w.length < 4) return null
+        if (isKnown(w, learned)) return null
+        val maxD = if (w.length >= 8) 2 else 1
+        var best: String? = null
+        var bestD = maxD + 1
+        fun consider(cand: String) {
+            if (cand.length < 3 || cand.first() != w.first()) return
+            if (kotlin.math.abs(cand.length - w.length) > maxD) return
+            val d = editDistance(w, cand)
+            if (d in 1..maxD && d < bestD) { bestD = d; best = cand }
+        }
+        for (cand in learned) consider(cand.lowercase())
+        for (cand in WORDS) consider(cand)
+        val found = best ?: return null
+        return capped(found, word.firstOrNull()?.isUpperCase() == true)
+    }
+
+    /**
+     * Decode a glide path (letters touched while sliding across the
+     * letter rows, consecutive duplicates already expected) into the
+     * most likely word: candidates must start/end like the path and
+     * have all their letters in order along the path; learned words
+     * win ties, then closest length. Falls back to small edit distance.
+     */
+    fun glideWord(path: String, learned: List<String> = emptyList()): String? {
+        val sb = StringBuilder()
+        for (c in path.lowercase()) {
+            if (c.isLetter() && (sb.isEmpty() || sb[sb.length - 1] != c)) sb.append(c)
+        }
+        val p = sb.toString()
+        if (p.length < 3) return null
+        val learnedLower = learned.map { it.lowercase().filter { ch -> ch.isLetter() } }
+            .filter { it.length >= 3 }.distinct()
+        val pool = (learnedLower + WORDS).distinct()
+        fun isSubseq(w: String): Boolean {
+            var i = 0
+            for (c in p) {
+                if (i < w.length && c == w[i]) i++
+            }
+            return i == w.length
+        }
+        val subs = pool.filter {
+            it.length >= 3 && it.first() == p.first() && it.last() == p.last() && isSubseq(it)
+        }
+        if (subs.isNotEmpty()) {
+            val learnedSet = learnedLower.toSet()
+            return subs.sortedWith(
+                compareBy<String>(
+                    { if (it in learnedSet) 0 else 1 },
+                    { kotlin.math.abs(it.length - p.length) },
+                    { it.length }
+                )
+            ).first()
+        }
+        var best: String? = null
+        var bestD = 3
+        for (w in pool) {
+            if (w.length < 4 || w.first() != p.first() || w.last() != p.last()) continue
+            if (kotlin.math.abs(w.length - p.length) > 2) continue
+            val d = editDistance(p, w)
+            if (d < bestD) { bestD = d; best = w }
+        }
+        return best
     }
 
     fun replaceLastWord(text: String, word: String): String {
         val start = text.length - currentPartial(text).length
         return text.substring(0, start) + word
     }
+}
+
+/**
+ * Words and word-pairs learned from the user's own typing (v1.2.66):
+ * every completed word is counted; consecutive completed words form
+ * pairs used for next-word prediction. Stored only on-device in the
+ * shared "lightos_prefs" file (the same file the app UI uses), capped
+ * at 3000 words / 4000 pairs, best counts kept.
+ */
+object KbLearn {
+
+    private const val PREFS = "lightos_prefs"
+    private const val KEY_WORDS = "kb_words_v1"
+    private const val KEY_PAIRS = "kb_pairs_v1"
+    private const val MAX_WORDS = 3000
+    private const val MAX_PAIRS = 4000
+
+    private var wordsCache: MutableMap<String, Int>? = null
+    private var pairsCache: MutableMap<String, Int>? = null
+
+    private fun norm(s: String): String = s.lowercase().filter { it.isLetter() }
+
+    private fun words(ctx: Context): MutableMap<String, Int> {
+        wordsCache?.let { return it }
+        val m = mutableMapOf<String, Int>()
+        try {
+            val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_WORDS, "") ?: ""
+            for (line in raw.split('\n')) {
+                val idx = line.lastIndexOf(':')
+                if (idx > 0) {
+                    val c = line.substring(idx + 1).toIntOrNull() ?: 1
+                    m[line.substring(0, idx)] = c
+                }
+            }
+        } catch (e: Exception) { }
+        wordsCache = m
+        return m
+    }
+
+    private fun pairs(ctx: Context): MutableMap<String, Int> {
+        pairsCache?.let { return it }
+        val m = mutableMapOf<String, Int>()
+        try {
+            val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_PAIRS, "") ?: ""
+            for (line in raw.split('\n')) {
+                val idx = line.lastIndexOf(':')
+                if (idx > 0) {
+                    val c = line.substring(idx + 1).toIntOrNull() ?: 1
+                    m[line.substring(0, idx)] = c
+                }
+            }
+        } catch (e: Exception) { }
+        pairsCache = m
+        return m
+    }
+
+    fun loadWords(ctx: Context): List<String> =
+        words(ctx).entries.sortedByDescending { it.value }.map { it.key }
+
+    fun recordWord(ctx: Context, word: String) {
+        val w = norm(word)
+        if (w.length < 2) return
+        val m = words(ctx)
+        m[w] = (m[w] ?: 0) + 1
+        try {
+            val top = m.entries.sortedByDescending { it.value }.take(MAX_WORDS)
+            val text = top.joinToString("\n") { "${it.key}:${it.value}" }
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_WORDS, text).apply()
+            if (m.size > MAX_WORDS) {
+                val keep = top.map { it.key }.toSet()
+                m.keys.retainAll(keep)
+            }
+        } catch (e: Exception) { }
+    }
+
+    fun loadBigrams(ctx: Context): Map<String, List<String>> {
+        val grouped = mutableMapOf<String, MutableList<Pair<String, Int>>>()
+        for ((k, c) in pairs(ctx)) {
+            val i = k.indexOf('>')
+            if (i > 0) {
+                val prev = k.substring(0, i)
+                val next = k.substring(i + 1)
+                grouped.getOrPut(prev) { mutableListOf() }.add(next to c)
+            }
+        }
+        val out = mutableMapOf<String, List<String>>()
+        for ((prev, list) in grouped) {
+            out[prev] = list.sortedByDescending { it.second }.map { it.first }.take(3)
+        }
+        return out
+    }
+
+    fun recordPair(ctx: Context, prev: String, next: String) {
+        val a = norm(prev)
+        val b = norm(next)
+        if (a.length < 2 || b.length < 2 || a == b) return
+        val m = pairs(ctx)
+        val key = "$a>$b"
+        m[key] = (m[key] ?: 0) + 1
+        try {
+            val top = m.entries.sortedByDescending { it.value }.take(MAX_PAIRS)
+            val text = top.joinToString("\n") { "${it.key}:${it.value}" }
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_PAIRS, text).apply()
+            if (m.size > MAX_PAIRS) {
+                val keep = top.map { it.key }.toSet()
+                m.keys.retainAll(keep)
+            }
+        } catch (e: Exception) { }
+    }
+}
+
+/** Shared flag: true while a glide gesture owns the current drag. */
+private class KbGlideSession {
+    var active: Boolean = false
 }
 
 private fun kbChrome(selected: Boolean): Modifier = Modifier
@@ -218,6 +465,8 @@ fun KeyboardPad(
     onSuggestion: ((String) -> Unit)? = null,
     onPreviewTap: (() -> Unit)? = null,
     voiceActive: Boolean = false,
+    learnedWords: List<String> = emptyList(),
+    onGlideWord: ((String) -> Unit)? = null,
     onDragBy: ((dxPx: Float, dyPx: Float) -> Unit)? = null,
     onDragEnd: (() -> Unit)? = null
 ) {
@@ -327,7 +576,9 @@ fun KeyboardPad(
             showNumbers,
             onInsert,
             onBackspace,
-            onEnter
+            onEnter,
+            learnedWords = learnedWords,
+            onGlideWord = onGlideWord
         )
     }
 }
@@ -340,30 +591,107 @@ fun KeyboardKeysArea(
     showNumbers: Boolean,
     onInsert: (String) -> Unit,
     onBackspace: () -> Unit,
-    onEnter: () -> Unit
+    onEnter: () -> Unit,
+    learnedWords: List<String> = emptyList(),
+    onGlideWord: ((String) -> Unit)? = null
 ) {
     var shift by remember { mutableStateOf(0) } // 0 off, 1 once, 2 locked
     var page by remember { mutableStateOf(0) } // 0 letters, 1 symbols, 2 emoji
+    val glideSession = remember { KbGlideSession() }
+    val glideCb by rememberUpdatedState(onGlideWord)
+    val learnedNow by rememberUpdatedState(learnedWords)
+    val shiftNow by rememberUpdatedState(shift)
 
     fun typeText(text: String, isLetterMain: Boolean) {
         onInsert(text)
         if (isLetterMain && shift == 1) shift = 0
     }
 
-    Column(modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 2.dp)) {
+    // Map a position in this area to the nearest letter key (letters
+    // page only); rows are equal-weight bands over the area height.
+    fun letterAt(w: Int, h: Int, x: Float, y: Float): Char? {
+        if (w <= 0 || h <= 0) return null
+        val rows = if (showNumbers) 5 else 4
+        val rowIdx = (y / (h.toFloat() / rows)).toInt() - if (showNumbers) 1 else 0
+        if (rowIdx !in 0..2) return null
+        val fx = x / w.toFloat()
+        return when (rowIdx) {
+            0 -> "qwertyuiop"[(fx * 10).toInt().coerceIn(0, 9)]
+            1 -> "asdfghjkl"[(fx * 9).toInt().coerceIn(0, 8)]
+            else -> {
+                // Row 3: shift (1.5) + letters (7) + backspace (1.5) of 10.
+                val lx = (fx - 0.15f) / 0.70f
+                if (lx < 0f || lx > 1f) null else "zxcvbnm"[(lx * 7).toInt().coerceIn(0, 6)]
+            }
+        }
+    }
+
+    Box(
+        modifier.pointerInput(page, onGlideWord != null) {
+            if (page == 0 && onGlideWord != null) {
+                // Glide observer: tracks positions in the Initial pass
+                // without consuming anything, so taps and corner swipes
+                // keep working. When a real glide ends, the session
+                // flag (set here, before the Main pass of the up event)
+                // suppresses the starting key's corner-swipe insert.
+                awaitPointerEventScope {
+                    val path = mutableListOf<Char>()
+                    val slop2 = (viewConfiguration.touchSlop * 1.5f).let { it * it }
+                    while (true) {
+                        val downEv = awaitPointerEvent(PointerEventPass.Initial)
+                        val first = downEv.changes.firstOrNull() ?: continue
+                        if (!first.pressed || first.previousPressed) continue
+                        glideSession.active = false
+                        path.clear()
+                        letterAt(size.width, size.height, first.position.x, first.position.y)
+                            ?.let { path.add(it) }
+                        val start = first.position
+                        var moved = false
+                        var released = false
+                        while (!released) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val c = ev.changes.firstOrNull() ?: break
+                            if (c.pressed) {
+                                val dx = c.position.x - start.x
+                                val dy = c.position.y - start.y
+                                if (dx * dx + dy * dy > slop2) moved = true
+                                letterAt(size.width, size.height, c.position.x, c.position.y)
+                                    ?.let { if (path.lastOrNull() != it) path.add(it) }
+                            } else {
+                                released = true
+                            }
+                        }
+                        if (moved && path.size >= 3) {
+                            glideSession.active = true
+                            val cand = KbSuggest.glideWord(path.joinToString(""), learnedNow)
+                            val cb = glideCb
+                            if (cand != null && cb != null) {
+                                val out = if (shiftNow > 0) {
+                                    cand.replaceFirstChar { it.uppercaseChar() }
+                                } else cand
+                                if (shiftNow == 1) shift = 0
+                                cb(out)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 5.dp, vertical = 2.dp)) {
         when (page) {
             0 -> {
                 if (showNumbers) {
                     KbRow(Modifier.weight(1f), KbLayout.numbers, fontFamily, shifted = false) { t, letter -> typeText(t, letter) }
                 }
-                KbRow(Modifier.weight(1f), KbLayout.lettersRow1, fontFamily, shifted = shift > 0) { t, letter -> typeText(t, letter) }
-                KbRow(Modifier.weight(1f), KbLayout.lettersRow2, fontFamily, shifted = shift > 0) { t, letter -> typeText(t, letter) }
+                KbRow(Modifier.weight(1f), KbLayout.lettersRow1, fontFamily, shifted = shift > 0, glideSession = glideSession) { t, letter -> typeText(t, letter) }
+                KbRow(Modifier.weight(1f), KbLayout.lettersRow2, fontFamily, shifted = shift > 0, glideSession = glideSession) { t, letter -> typeText(t, letter) }
                 Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp)) {
                     KbShiftKey(shift, fontFamily, Modifier.weight(1.5f).fillMaxHeight()) {
                         shift = when (shift) { 0 -> 1; 1 -> 2; else -> 0 }
                     }
                     Spacer(Modifier.width(4.dp))
-                    KbRowKeys(KbLayout.lettersRow3, 1f, fontFamily, shifted = shift > 0, modifier = Modifier.weight(7f)) { t, letter -> typeText(t, letter) }
+                    KbRowKeys(KbLayout.lettersRow3, 1f, fontFamily, shifted = shift > 0, modifier = Modifier.weight(7f), glideSession = glideSession) { t, letter -> typeText(t, letter) }
                     Spacer(Modifier.width(4.dp))
                     KbBackspaceKey(fontFamily, onBackspace, Modifier.weight(1.5f).fillMaxHeight())
                 }
@@ -443,6 +771,7 @@ fun KeyboardKeysArea(
             }
         }
     }
+    }
 }
 
 /** In-app floating panel (v1.2.63): same pad, positioned/dragged here. */
@@ -462,7 +791,9 @@ fun FloatingKeyboard(
     previewText: String = "",
     showPreview: Boolean = true,
     suggestions: List<String> = emptyList(),
-    onSuggestion: ((String) -> Unit)? = null
+    onSuggestion: ((String) -> Unit)? = null,
+    learnedWords: List<String> = emptyList(),
+    onGlideWord: ((String) -> Unit)? = null
 ) {
     var offX by remember { mutableStateOf(initialOffX.dp) }
     var offY by remember { mutableStateOf(initialOffY.dp) }
@@ -498,6 +829,8 @@ fun FloatingKeyboard(
                 showPreview = showPreview,
                 suggestions = suggestions,
                 onSuggestion = onSuggestion,
+                learnedWords = learnedWords,
+                onGlideWord = onGlideWord,
                 onDragBy = { dx, dy ->
                     // dx/dy arrive in px; convert through the density of this composition.
                     val density = ctx.resources.displayMetrics.density
@@ -516,10 +849,11 @@ private fun KbRow(
     keys: List<KbKey>,
     fontFamily: FontFamily,
     shifted: Boolean,
+    glideSession: KbGlideSession? = null,
     onTyped: (String, Boolean) -> Unit
 ) {
     Row(modifier.padding(vertical = 2.dp)) {
-        KbRowKeys(keys, 1f, fontFamily, shifted, Modifier.fillMaxWidth()) { t, letter -> onTyped(t, letter) }
+        KbRowKeys(keys, 1f, fontFamily, shifted, Modifier.fillMaxWidth(), glideSession = glideSession) { t, letter -> onTyped(t, letter) }
     }
 }
 
@@ -530,6 +864,7 @@ private fun KbRowKeys(
     fontFamily: FontFamily,
     shifted: Boolean,
     modifier: Modifier,
+    glideSession: KbGlideSession? = null,
     onTyped: (String, Boolean) -> Unit
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -539,7 +874,8 @@ private fun KbRowKeys(
                 key = key,
                 baseModifier = Modifier.weight(keyWeight).fillMaxHeight(),
                 fontFamily = fontFamily,
-                shifted = shifted
+                shifted = shifted,
+                glideSession = glideSession
             ) { t, letter -> onTyped(t, letter) }
         }
     }
@@ -552,6 +888,7 @@ private fun KbKeyView(
     fontFamily: FontFamily,
     shifted: Boolean,
     centerLabel: String? = null,
+    glideSession: KbGlideSession? = null,
     onTyped: (String, Boolean) -> Unit
 ) {
     val displayMain = if (shifted && key.main.length == 1 && key.main[0].isLetter()) {
@@ -572,8 +909,11 @@ private fun KbKeyView(
                 detectDragGestures(
                     onDragStart = { totalX = 0f; totalY = 0f },
                     onDragEnd = {
-                        val hit = KbLayout.resolveSwipe(key, totalX, totalY, 26.dp.toPx())
-                        if (hit != null) onTyped(hit, false)
+                        // A glide gesture owns this drag: no corner char.
+                        if (glideSession?.active != true) {
+                            val hit = KbLayout.resolveSwipe(key, totalX, totalY, 26.dp.toPx())
+                            if (hit != null) onTyped(hit, false)
+                        }
                     },
                     onDragCancel = { totalX = 0f; totalY = 0f }
                 ) { change, drag ->
