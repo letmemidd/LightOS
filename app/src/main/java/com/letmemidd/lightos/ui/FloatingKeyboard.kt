@@ -123,6 +123,88 @@ object KbLayout {
         KbKey("n", tr = ":", bl = ";"), KbKey("m", tr = "\"", bl = "'")
     )
 
+    // v1.2.88: the user's own Unexpected Keyboard custom layout
+    // (reference screenshot). Action corners (Esc, undo/redo, cut,
+    // copy, clipboard, switch-layout) are tokens dispatched by
+    // kbActionOf instead of typing their glyphs.
+    val numbersCustom: List<KbKey> = listOf(
+        KbKey("1", br = "!"), KbKey("2", br = "@"),
+        KbKey("3", br = "#"), KbKey("4", br = "$"),
+        KbKey("5", tr = "^", bl = "%"), KbKey("6", bl = "&"),
+        KbKey("7", bl = "*"), KbKey("8", bl = "("),
+        KbKey("9", bl = ")"), KbKey("0")
+    )
+
+    val lettersRow1Custom: List<KbKey> = listOf(
+        KbKey("q", bl = "Esc"), KbKey("w", tl = "~"), KbKey("e"),
+        KbKey("r"), KbKey("t"), KbKey("y", br = "↪"),
+        KbKey("u"), KbKey("i"), KbKey("o"),
+        KbKey("p")
+    )
+
+    val lettersRow2Custom: List<KbKey> = listOf(
+        KbKey("a", tl = "⇄", tr = "`", bl = "▦", br = "£"),
+        KbKey("s", br = "2"), KbKey("d", br = "0"),
+        KbKey("f", bl = "Sup", br = "_"), KbKey("g", tr = "-", bl = "Sub", br = "+"),
+        KbKey("h", tr = "="), KbKey("j", bl = "{", br = "}"),
+        KbKey("k", bl = "[", br = "]"), KbKey("l", tr = "|", bl = "\\")
+    )
+
+    val lettersRow3Custom: List<KbKey> = listOf(
+        KbKey("z", br = "↩"), KbKey("x", br = "✂"), KbKey("c", tr = "<", bl = ".", br = "⧉"),
+        KbKey("v", tr = ">", bl = ",", br = "▤"), KbKey("b", tr = "?", bl = "/"),
+        KbKey("n", tr = ":", bl = ";"), KbKey("m", tr = "\"", bl = ",")
+    )
+
+    // Upstream latn_qwerty_gb.xml visible corners (loc omitted).
+    val lettersRow1Gb: List<KbKey> = listOf(
+        KbKey("q", tr = "1"), KbKey("w", tr = "2", bl = "\""),
+        KbKey("e", tl = "!", tr = "3"),
+        KbKey("r", tr = "4", bl = "$"), KbKey("t", tr = "5", bl = "%"),
+        KbKey("y", tr = "6", bl = "^"), KbKey("u", tr = "7", bl = "&"),
+        KbKey("i", tr = "8", bl = "*"), KbKey("o", tr = "9", bl = "(", br = ")"),
+        KbKey("p", tr = "0")
+    )
+
+    val lettersRow2Gb: List<KbKey> = listOf(
+        KbKey("a", tr = "`"),
+        KbKey("s"), KbKey("d"), KbKey("f"),
+        KbKey("g", tr = "-", bl = "_"), KbKey("h", tr = "=", bl = "+"),
+        KbKey("j", bl = "{", br = "}"), KbKey("k", bl = "[", br = "]"),
+        KbKey("l", tl = "#", tr = "~", bl = "'", br = "@")
+    )
+
+    val lettersRow3Gb: List<KbKey> = listOf(
+        KbKey("z", tr = "|", bl = "\\"), KbKey("x"), KbKey("c", tr = "<"),
+        KbKey("v", tr = ">"), KbKey("b", tr = "?", bl = "/"),
+        KbKey("n", tr = ":", bl = ",", br = ";"), KbKey("m", bl = ".")
+    )
+
+    const val LAYOUT_US = 0
+    const val LAYOUT_GB = 1
+    const val LAYOUT_CUSTOM = 2
+
+    fun numbersFor(style: Int): List<KbKey> =
+        if (style == LAYOUT_CUSTOM) numbersCustom else numbers
+
+    fun row1For(style: Int): List<KbKey> = when (style) {
+        LAYOUT_US -> lettersRow1
+        LAYOUT_GB -> lettersRow1Gb
+        else -> lettersRow1Custom
+    }
+
+    fun row2For(style: Int): List<KbKey> = when (style) {
+        LAYOUT_US -> lettersRow2
+        LAYOUT_GB -> lettersRow2Gb
+        else -> lettersRow2Custom
+    }
+
+    fun row3For(style: Int): List<KbKey> = when (style) {
+        LAYOUT_US -> lettersRow3
+        LAYOUT_GB -> lettersRow3Gb
+        else -> lettersRow3Custom
+    }
+
     val symbolsRow1: List<KbKey> = listOf(
         KbKey("!", tr = "1"), KbKey("@", tr = "2"), KbKey("#", tr = "3"),
         KbKey("$", tr = "4"), KbKey("%", tr = "5"), KbKey("^", tr = "6"),
@@ -178,6 +260,37 @@ object KbLayout {
         }
         return axis.ifEmpty { null }
     }
+}
+
+/** Corner tokens that perform an action instead of typing (v1.2.88). */
+fun kbActionOf(token: String): String? = when (token) {
+    "Esc" -> "esc"
+    "↩" -> "undo"
+    "↪" -> "redo"
+    "✂" -> "cut"
+    "⧉" -> "copy"
+    "▤", "▦" -> "clipboard"
+    "⇄" -> "switch_layout"
+    else -> null
+}
+
+private val KB_SUP_MAP = mapOf(
+    '0' to '⁰', '1' to '¹', '2' to '²', '3' to '³', '4' to '⁴',
+    '5' to '⁵', '6' to '⁶', '7' to '⁷', '8' to '⁸', '9' to '⁹',
+    '+' to '⁺', '-' to '⁻', '=' to '⁼', '(' to '⁽', ')' to '⁾', 'n' to 'ⁿ', 'i' to 'ⁱ'
+)
+private val KB_SUB_MAP = mapOf(
+    '0' to '₀', '1' to '₁', '2' to '₂', '3' to '₃', '4' to '₄',
+    '5' to '₅', '6' to '₆', '7' to '₇', '8' to '₈', '9' to '₉',
+    '+' to '₊', '-' to '₋', '=' to '₌', '(' to '₍', ')' to '₎'
+)
+
+/** One-shot superscript (mode 1) / subscript (mode 2) for Sup/Sub corners. */
+fun kbApplyScript(token: String, mode: Int): String {
+    if (mode == 0 || token.length != 1) return token
+    val c = token[0]
+    val mapped = if (mode == 1) KB_SUP_MAP[c] else KB_SUB_MAP[c]
+    return mapped?.toString() ?: token
 }
 
 /**
@@ -1102,7 +1215,16 @@ fun KeyboardPad(
     onDragEnd: (() -> Unit)? = null,
     onToggleFloat: (() -> Unit)? = null,
     glideOn: Boolean = true,
-    onToggleGlide: (() -> Unit)? = null
+    onToggleGlide: (() -> Unit)? = null,
+    layoutStyle: Int = KbLayout.LAYOUT_CUSTOM,
+    onRedo: (() -> Unit)? = null,
+    onCut: (() -> Unit)? = null,
+    onCopy: (() -> Unit)? = null,
+    onDeleteWordBack: (() -> Unit)? = null,
+    onDeleteWordForward: (() -> Unit)? = null,
+    onDeleteForward: (() -> Unit)? = null,
+    onSwitchLayout: ((Int) -> Unit)? = null,
+    onOpenKbSettings: (() -> Unit)? = null
 ) {
     val ctx = LocalContext.current
     val colors = kbColorsFor(lightTheme, ctx)
@@ -1357,6 +1479,18 @@ fun KeyboardPad(
             onCursorRight = onCursorRight,
             onCursorUp = onCursorUp,
             onCursorDown = onCursorDown,
+            layoutStyle = layoutStyle,
+            onClose = onClose,
+            onUndo = onUndo,
+            onRedo = onRedo,
+            onCut = onCut,
+            onCopy = onCopy,
+            onPaste = onPaste,
+            onDeleteWordBack = onDeleteWordBack,
+            onDeleteWordForward = onDeleteWordForward,
+            onDeleteForward = onDeleteForward,
+            onSwitchLayout = onSwitchLayout,
+            onOpenKbSettings = onOpenKbSettings,
             onGlidePreview = onGlidePreview,
             colors = colors,
             fontScale = fontScale
@@ -1382,7 +1516,19 @@ fun KeyboardKeysArea(
     onCursorDown: (() -> Unit)? = null,
     onGlidePreview: ((String?) -> Unit)? = null,
     colors: KbColors = KbDarkColors,
-    fontScale: Float = 1f
+    fontScale: Float = 1f,
+    layoutStyle: Int = KbLayout.LAYOUT_CUSTOM,
+    onClose: (() -> Unit)? = null,
+    onUndo: (() -> Unit)? = null,
+    onRedo: (() -> Unit)? = null,
+    onCut: (() -> Unit)? = null,
+    onCopy: (() -> Unit)? = null,
+    onPaste: (() -> Unit)? = null,
+    onDeleteWordBack: (() -> Unit)? = null,
+    onDeleteWordForward: (() -> Unit)? = null,
+    onDeleteForward: (() -> Unit)? = null,
+    onSwitchLayout: ((Int) -> Unit)? = null,
+    onOpenKbSettings: (() -> Unit)? = null
 ) {
     var shift by remember { mutableStateOf(0) } // 0 off, 1 once, 2 locked
     var lastShiftTapMs by remember { mutableStateOf(0L) }
@@ -1394,6 +1540,7 @@ fun KeyboardKeysArea(
     val glidePreviewCb by rememberUpdatedState(onGlidePreview)
     val fbCtx = LocalContext.current
     val kbHSpaceDp = fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getInt("kb_hspace", 4).dp
+    val kbSpaceLayoutOn = fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getBoolean("kb_space_layout", true)
     val kbVPadDp = (fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getInt("kb_vspace", 2) / 2f).dp
     var toneGen by remember { mutableStateOf<android.media.ToneGenerator?>(null) }
     DisposableEffect(Unit) {
@@ -1421,9 +1568,26 @@ fun KeyboardKeysArea(
         } catch (e: Exception) { }
     }
 
+    var scriptMode by remember { mutableStateOf(0) } // 0 none, 1 sup, 2 sub
+
     fun typeText(text: String, isLetterMain: Boolean) {
         kbFeedback()
-        onInsert(text)
+        when (text) {
+            "Sup" -> { scriptMode = 1; return }
+            "Sub" -> { scriptMode = 2; return }
+        }
+        when (kbActionOf(text)) {
+            "esc" -> { onClose?.invoke(); return }
+            "undo" -> { onUndo?.invoke(); return }
+            "redo" -> { onRedo?.invoke(); return }
+            "cut" -> { onCut?.invoke(); return }
+            "copy" -> { onCopy?.invoke(); return }
+            "clipboard" -> { onPaste?.invoke(); return }
+            "switch_layout" -> { onSwitchLayout?.invoke(1); return }
+        }
+        val out = kbApplyScript(text, scriptMode)
+        if (scriptMode != 0) scriptMode = 0
+        onInsert(out)
         if (isLetterMain && shift == 1) shift = 0
     }
 
@@ -1520,10 +1684,10 @@ fun KeyboardKeysArea(
         when (page) {
             0 -> {
                 if (showNumbers) {
-                    KbRow(Modifier.weight(1f), KbLayout.numbers, fontFamily, shifted = false, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
+                    KbRow(Modifier.weight(1f), KbLayout.numbersFor(layoutStyle), fontFamily, shifted = false, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
                 }
-                KbRow(Modifier.weight(1f), KbLayout.lettersRow1, fontFamily, shifted = shift > 0, glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
-                KbRow(Modifier.weight(1f), KbLayout.lettersRow2, fontFamily, shifted = shift > 0, glideSession = glideSession, colors = colors, fontScale = fontScale, leadWeight = 0.5f) { t, letter -> typeText(t, letter) }
+                KbRow(Modifier.weight(1f), KbLayout.row1For(layoutStyle), fontFamily, shifted = shift > 0, glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
+                KbRow(Modifier.weight(1f), KbLayout.row2For(layoutStyle), fontFamily, shifted = shift > 0, glideSession = glideSession, colors = colors, fontScale = fontScale, leadWeight = 0.5f) { t, letter -> typeText(t, letter) }
                 Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = kbVPadDp)) {
                     KbShiftKey(shift, fontFamily, Modifier.weight(1.5f).fillMaxHeight(), colors = colors, fontScale = fontScale) {
                         kbFeedback()
@@ -1539,9 +1703,9 @@ fun KeyboardKeysArea(
                         lastShiftTapMs = nowMs
                     }
                     Spacer(Modifier.width(kbHSpaceDp))
-                    KbRowKeys(KbLayout.lettersRow3, 1f, fontFamily, shifted = shift > 0, modifier = Modifier.weight(7f), glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
+                    KbRowKeys(KbLayout.row3For(layoutStyle), 1f, fontFamily, shifted = shift > 0, modifier = Modifier.weight(7f), glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
                     Spacer(Modifier.width(kbHSpaceDp))
-                    KbBackspaceKey(fontFamily, { kbFeedback(); onBackspace() }, Modifier.weight(1.5f).fillMaxHeight(), colors = colors, fontScale = fontScale)
+                    KbBackspaceKey(fontFamily, { kbFeedback(); onBackspace() }, Modifier.weight(1.5f).fillMaxHeight(), onDeleteWordBack = onDeleteWordBack, onDeleteWordForward = onDeleteWordForward, onDeleteForward = onDeleteForward, colors = colors, fontScale = fontScale)
                 }
             }
             1 -> {
@@ -1576,7 +1740,34 @@ fun KeyboardKeysArea(
             Box(
                 Modifier.weight(1.7f).fillMaxHeight()
                     .then(kbChrome(page == 1, colors))
-                    .then(Modifier.kbTap { kbFeedback(); page = if (page == 1) 0 else 1 }),
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val downEvent = awaitPointerEvent(PointerEventPass.Main)
+                            val down = downEvent.changes.firstOrNull { it.pressed && !it.previousPressed }
+                                ?: return@awaitEachGesture
+                            val start = down.position
+                            var last = start
+                            var up = false
+                            while (!up) {
+                                val ev = awaitPointerEvent(PointerEventPass.Main)
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                last = ch.position
+                                if (!ch.pressed && ch.previousPressed) up = true
+                                ch.consume()
+                            }
+                            if (up) {
+                                val dx = last.x - start.x
+                                val dy = last.y - start.y
+                                val thr = 26.dp.toPx()
+                                when {
+                                    dx < -thr && dy > 0f -> { kbFeedback(); onPaste?.invoke() }
+                                    sqrt(dx * dx + dy * dy) < viewConfiguration.touchSlop -> {
+                                        kbFeedback(); page = if (page == 1) 0 else 1
+                                    }
+                                }
+                            }
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -1593,7 +1784,36 @@ fun KeyboardKeysArea(
             Box(
                 Modifier.weight(1.1f).fillMaxHeight()
                     .then(kbChrome(page == 2, colors))
-                    .then(Modifier.kbTap { kbFeedback(); page = if (page == 2) 0 else 2 }),
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val downEvent = awaitPointerEvent(PointerEventPass.Main)
+                            val down = downEvent.changes.firstOrNull { it.pressed && !it.previousPressed }
+                                ?: return@awaitEachGesture
+                            val start = down.position
+                            var last = start
+                            var up = false
+                            while (!up) {
+                                val ev = awaitPointerEvent(PointerEventPass.Main)
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                last = ch.position
+                                if (!ch.pressed && ch.previousPressed) up = true
+                                ch.consume()
+                            }
+                            if (up) {
+                                val dx = last.x - start.x
+                                val dy = last.y - start.y
+                                val thr = 26.dp.toPx()
+                                when {
+                                    dx > thr && dy > 0f -> { kbFeedback(); onOpenKbSettings?.invoke() }
+                                    dx > thr && dy < 0f -> { kbFeedback(); onOpenKbSettings?.invoke() }
+                                    dx < -thr && dy > 0f -> { kbFeedback(); page = 2 }
+                                    sqrt(dx * dx + dy * dy) < viewConfiguration.touchSlop -> {
+                                        kbFeedback(); page = if (page == 2) 0 else 2
+                                    }
+                                }
+                            }
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -1617,12 +1837,14 @@ fun KeyboardKeysArea(
                 centerLabel = "space",
                 onSwipeLeft = onCursorLeft,
                 onSwipeRight = onCursorRight,
+                onSwipeUp = if (kbSpaceLayoutOn) ({ onSwitchLayout?.invoke(1) }) else null,
+                onSwipeDown = if (kbSpaceLayoutOn) ({ onSwitchLayout?.invoke(-1) }) else null,
                 colors = colors,
                 fontScale = fontScale
             ) { t, letter -> typeText(t, letter) }
             Spacer(Modifier.width(kbHSpaceDp))
             KbKeyView(
-                key = KbKey("✥", tl = "↑", tr = "→", bl = "←", br = "↓"),
+                key = KbKey("↕", tl = "↖", tr = "→", bl = "↙"),
                 baseModifier = Modifier.weight(1.1f).fillMaxHeight(),
                 fontFamily = fontFamily,
                 shifted = false,
@@ -1636,7 +1858,7 @@ fun KeyboardKeysArea(
             ) { _, _ -> }
             Spacer(Modifier.width(kbHSpaceDp))
             if (page != 0) {
-                KbBackspaceKey(fontFamily, { kbFeedback(); onBackspace() }, Modifier.weight(1.4f).fillMaxHeight(), colors = colors, fontScale = fontScale)
+                KbBackspaceKey(fontFamily, { kbFeedback(); onBackspace() }, Modifier.weight(1.4f).fillMaxHeight(), onDeleteWordBack = onDeleteWordBack, onDeleteWordForward = onDeleteWordForward, onDeleteForward = onDeleteForward, colors = colors, fontScale = fontScale)
                 Spacer(Modifier.width(kbHSpaceDp))
             }
             Box(
@@ -1685,7 +1907,16 @@ fun FloatingKeyboard(
     onSnippet: ((String) -> Unit)? = null,
     onSnippetRemove: ((String) -> Unit)? = null,
     glideOn: Boolean = true,
-    onToggleGlide: (() -> Unit)? = null
+    onToggleGlide: (() -> Unit)? = null,
+    layoutStyle: Int = KbLayout.LAYOUT_CUSTOM,
+    onRedo: (() -> Unit)? = null,
+    onCut: (() -> Unit)? = null,
+    onCopy: (() -> Unit)? = null,
+    onDeleteWordBack: (() -> Unit)? = null,
+    onDeleteWordForward: (() -> Unit)? = null,
+    onDeleteForward: (() -> Unit)? = null,
+    onSwitchLayout: ((Int) -> Unit)? = null,
+    onOpenKbSettings: (() -> Unit)? = null
 ) {
     var offX by remember { mutableStateOf(initialOffX.dp) }
     var offY by remember { mutableStateOf(initialOffY.dp) }
@@ -1751,6 +1982,15 @@ fun FloatingKeyboard(
                 onCursorRight = onCursorRight,
                 onCursorUp = onCursorUp,
                 onCursorDown = onCursorDown,
+                layoutStyle = layoutStyle,
+                onRedo = onRedo,
+                onCut = onCut,
+                onCopy = onCopy,
+                onDeleteWordBack = onDeleteWordBack,
+                onDeleteWordForward = onDeleteWordForward,
+                onDeleteForward = onDeleteForward,
+                onSwitchLayout = onSwitchLayout,
+                onOpenKbSettings = onOpenKbSettings,
                 onDragBy = { dx, dy ->
                     // dx/dy arrive in px; convert through the density of this composition.
                     val density = ctx.resources.displayMetrics.density
@@ -1950,7 +2190,31 @@ private fun KbShiftKey(
     Box(
         modifier
             .then(kbChrome(shift > 0, colors))
-            .then(Modifier.kbTap { onTap() }),
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val downEvent = awaitPointerEvent(PointerEventPass.Main)
+                    val down = downEvent.changes.firstOrNull { it.pressed && !it.previousPressed }
+                        ?: return@awaitEachGesture
+                    val start = down.position
+                    var last = start
+                    var up = false
+                    while (!up) {
+                        val ev = awaitPointerEvent(PointerEventPass.Main)
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        last = ch.position
+                        if (!ch.pressed && ch.previousPressed) up = true
+                        ch.consume()
+                    }
+                    if (!up) return@awaitEachGesture
+                    val dx = last.x - start.x
+                    val dy = last.y - start.y
+                    val thr = 26.dp.toPx()
+                    when {
+                        dx > thr * 0.5f && dy < -thr * 0.5f -> { onTap(); onTap() }
+                        sqrt(dx * dx + dy * dy) < viewConfiguration.touchSlop -> onTap()
+                    }
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -1960,6 +2224,8 @@ private fun KbShiftKey(
             fontFamily = fontFamily,
             fontWeight = if (shift == 2) FontWeight.ExtraBold else FontWeight.Bold
         )
+        Text("⇪", color = colors.cornerText, fontSize = (10f * fontScale).sp, fontFamily = fontFamily,
+            modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp, top = 2.dp))
     }
 }
 
@@ -1968,6 +2234,9 @@ private fun KbBackspaceKey(
     fontFamily: FontFamily,
     onBackspace: () -> Unit,
     modifier: Modifier,
+    onDeleteWordBack: (() -> Unit)? = null,
+    onDeleteWordForward: (() -> Unit)? = null,
+    onDeleteForward: (() -> Unit)? = null,
     colors: KbColors = KbDarkColors,
     fontScale: Float = 1f
 ) {
@@ -1977,6 +2246,9 @@ private fun KbBackspaceKey(
     val repeatMsState = rememberUpdatedState(kbPrefs.getInt("kb_repeat_ms", 50).toLong().coerceIn(20L, 200L))
     val longpressState = rememberUpdatedState(kbPrefs.getInt("kb_longpress_ms", 500).toLong())
     val backCb = rememberUpdatedState(onBackspace)
+    val wordBackCb = rememberUpdatedState(onDeleteWordBack)
+    val wordFwdCb = rememberUpdatedState(onDeleteWordForward)
+    val fwdCb = rememberUpdatedState(onDeleteForward)
     Box(
         modifier
             .then(kbChrome(false, colors))
@@ -1986,6 +2258,8 @@ private fun KbBackspaceKey(
                         val down = awaitPointerEvent()
                         val pressedDown = down.changes.any { it.pressed && !it.previousPressed }
                         if (!pressedDown) continue
+                        val downPos = down.changes.firstOrNull { it.pressed && !it.previousPressed }?.position
+                        var lastPos = downPos
                         backCb.value()
                         val start = System.currentTimeMillis()
                         val delayMs = (longpressState.value * 0.75).toLong().coerceAtLeast(200L)
@@ -1998,7 +2272,22 @@ private fun KbBackspaceKey(
                                 backCb.value()
                                 lastRep = nowMs
                             }
-                            if (ev != null && ev.changes.any { it.previousPressed && !it.pressed }) released = true
+                            if (ev != null) {
+                                ev.changes.firstOrNull()?.let { lastPos = it.position }
+                                if (ev.changes.any { it.previousPressed && !it.pressed }) released = true
+                            }
+                        }
+                        // Corner actions (v1.2.88): W word-delete / forward delete.
+                        if (downPos != null && lastPos != null) {
+                            val dx = lastPos.x - downPos.x
+                            val dy = lastPos.y - downPos.y
+                            val thr = 26.dp.toPx()
+                            when {
+                                dx < -thr && dy >= 0f -> wordBackCb.value?.invoke()
+                                dx >= 0f && dy >= 0f && (dx > thr || dy > thr) -> wordFwdCb.value?.invoke()
+                                dx > 0f && dy < -thr -> fwdCb.value?.invoke()
+                                dx < -thr -> wordBackCb.value?.invoke()
+                            }
                         }
                     }
                 }
@@ -2006,6 +2295,12 @@ private fun KbBackspaceKey(
         contentAlignment = Alignment.Center
     ) {
         Text("⌫", color = colors.keyText, fontSize = (15f * fontScale).sp, fontFamily = fontFamily)
+        Text("⌦", color = colors.cornerText, fontSize = (9f * fontScale).sp, fontFamily = fontFamily,
+            modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp, top = 2.dp))
+        Text("W", color = colors.cornerText, fontSize = (9f * fontScale).sp, fontFamily = fontFamily,
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 4.dp, bottom = 2.dp))
+        Text("W", color = colors.cornerText, fontSize = (9f * fontScale).sp, fontFamily = fontFamily,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 2.dp))
     }
 }
 

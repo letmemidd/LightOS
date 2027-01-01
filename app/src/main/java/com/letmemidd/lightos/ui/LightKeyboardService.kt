@@ -709,6 +709,82 @@ class LightKeyboardService : InputMethodService() {
         mainHandler.postDelayed({ refreshPreview(); resetTracker() }, 200)
     }
 
+    private fun sendKeyCode(code: Int, meta: Int = 0) {
+        val ic = currentInputConnection ?: return
+        try {
+            val now = SystemClock.uptimeMillis()
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta))
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta))
+        } catch (e: Exception) { }
+    }
+
+    private fun contextMenuAction(id: Int, fallback: () -> Unit) {
+        val ic = currentInputConnection ?: return
+        try {
+            if (!ic.performContextMenuAction(id)) fallback()
+        } catch (e: Exception) {
+            fallback()
+        }
+    }
+
+    private fun afterEditDelayed() {
+        mainHandler.postDelayed({ refreshPreview(); resetTracker() }, 200)
+    }
+
+    private fun extractedSelection(): Pair<String, Int>? {
+        val ic = currentInputConnection ?: return null
+        return try {
+            val req = ExtractedTextRequest().apply { token = (SystemClock.uptimeMillis() % 100000).toInt() }
+            val et = ic.getExtractedText(req, 0) ?: return null
+            et.text.toString() to et.selectionStart.coerceIn(0, et.text.length)
+        } catch (e: Exception) { null }
+    }
+
+    private fun deleteForwardChars(n: Int) {
+        try { currentInputConnection?.deleteSurroundingText(0, n) } catch (e: Exception) { }
+        afterEditDelayed()
+    }
+
+    private fun deleteWordBack() {
+        val (text, cur) = extractedSelection() ?: return
+        var i = cur
+        while (i > 0 && !(text[i - 1].isLetterOrDigit() || text[i - 1] == '_')) i--
+        while (i > 0 && (text[i - 1].isLetterOrDigit() || text[i - 1] == '_')) i--
+        if (cur - i > 0) {
+            try { currentInputConnection?.deleteSurroundingText(cur - i, 0) } catch (e: Exception) { }
+            afterEditDelayed()
+        }
+    }
+
+    private fun deleteWordForward() {
+        val (text, cur) = extractedSelection() ?: return
+        var i = cur
+        while (i < text.length && !(text[i].isLetterOrDigit() || text[i] == '_')) i++
+        while (i < text.length && (text[i].isLetterOrDigit() || text[i] == '_')) i++
+        if (i - cur > 0) {
+            try { currentInputConnection?.deleteSurroundingText(0, i - cur) } catch (e: Exception) { }
+            afterEditDelayed()
+        }
+    }
+
+    private fun cycleLayout(dir: Int) {
+        try {
+            val styles = intArrayOf(KbLayout.LAYOUT_CUSTOM, KbLayout.LAYOUT_US, KbLayout.LAYOUT_GB)
+            val cur = prefs.getInt("kb_layout", KbLayout.LAYOUT_CUSTOM)
+            var idx = styles.indexOf(cur); if (idx < 0) idx = 0
+            val next = styles[((idx + dir) % styles.size + styles.size) % styles.size]
+            prefs.edit().putInt("kb_layout", next).commit()
+        } catch (e: Exception) { }
+    }
+
+    private fun openLightOS() {
+        try {
+            val intent = packageManager.getLaunchIntentForPackage(packageName)
+                ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (intent != null) startActivity(intent)
+        } catch (e: Exception) { }
+    }
+
     private fun pasteNextHistory() {
         val t = KbClip.next(this)
             ?: clipboardText(this)?.also { KbClip.record(this, it) }
@@ -766,6 +842,15 @@ class LightKeyboardService : InputMethodService() {
             }
             override fun onCursorSteps(n: Int) = moveCursor(n)
             override fun onCursorLine(dir: Int) = moveCursorLine(dir)
+            override fun onEscape() = sendKeyCode(KeyEvent.KEYCODE_ESCAPE)
+            override fun onRedo() = sendKeyCode(KeyEvent.KEYCODE_Z, KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON)
+            override fun onCut() = contextMenuAction(android.R.id.cut) { sendKeyCode(KeyEvent.KEYCODE_X, KeyEvent.META_CTRL_ON) }
+            override fun onCopy() = contextMenuAction(android.R.id.copy) { sendKeyCode(KeyEvent.KEYCODE_C, KeyEvent.META_CTRL_ON) }
+            override fun onDeleteForward() = deleteForwardChars(1)
+            override fun onDeleteWordBack() = deleteWordBack()
+            override fun onDeleteWordForward() = deleteWordForward()
+            override fun onSwitchLayout(dir: Int) = cycleLayout(dir)
+            override fun onOpenSettings() = openLightOS()
             override fun onShowInputMethodPicker() {
                 try {
                     val imm = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager

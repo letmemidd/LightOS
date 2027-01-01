@@ -49,6 +49,15 @@ interface ImePadHost {
     fun onDragFloatEnd()
     fun onCursorSteps(n: Int)
     fun onCursorLine(dir: Int)
+    fun onEscape()
+    fun onRedo()
+    fun onCut()
+    fun onCopy()
+    fun onDeleteForward()
+    fun onDeleteWordBack()
+    fun onDeleteWordForward()
+    fun onSwitchLayout(dir: Int)
+    fun onOpenSettings()
     fun onShowInputMethodPicker()
     fun onPreviewTap()
 }
@@ -108,6 +117,8 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private var repeatMs = 50L
     private var shiftCapsPref = true
     private var spacePickerPref = true
+    private var spaceLayoutPref = true
+    private var scriptMode = 0
     private var spaceSensPx = 32f
     private var radiusPx = 8f
     private var borderPx = 0.5f
@@ -300,6 +311,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         repeatMs = p.getInt("kb_repeat_ms", 50).coerceIn(20, 200).toLong()
         shiftCapsPref = p.getBoolean("kb_shift_caps", true)
         spacePickerPref = p.getBoolean("kb_space_picker", true)
+        spaceLayoutPref = p.getBoolean("kb_space_layout", true)
         spaceSensPx = p.getInt("kb_space_sens", 32).coerceIn(12, 80) * density
         val panelA = p.getFloat("kb_panel_alpha", 1f).coerceIn(0.5f, 1f)
         val keyA = p.getFloat("kb_key_alpha", 1f).coerceIn(0.3f, 1f)
@@ -789,6 +801,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     }
 
     private fun buildKeys() {
+        val kbStyle = prefs.getInt("kb_layout", KbLayout.LAYOUT_CUSTOM)
         keysCol.removeAllViews()
         keyHolders.clear()
         zones.removeAll { it.kind in 1..8 }
@@ -801,17 +814,17 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             }
             else -> {
                 if (prefs.getBoolean("kb_numbers", true)) {
-                    keysCol.addView(rowOf(KbLayout.numbers))
+                    keysCol.addView(rowOf(KbLayout.numbersFor(kbStyle)))
                 }
-                keysCol.addView(rowOf(KbLayout.lettersRow1))
-                keysCol.addView(rowOf(KbLayout.lettersRow2, 0.5f))
+                keysCol.addView(rowOf(KbLayout.row1For(kbStyle)))
+                keysCol.addView(rowOf(KbLayout.row2For(kbStyle), 0.5f))
                 val row3 = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
                 val lp3 = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
                 lp3.bottomMargin = (vSpacePx / 2).toInt()
                 row3.layoutParams = lp3
-                row3.addView(makeKey(KbKey(""), 1.5f, Z_SHIFT, glyph = "⇧", selected = shift > 0).root)
-                for (k in KbLayout.lettersRow3) row3.addView(makeKey(k, 1f).root)
-                row3.addView(makeKey(KbKey(""), 1.5f, Z_BACK, glyph = "⌫").root)
+                row3.addView(makeKey(KbKey("", "", "⇪"), 1.5f, Z_SHIFT, glyph = "⇧", selected = shift > 0).root)
+                for (k in KbLayout.row3For(kbStyle)) row3.addView(makeKey(k, 1f).root)
+                row3.addView(makeKey(KbKey("", "", "⌦", "W", "W"), 1.5f, Z_BACK, glyph = "⌫").root)
                 applyRowGaps(row3)
                 keysCol.addView(row3)
             }
@@ -837,7 +850,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         // space (corners , and .)
         row.addView(makeKey(KbKey(" ", "", "", "←", "→"), 4.4f).root)
         // cursor arrows
-        row.addView(makeKey(KbKey("", "↑", "→", "←", "↓"), 1.1f, Z_ARROWS, glyph = "✥").root)
+        row.addView(makeKey(KbKey("", "↖", "→", "↙"), 1.1f, Z_ARROWS, glyph = "↕").root)
         // backspace on non-letter pages (mirrors the Compose pad)
         if (page != 0) {
             row.addView(makeKey(KbKey(""), 1.4f, Z_BACK, glyph = "⌫").root)
@@ -1204,24 +1217,47 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             Z_PREVIEW -> host?.onPreviewTap()
             Z_CHIP_SUG -> zone.text?.let { host?.onSuggestion(it) }
             Z_CHIP_SNIP -> if (!lpFired) zone.text?.let { host?.onSnippet(it) }
-            Z_SHIFT -> if (dist < touchSlop) shiftTap()
+            Z_SHIFT -> {
+                if (dist < touchSlop) shiftTap()
+                else if (dx > 0f && dy < 0f) { shiftTap(); shiftTap() }
+            }
             Z_ARROWS -> {
                 if (dist >= touchSlop) {
                     if (abs(dx) >= abs(dy)) host?.onCursorSteps(if (dx >= 0f) 1 else -1)
                     else host?.onCursorLine(if (dy >= 0f) 1 else -1)
                 }
             }
-            Z_BACK, Z_ARROW -> { /* acted on down (+repeat) */ }
+            Z_BACK -> {
+                if (dist >= touchSlop) {
+                    when {
+                        dx < 0f && dy >= 0f -> host?.onDeleteWordBack()
+                        dx >= 0f && dy >= 0f -> host?.onDeleteWordForward()
+                        dx >= 0f && dy < 0f -> host?.onDeleteForward()
+                        else -> host?.onDeleteWordBack()
+                    }
+                }
+            }
+            Z_ARROW -> { /* acted on down (+repeat) */ }
             Z_ENTER -> if (dist < touchSlop) {
                 host?.onEnter()
             }
-            Z_PAGE -> if (dist < touchSlop) {
-                page = if (page == 1) 0 else 1
-                buildKeys()
+            Z_PAGE -> {
+                if (dist < touchSlop || dx > touchSlop * 2) {
+                    page = if (page == 1) 0 else 1
+                    buildKeys()
+                } else if (dx < 0f && dy >= 0f) {
+                    host?.onPaste()
+                }
             }
-            Z_EMOJI -> if (dist < touchSlop) {
-                page = if (page == 2) 0 else 2
-                buildKeys()
+            Z_EMOJI -> {
+                when {
+                    dist < touchSlop || dx < 0f -> {
+                        page = if (page == 2) 0 else 2
+                        buildKeys()
+                    }
+                    dx > 0f && dy < 0f -> host?.onShowInputMethodPicker()
+                    dx > 0f -> host?.onOpenSettings()
+                }
             }
             Z_KEY -> {
                 if (glided && glidePath.size >= 2) {
@@ -1243,10 +1279,18 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                         abs(dx) > abs(dy) -> { /* cursor drag already moved it */ }
                         else -> {
                             if (dy < 0f) {
-                                val hit = KbLayout.resolveSwipe(key, dx, dy, swipeDistPx)
-                                if (hit != null) {
-                                    host?.onInsert(hit)
+                                if (spaceLayoutPref) {
+                                    host?.onSwitchLayout(1)
+                                    buildKeys()
+                                } else {
+                                    val hit = KbLayout.resolveSwipe(key, dx, dy, swipeDistPx)
+                                    if (hit != null) {
+                                        host?.onInsert(hit)
+                                    }
                                 }
+                            } else if (spaceLayoutPref) {
+                                host?.onSwitchLayout(-1)
+                                buildKeys()
                             }
                         }
                     }
@@ -1255,8 +1299,10 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                         tapKey(key)
                     } else if (!glided) {
                         val hit = KbLayout.resolveSwipe(key, dx, dy, swipeDistPx)
-                        if (hit != null) {
-                            host?.onInsert(hit)
+                        if (hit != null && !dispatchToken(hit)) {
+                            val out = kbApplyScript(hit, scriptMode)
+                            if (scriptMode != 0) scriptMode = 0
+                            host?.onInsert(out)
                         }
                     }
                 }
@@ -1265,9 +1311,29 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         if (glidingNow) clearGlide()
     }
 
+    /** Consumes Sup/Sub/action corner tokens; true if handled. */
+    private fun dispatchToken(token: String): Boolean {
+        when (token) {
+            "Sup" -> { scriptMode = 1; return true }
+            "Sub" -> { scriptMode = 2; return true }
+        }
+        return when (kbActionOf(token)) {
+            "esc" -> { host?.onEscape(); true }
+            "undo" -> { host?.onUndo(); true }
+            "redo" -> { host?.onRedo(); true }
+            "cut" -> { host?.onCut(); true }
+            "copy" -> { host?.onCopy(); true }
+            "clipboard" -> { host?.onPaste(); true }
+            "switch_layout" -> { host?.onSwitchLayout(1); buildKeys(); true }
+            else -> false
+        }
+    }
+
     private fun tapKey(key: KbKey) {
-        val m = key.main
-        val isLetter = m.length == 1 && m[0] in 'a'..'z'
+        val m0 = key.main
+        val m = kbApplyScript(m0, scriptMode)
+        if (scriptMode != 0) scriptMode = 0
+        val isLetter = m0.length == 1 && m0[0] in 'a'..'z'
         if (isLetter && shift > 0) host?.onInsert(m.uppercase()) else host?.onInsert(m)
         if (isLetter && shift == 1) {
             shift = 0

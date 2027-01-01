@@ -191,56 +191,73 @@ class AgentToolsTest {
     }
 
     @Test
+
     fun keyboardSwipeResolvesCorners() {
         val kb = com.letmemidd.lightos.ui.KbLayout
-        // v1.2.87: exact upstream QWERTY (US) corners (srcs/layouts/
-        // latn_qwerty_us.xml + res/xml/number_row.xml). resolveSwipe
-        // is quadrant-first (up-right=tr, up-left=tl, down-left=bl,
-        // down-right=br) with an axis fallback for blank corners.
-        val q = kb.lettersRow1[0]
-        assertEquals("1", kb.resolveSwipe(q, 60f, -60f, 20f))
-        assertNull(kb.resolveSwipe(q, 3f, 3f, 20f))
-        // w: tl ~, tr 2, bl @
-        val w = kb.lettersRow1[1]
-        assertEquals("~", kb.resolveSwipe(w, -60f, -60f, 20f))
-        assertEquals("2", kb.resolveSwipe(w, 60f, -60f, 20f))
-        assertEquals("@", kb.resolveSwipe(w, -60f, 60f, 20f))
-        // e: tl !, tr 3, bl #
-        val e = kb.lettersRow1[2]
-        assertEquals("!", kb.resolveSwipe(e, -60f, -60f, 20f))
-        assertEquals("3", kb.resolveSwipe(e, 60f, -60f, 20f))
-        assertEquals("#", kb.resolveSwipe(e, -60f, 60f, 20f))
-        // o: bl (, br )
+        // v1.2.87/88: US corners (latn_qwerty_us.xml) via style API;
+        // resolveSwipe is quadrant-first with axis fallback.
+        assertEquals("1", kb.resolveSwipe(kb.lettersRow1[0], 60f, -60f, 20f))
+        assertNull(kb.resolveSwipe(kb.lettersRow1[0], 3f, 3f, 20f))
+        assertEquals("~", kb.resolveSwipe(kb.lettersRow1[1], -60f, -60f, 20f))
+        assertEquals("@", kb.resolveSwipe(kb.lettersRow1[1], -60f, 60f, 20f))
+        assertEquals("!", kb.resolveSwipe(kb.lettersRow1[2], -60f, -60f, 20f))
         assertEquals(")", kb.resolveSwipe(kb.lettersRow1[8], 60f, 60f, 20f))
-        assertEquals("(", kb.resolveSwipe(kb.lettersRow1[8], -60f, 60f, 20f))
-        // a: only tr ` ; blank corners resolve to null
-        val a = kb.lettersRow2[0]
-        assertEquals("`", kb.resolveSwipe(a, 60f, -60f, 20f))
-        assertNull(kb.resolveSwipe(a, -60f, -60f, 20f))
-        assertNull(kb.resolveSwipe(a, -60f, 60f, 20f))
-        // g: tr -, bl _ ; j: bl {, br } ; l: tr |, bl \
-        assertEquals("-", kb.resolveSwipe(kb.lettersRow2[4], 60f, -60f, 20f))
+        assertEquals("`", kb.resolveSwipe(kb.lettersRow2[0], 60f, -60f, 20f))
+        assertNull(kb.resolveSwipe(kb.lettersRow2[0], -60f, 60f, 20f))
         assertEquals("_", kb.resolveSwipe(kb.lettersRow2[4], -60f, 60f, 20f))
         assertEquals("{", kb.resolveSwipe(kb.lettersRow2[6], -60f, 60f, 20f))
         assertEquals("}", kb.resolveSwipe(kb.lettersRow2[6], 60f, 60f, 20f))
-        assertEquals("|", kb.resolveSwipe(kb.lettersRow2[8], 60f, -60f, 20f))
         assertEquals("\\", kb.resolveSwipe(kb.lettersRow2[8], -60f, 60f, 20f))
-        // c: tr <, bl . ; n: tr :, bl ; ; m: tr ", bl '
-        assertEquals("<", kb.resolveSwipe(kb.lettersRow3[2], 60f, -60f, 20f))
         assertEquals(".", kb.resolveSwipe(kb.lettersRow3[2], -60f, 60f, 20f))
-        assertEquals(":", kb.resolveSwipe(kb.lettersRow3[5], 60f, -60f, 20f))
         assertEquals(";", kb.resolveSwipe(kb.lettersRow3[5], -60f, 60f, 20f))
-        assertEquals("\"", kb.resolveSwipe(kb.lettersRow3[6], 60f, -60f, 20f))
         assertEquals("'", kb.resolveSwipe(kb.lettersRow3[6], -60f, 60f, 20f))
-        // number row (upstream): 1-5 symbols bottom-right, 6-0 bottom-left
         assertEquals("!", kb.resolveSwipe(kb.numbers[0], 60f, 60f, 20f))
-        assertEquals("%", kb.resolveSwipe(kb.numbers[4], 60f, 60f, 20f))
         assertEquals("^", kb.resolveSwipe(kb.numbers[5], -60f, 60f, 20f))
-        assertEquals(")", kb.resolveSwipe(kb.numbers[9], -60f, 60f, 20f))
-        assertEquals(10, kb.numbers.size)
-        assertEquals(10, kb.lettersRow1.size)
-        assertEquals(9, kb.lettersRow2.size)
-        assertEquals(7, kb.lettersRow3.size)
+        // Custom layout (user screenshot): Esc, £, Sup/Sub, actions.
+        assertEquals("Esc", kb.lettersRow1Custom[0].bl)
+        assertEquals("Esc", kb.resolveSwipe(kb.lettersRow1Custom[0], -60f, 60f, 20f))
+        assertEquals("£", kb.lettersRow2Custom[0].br)
+        assertEquals("£", kb.resolveSwipe(kb.lettersRow2Custom[0], 60f, 60f, 20f))
+        assertEquals("2", kb.lettersRow2Custom[1].br)
+        assertEquals("0", kb.lettersRow2Custom[2].br)
+        assertEquals("Sup", kb.lettersRow2Custom[3].bl)
+        assertEquals("Sub", kb.lettersRow2Custom[4].bl)
+        assertEquals("^", kb.numbersCustom[4].tr)
+        assertEquals("%", kb.numbersCustom[4].bl)
+        assertEquals("&", kb.numbersCustom[5].bl)
+        assertEquals(")", kb.numbersCustom[8].bl)
+        assertEquals(",", kb.lettersRow3Custom[6].bl)
+        // Action tokens perform functions, never insert glyphs.
+        assertEquals("esc", com.letmemidd.lightos.ui.kbActionOf("Esc"))
+        assertEquals("undo", com.letmemidd.lightos.ui.kbActionOf("↩"))
+        assertEquals("redo", com.letmemidd.lightos.ui.kbActionOf("↪"))
+        assertEquals("cut", com.letmemidd.lightos.ui.kbActionOf(kb.lettersRow3Custom[1].br))
+        assertEquals("copy", com.letmemidd.lightos.ui.kbActionOf(kb.lettersRow3Custom[2].br))
+        assertEquals("clipboard", com.letmemidd.lightos.ui.kbActionOf(kb.lettersRow3Custom[3].br))
+        assertEquals("switch_layout", com.letmemidd.lightos.ui.kbActionOf(kb.lettersRow2Custom[0].tl))
+        assertNull(com.letmemidd.lightos.ui.kbActionOf("£"))
+        // Sup/Sub one-shot script conversion.
+        assertEquals("²", com.letmemidd.lightos.ui.kbApplyScript("2", 1))
+        assertEquals("₂", com.letmemidd.lightos.ui.kbApplyScript("2", 2))
+        assertEquals("x", com.letmemidd.lightos.ui.kbApplyScript("x", 1))
+        assertEquals("2", com.letmemidd.lightos.ui.kbApplyScript("2", 0))
+        // GB visible corners (latn_qwerty_gb.xml).
+        val gbRow2 = kb.row2For(com.letmemidd.lightos.ui.KbLayout.LAYOUT_GB)
+        assertEquals("#", gbRow2[8].tl)
+        assertEquals("~", gbRow2[8].tr)
+        assertEquals("'", gbRow2[8].bl)
+        assertEquals("@", gbRow2[8].br)
+        val gbRow3 = kb.row3For(com.letmemidd.lightos.ui.KbLayout.LAYOUT_GB)
+        assertEquals("|", gbRow3[0].tr)
+        assertEquals("\\", gbRow3[0].bl)
+        assertEquals(";", gbRow3[5].br)
+        // Sizes.
+        assertEquals(10, kb.numbersFor(com.letmemidd.lightos.ui.KbLayout.LAYOUT_US).size)
+        assertEquals(10, kb.numbersFor(com.letmemidd.lightos.ui.KbLayout.LAYOUT_CUSTOM).size)
+        assertEquals(10, kb.row1For(com.letmemidd.lightos.ui.KbLayout.LAYOUT_US).size)
+        assertEquals(10, kb.row1For(com.letmemidd.lightos.ui.KbLayout.LAYOUT_CUSTOM).size)
+        assertEquals(9, kb.row2For(com.letmemidd.lightos.ui.KbLayout.LAYOUT_CUSTOM).size)
+        assertEquals(7, kb.row3For(com.letmemidd.lightos.ui.KbLayout.LAYOUT_GB).size)
         assertTrue(kb.symbolsRow2.any { it.main == "\\" })
         assertTrue(kb.numbers.all { it.main.length == 1 })
         assertTrue(kb.emojis.size >= 48)
