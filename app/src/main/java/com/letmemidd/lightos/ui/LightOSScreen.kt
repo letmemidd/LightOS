@@ -159,6 +159,8 @@ import com.letmemidd.lightos.ModelDownloadState
 import com.letmemidd.lightos.OwnAsr
 import com.letmemidd.lightos.AgentCore
 import com.letmemidd.lightos.OwnTts
+import com.letmemidd.lightos.AttachedDocument
+import com.letmemidd.lightos.DocumentReader
 import com.letmemidd.lightos.buildAssistantSystemPrompt
 import com.letmemidd.lightos.samplerForTemp
 import com.letmemidd.lightos.sanitizeLessons
@@ -997,6 +999,9 @@ fun LightOSScreen() {
     var selectedAgentId by remember { mutableStateOf("openclaw") }
     var agentGoalText by remember(selectedAgentId) { mutableStateOf(loadAsString(ctx, "agent_goal_" + selectedAgentId, "")) }
     var aiAgentOverride by remember { mutableStateOf<String?>(null) }
+    var attachedDoc by remember { mutableStateOf<AttachedDocument?>(null) }
+    var docBusy by remember { mutableStateOf(false) }
+    var docMsg by remember { mutableStateOf("") }
     var aiListening by remember { mutableStateOf(false) }
     var aiStreamingText by remember { mutableStateOf("") }
     var aiCurrentQ by remember { mutableStateOf("") }
@@ -1159,9 +1164,7 @@ fun LightOSScreen() {
         try { tts?.stop() } catch (e: Exception) { }
     }
 
-    val startRealAnswer: (String) -> Unit = { q ->
-        val sysOverride = aiAgentOverride
-        aiAgentOverride = null
+    val startRealAnswer: (String, String?) -> Unit = { q, sysOverride ->
         aiBusy = true
         aiCurrentQ = q
         aiStreamingText = if (LocalLlm.isLoaded()) "" else "Memuat model…"
@@ -1237,9 +1240,7 @@ fun LightOSScreen() {
         }
     }
 
-    val startCloudAnswer: (String) -> Unit = { q ->
-        val sysOverride = aiAgentOverride
-        aiAgentOverride = null
+    val startCloudAnswer: (String, String?) -> Unit = { q, sysOverride ->
         val cfgNow = CloudLlm.load(ctx)
         if (!CloudLlm.usable(cfgNow)) {
             exchanges = exchanges + Exchange(q, "AI Cloud belum siap. Isi kunci API di Pengaturan › Asisten (Sumber: API Eksternal).")
@@ -1279,6 +1280,102 @@ fun LightOSScreen() {
                     aiBusy = false
                     aiJob = null
                 }
+            }
+        }
+    }
+
+    // Tool-task answers (v1.2.58): web search, multi-step task chains
+    // and document questions run through AgentCore with an AI callback
+    // (local model first per settings, cloud fallback), live progress
+    // streamed into the same conversation, and the final answer spoken
+    // like normal replies.
+    val startToolAnswer: (String, AgentAction, String?) -> Unit = { q, action, sysOverride ->
+        val sampler = asSamplerFor(asTemp)
+        val srcNow = asSource
+        val modelIdNow = asModelId
+        val sysPrompt = sysOverride ?: asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons, asLen)
+        val docTextNow = attachedDoc?.text
+        val askAi: suspend (String) -> String? = { prompt ->
+            var answer: String? = null
+            val localReady = srcNow != "api" && LocalLlm.isModelReady(ctx, LocalLlm.modelById(modelIdNow))
+            if (localReady) {
+                try {
+                    val sb = StringBuilder()
+                    LocalLlm.generate(ctx, sysPrompt, sampler.first, sampler.second, sampler.third, prompt) { chunk -> sb.append(chunk) }
+                    val cleaned = stripAsThinking(sb.toString()).trim()
+                    if (cleaned.isNotEmpty() && !looksLikeLocalFailure(cleaned)) answer = cleaned
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    answer = null
+                }
+            }
+            if (answer == null) {
+                val cfg = CloudLlm.load(ctx)
+                if (CloudLlm.usable(cfg) && (srcNow == "api" || cfg.auto)) {
+                    try {
+                        answer = CloudLlm.chat(cfg, sysPrompt, "Balas selalu dalam Bahasa Indonesia.\n\n" + prompt, sampler.third) { }?.trim()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        answer = null
+                    }
+                }
+            }
+            answer
+        }
+        aiBusy = true
+        aiCurrentQ = q
+        aiStreamingText = when (action) {
+            is AgentAction.TaskChain -> "Mengerjakan tugas bertahap…"
+            is AgentAction.WebSearch -> "Mencari di web…"
+            else -> "Mengerjakan…"
+        }
+        aiJob?.cancel()
+        aiJob = scope.launch {
+            var completed = false
+            var reply = ""
+            try {
+                reply = withContext(Dispatchers.IO) {
+                    AgentCore.execute(
+                        ctx, action,
+                        aiAnswer = askAi,
+                        documentText = docTextNow,
+                        onProgress = { text -> aiStreamingText = text },
+                        openBareApp = { step ->
+                            val app = bareAppMatch(ctx, step)
+                            if (app != null) {
+                                launchLauncherApp(ctx, app)
+                                "Membuka ${app.label}."
+                            } else null
+                        },
+                        navigate = { page ->
+                            scope.launch {
+                                when (page) {
+                                    "pengaturan" -> { selectedId = "pengaturan"; view = LpView.Config }
+                                    "asisten" -> { aiReturnView = view; view = LpView.AiFull }
+                                }
+                            }
+                        }
+                    )
+                }
+                completed = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                reply = "Tugas gagal dijalankan: " + (e.message ?: e.javaClass.simpleName)
+                completed = true
+            }
+            if (completed) {
+                exchanges = exchanges + Exchange(q, reply)
+                val speakText = reply.lines()
+                    .filter { !it.startsWith("http") && !it.startsWith("• http") }
+                    .joinToString("\n").take(1800)
+                if (speakText.isNotBlank()) speak(speakText)
+                aiBusy = false
+                aiJob = null
+                aiStreamingText = ""
+                aiCurrentQ = ""
             }
         }
     }
@@ -1324,6 +1421,31 @@ fun LightOSScreen() {
                     aiInput = it
                     MicAutoSend.handler?.invoke()
                 }
+        }
+    }
+
+    // Attached document (v1.2.58): system picker, no storage permission.
+    val documentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (e: Exception) { }
+            docBusy = true
+            docMsg = "Membaca dokumen…"
+            scope.launch {
+                try {
+                    val doc = DocumentReader.read(ctx, uri)
+                    attachedDoc = doc
+                    docMsg = if (doc.truncated) "\u201c" + doc.name + "\u201d siap (isi panjang, dipangkas seperlunya)."
+                    else "\u201c" + doc.name + "\u201d siap (" + doc.text.length + " karakter)."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    attachedDoc = null
+                    docMsg = "Dokumen gagal dibaca: " + (e.message ?: "error")
+                }
+                docBusy = false
+            }
         }
     }
 
@@ -1505,6 +1627,8 @@ fun LightOSScreen() {
                     buildAssistantSystemPrompt(it.name, roleFull, asStyle, asHumor, asEmoji, asMemory, asHonest, asLen, lessons)
                 }
             }
+            val turnSysOverride = aiAgentOverride
+            aiAgentOverride = null
             val teachMatch = Regex("pelajari\\s*:\\s*(.+)", RegexOption.IGNORE_CASE).find(q)
             // Agent rung (Fase 1, v1.2.35): deterministic command
             // routing before the LLM. Matched commands execute tools
@@ -1513,10 +1637,18 @@ fun LightOSScreen() {
             val agentAction = if (teachMatch == null) AgentCore.parse(q) else null
             val bareApp = if (teachMatch == null && agentAction == null) bareAppMatch(ctx, q) else null
             if (agentAction is AgentAction.ForceCloud) {
-                startCloudAnswer(agentAction.question)
+                startCloudAnswer(agentAction.question, turnSysOverride)
             } else if (bareApp != null) {
                 launchLauncherApp(ctx, bareApp)
                 startAnswer(q, "Membuka ${bareApp.label}.")
+            } else if (agentAction is AgentAction.TaskChain || agentAction is AgentAction.WebSearch) {
+                startToolAnswer(q, agentAction, turnSysOverride)
+            } else if (agentAction is AgentAction.DocumentSummary) {
+                if (attachedDoc == null) {
+                    startAnswer(q, "Belum ada dokumen yang dilampirkan. Ketuk \u201cPilih dokumen\u201d di halaman Agen, pilih berkasnya, lalu minta ringkasannya.")
+                } else {
+                    startToolAnswer(q, agentAction, turnSysOverride)
+                }
             } else if (agentAction != null) {
                 scope.launch {
                     val reply = withContext(Dispatchers.IO) {
@@ -1531,14 +1663,17 @@ fun LightOSScreen() {
                     }
                     startAnswer(q, reply)
                 }
+            } else if (teachMatch == null && attachedDoc != null) {
+                // A document is attached: answer chat questions from it.
+                startToolAnswer(q, AgentAction.DocumentAsk(q), turnSysOverride)
             } else {
                 val useReal = teachMatch == null && asSource != "api" && LocalLlm.isModelReady(ctx, LocalLlm.modelById(asModelId))
                 val cloudCfg = CloudLlm.load(ctx)
                 val useCloudDirect = teachMatch == null && CloudLlm.usable(cloudCfg) && (asSource == "api" || cloudCfg.auto)
                 if (useReal) {
-                    startRealAnswer(q)
+                    startRealAnswer(q, turnSysOverride)
                 } else if (useCloudDirect) {
-                    startCloudAnswer(q)
+                    startCloudAnswer(q, turnSysOverride)
                 } else {
                     var justLearned = false
                     if (teachMatch == null && asAutoLearn) {
@@ -3074,6 +3209,8 @@ fun LightOSScreen() {
                                     Build.VERSION.SDK_INT < 33 || hasRuntimePermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
                                 }
                                 val micOn = remember(permTick) { hasRuntimePermission(ctx, Manifest.permission.RECORD_AUDIO) }
+                                val calReadOn = remember(permTick) { hasRuntimePermission(ctx, Manifest.permission.READ_CALENDAR) }
+                                val calWriteOn = remember(permTick) { hasRuntimePermission(ctx, Manifest.permission.WRITE_CALENDAR) }
                                 val exactOn = remember(permTick) { exactAlarmGranted(ctx) }
                                 Column(Modifier.fillMaxSize().padding(top = previewH * 0.04f + pageH * 0.028f)) {
                                     Text(
@@ -3118,6 +3255,24 @@ fun LightOSScreen() {
                                             SettingsToggleRow("Mikrofon", if (micOn) "Aktif" else "Belum", micOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 requestRuntimePermission(ctx, Manifest.permission.RECORD_AUDIO)
                                             }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Kalender", if (calReadOn && calWriteOn) "Aktif" else "Belum", calReadOn && calWriteOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                if (!calReadOn) {
+                                                    requestRuntimePermission(ctx, Manifest.permission.READ_CALENDAR)
+                                                } else if (!calWriteOn) {
+                                                    requestRuntimePermission(ctx, Manifest.permission.WRITE_CALENDAR)
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            Text(
+                                                "Dipakai agen untuk membaca jadwalmu dan membuat acara dari perintah (mis. \u201cbuatkan acara besok jam 9 pagi Rapat guru\u201d).",
+                                                color = GrayDim,
+                                                fontSize = (settingsSp * 0.72f).sp,
+                                                fontFamily = appFont,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                            )
                                         }
                                         item {
                                             SettingsToggleRow("Alarm Tepat Waktu", if (exactOn) "Aktif" else "Belum", exactOn, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
@@ -3840,11 +3995,43 @@ fun LightOSScreen() {
                                             }
                                         }
                                     )
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            Modifier.clip(RoundedCornerShape(50))
+                                                .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                                .clickable { if (!docBusy) documentLauncher.launch(arrayOf("*/*")) }
+                                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(if (docBusy) "Membaca…" else "Pilih dokumen", color = Color.White, fontSize = (previewH.value * 0.03f * fontScaleFix).sp, fontFamily = appFont, maxLines = 1)
+                                        }
+                                        if (attachedDoc != null) {
+                                            Spacer(Modifier.width(10.dp))
+                                            Box(
+                                                Modifier.clip(RoundedCornerShape(50))
+                                                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                                    .clickable { attachedDoc = null; docMsg = "Dokumen dilepas." }
+                                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                                            ) {
+                                                Text("Lepas dokumen", color = Color.White, fontSize = (previewH.value * 0.03f * fontScaleFix).sp, fontFamily = appFont, maxLines = 1)
+                                            }
+                                        }
+                                    }
+                                    if (attachedDoc != null || docMsg.isNotBlank()) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            attachedDoc?.let { "Dokumen terlampir: " + it.name + if (it.truncated) " (isi panjang, dipangkas)" else "" } ?: docMsg,
+                                            color = GrayText,
+                                            fontSize = (previewH.value * 0.03f * fontScaleFix).sp,
+                                            fontFamily = appFont,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
                                     Spacer(Modifier.height(previewH * 0.014f))
                                     LazyColumn(state = aiLogState, modifier = Modifier.weight(1f).fillMaxWidth()) {
                                         if (exchanges.isEmpty() && aiStreamingText.isEmpty()) {
                                             item {
-                                                AiLineRow(text = "Tanya agen apa saja — perintah perangkat, hitung, rencana, atau pertanyaan umum. Agen memakai AI LightOS yang sama, dan percakapan ini juga terlihat di halaman AI utama.", isUser = false, fontFamily = appFont, fontSizeSp = previewH.value * 0.034f * fontScaleFix, lineHeightSp = previewH.value * 0.0425f * fontScaleFix, bottomPad = 6.dp)
+                                                AiLineRow(text = "Tanya apa saja: perintah perangkat, jadwal, pencarian web, atau tugas bertahap seperti \u201ckerjakan bertahap: baca layar lalu ringkas hasilnya lalu catat hasilnya\u201d. Lampirkan dokumen lewat tombol di atas untuk ditanyakan isinya. Percakapan ini sama dengan halaman AI utama.", isUser = false, fontFamily = appFont, fontSizeSp = previewH.value * 0.034f * fontScaleFix, lineHeightSp = previewH.value * 0.0425f * fontScaleFix, bottomPad = 6.dp)
                                             }
                                         }
                                         itemsIndexed(exchanges, key = { idx, _ -> idx }) { _, ex ->

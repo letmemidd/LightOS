@@ -1,5 +1,7 @@
 package com.letmemidd.lightos
 
+import android.Manifest
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -9,16 +11,23 @@ import android.os.BatteryManager
 import android.app.PendingIntent
 import android.os.Bundle
 import android.provider.AlarmClock
+import android.provider.CalendarContract
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import com.letmemidd.lightos.launcher.loadLauncherApps
 import org.json.JSONArray
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Fase 1 agent foundation (v1.2.35): a deterministic Indonesian
  * command router plus a small tool registry the assistant can execute
  * directly (open pages/apps, timer, alarm, torch, calculate, notes,
- * battery/clock info). Unmatched input falls through to the normal
+ * battery/clock info, calendar agenda/create, live web search, attached
+ * documents, and ordered multi-step task chains — v1.2.58). Unmatched input falls through to the normal
  * LLM/mock answering path, so chat behaviour is unchanged. A future
  * rung can let the LLM emit these same actions as structured output.
  */
@@ -51,6 +60,18 @@ sealed class AgentAction {
     object FloatShow : AgentAction()
     object FloatHide : AgentAction()
     data class ForceCloud(val question: String) : AgentAction()
+    data class WebSearch(val query: String) : AgentAction()
+    data class CalendarAgenda(val startOffsetDays: Int, val spanDays: Int, val query: String = "") : AgentAction()
+    data class CalendarCreate(
+        val title: String,
+        val beginMillis: Long,
+        val endMillis: Long,
+        val location: String = "",
+        val description: String = ""
+    ) : AgentAction()
+    object DocumentSummary : AgentAction()
+    data class DocumentAsk(val question: String) : AgentAction()
+    data class TaskChain(val raw: String) : AgentAction()
 }
 
 object AgentCore {
@@ -104,11 +125,36 @@ object AgentCore {
             s == "stop sekarang" || s == "hentikan" || s == "darurat"
         ) return AgentAction.EmergencyStop
 
+        // Multi-step task prefix: "kerjakan bertahap: A lalu B ..."
+        AgentTasks.taskGoalOrNull(q)?.let { return AgentAction.TaskChain(it) }
+
         // Force cloud AI: "tanya cloud: ...", "pakai cloud ..."
         val cloudMatch = Regex("""^(?:tanya cloud|pakai cloud|tanya ai cloud)\s*[:\-]?\s+(.+)$""", RegexOption.IGNORE_CASE).find(q)
         if (cloudMatch != null) {
             val cq = cloudMatch.groupValues[1].trim()
             if (cq.isNotEmpty()) return AgentAction.ForceCloud(cq)
+        }
+
+        // Live web search (v1.2.58): explicit web requests, breaking
+        // news and current prices go to the web, not model memory.
+        parseWebSearch(q, s)?.let { return it }
+
+        // Calendar: create first ("jadwalkan ..."), then read agendas.
+        parseCalendarCreate(q, s)?.let { return it }
+        parseCalendarRead(q, s)?.let { return it }
+
+        // Attached document: summary or a direct question about it.
+        parseDocumentCommand(q, s)?.let { return it }
+
+        // Implicit multi-step chain: two or more known commands joined
+        // by "lalu"/"kemudian"/";" run as one ordered task.
+        val chainParts = AgentTasks.splitSteps(q)
+        if (chainParts.size >= 2) {
+            var known = 0
+            for (part in chainParts) {
+                if (parse(part) != null || AgentTasks.isSummaryStep(part) || AgentTasks.isSaveResultStep(part)) known++
+            }
+            if (known >= 2) return AgentAction.TaskChain(q)
         }
 
         // Torch
@@ -346,6 +392,464 @@ object AgentCore {
         return e
     }
 
+    // ---- v1.2.58: web search / calendar / documents parsing ----
+
+    private fun cleanQuery(text: String): String {
+        var t = text.trim().trimEnd('.', '!', ',')
+        t = t.removeSuffix(" dong").trim().removeSuffix(" ya").trim()
+        return t.trim()
+    }
+
+    private fun parseWebSearch(q: String, s: String): AgentAction.WebSearch? {
+        val explicit = Regex(
+            "^(?:tolong\\s+)?(?:cari|carikan|carilah|search|telusuri|googling)\\s+(?:di\\s+)?(?:web|internet|online)\\s*[:\\-]?\\s*(.+)$",
+            RegexOption.IGNORE_CASE
+        ).find(q)
+        if (explicit != null) {
+            val query = cleanQuery(explicit.groupValues[1])
+            if (query.length >= 2) return AgentAction.WebSearch(query)
+        }
+        val carikan = Regex("^(?:tolong\\s+)?(?:carikan|carilah)\\s+(.+)$", RegexOption.IGNORE_CASE).find(q)
+        if (carikan != null) {
+            val query = cleanQuery(carikan.groupValues[1])
+            // "carikan rute/alamat" is navigation, not web search.
+            if (query.length >= 2 && !query.lowercase().startsWith("rute") && !query.lowercase().startsWith("alamat")) {
+                return AgentAction.WebSearch(query)
+            }
+        }
+        if (s == "berita hari ini" || s == "berita terbaru" || s == "berita terkini") {
+            return AgentAction.WebSearch("Berita Indonesia hari ini")
+        }
+        val berita = Regex(
+            "^berita\\s+(?:terbaru|terkini|hari ini)(?:\\s+(?:tentang|soal|mengenai))?\\s+(.+)$",
+            RegexOption.IGNORE_CASE
+        ).find(q)
+        if (berita != null) {
+            val topic = cleanQuery(berita.groupValues[1])
+            if (topic.isNotEmpty()) return AgentAction.WebSearch("Berita terbaru tentang $topic")
+        }
+        // Live prices/currency can only come from the web.
+        if ((s.contains("harga") || s.startsWith("kurs")) &&
+            (s.contains("hari ini") || s.contains("terbaru") || s.contains("sekarang"))
+        ) {
+            return AgentAction.WebSearch(cleanQuery(q))
+        }
+        return null
+    }
+
+    private val WEEKDAYS_ID = listOf(
+        "minggu" to Calendar.SUNDAY, "senin" to Calendar.MONDAY,
+        "selasa" to Calendar.TUESDAY, "rabu" to Calendar.WEDNESDAY,
+        "kamis" to Calendar.THURSDAY, "jumat" to Calendar.FRIDAY, "sabtu" to Calendar.SATURDAY
+    )
+
+    private val MONTHS_ID = mapOf(
+        "januari" to 1, "jan" to 1, "februari" to 2, "feb" to 2,
+        "maret" to 3, "mar" to 3, "april" to 4, "apr" to 4, "mei" to 5,
+        "juni" to 6, "jun" to 6, "juli" to 7, "jul" to 7,
+        "agustus" to 8, "agu" to 8, "september" to 9, "sep" to 9,
+        "oktober" to 10, "okt" to 10, "november" to 11, "nov" to 11,
+        "desember" to 12, "des" to 12
+    )
+
+    private fun adjustHour(hour: Int, period: String?): Int {
+        if (period == null) return hour
+        return when (period) {
+            "pagi" -> if (hour == 12) 0 else hour
+            "siang" -> hour
+            "sore", "malam" -> if (hour == 12) 0 else if (hour < 12) hour + 12 else hour
+            else -> hour
+        }
+    }
+
+    private fun nextWeekdayOffset(targetDow: Int, aheadOnly: Boolean): Int {
+        val todayDow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+        var off = (targetDow - todayDow + 7) % 7
+        if (off == 0 && aheadOnly) off = 7
+        return off
+    }
+
+    private fun parseCalendarCreate(q: String, s: String): AgentAction.CalendarCreate? {
+        val trigger = Regex(
+            "^(?:tolong\\s+)?(?:buatkan|buat|tambahkan|tambah|jadwalkan|catatkan|catat)\\s+(?:acara|jadwal|event|pengingat)?\\s*[:\\-]?\\s*",
+            RegexOption.IGNORE_CASE
+        )
+        if (!trigger.containsMatchIn(q)) return null
+        // "catat <teks>" without any date/time hint stays a plain note.
+        val hasDateHint = s.contains("besok") || s.contains("lusa") || s.contains("hari ini") ||
+            s.contains("jam") || s.contains("pukul") || Regex("\\d{1,2}[/\\-.]\\d{1,2}").containsMatchIn(s) ||
+            WEEKDAYS_ID.any { s.contains(" " + it.first + " ") || s.endsWith(" " + it.first) } ||
+            Regex("\\d{1,2}\\s+(" + MONTHS_ID.keys.joinToString("|") + ")\\b").containsMatchIn(s)
+        if (!hasDateHint) return null
+
+        val cal = Calendar.getInstance()
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        val baseDay = cal.get(Calendar.DAY_OF_YEAR)
+        val baseYear = cal.get(Calendar.YEAR)
+
+        val numeric = Regex("\\b(\\d{1,2})[/-](\\d{1,2})(?:[/-](\\d{2,4}))?\\b").find(s)
+        val dayMonth = Regex("\\b(\\d{1,2})\\s+(" + MONTHS_ID.keys.joinToString("|") + ")\\b").find(s)
+        when {
+            numeric != null -> {
+                val day = numeric.groupValues[1].toIntOrNull() ?: 1
+                val month = numeric.groupValues[2].toIntOrNull() ?: 1
+                var year = numeric.groupValues[3].toIntOrNull() ?: baseYear
+                if (year < 100) year += 2000
+                cal.set(Calendar.YEAR, year)
+                cal.set(Calendar.MONTH, month - 1)
+                cal.set(Calendar.DAY_OF_MONTH, day)
+                if (year == baseYear && cal.get(Calendar.DAY_OF_YEAR) < baseDay && numeric.groupValues[3].isEmpty()) {
+                    cal.add(Calendar.YEAR, 1)
+                }
+            }
+            dayMonth != null -> {
+                val day = dayMonth.groupValues[1].toIntOrNull() ?: 1
+                val month = MONTHS_ID[dayMonth.groupValues[2]] ?: 1
+                cal.set(Calendar.MONTH, month - 1)
+                cal.set(Calendar.DAY_OF_MONTH, day)
+                if (cal.get(Calendar.DAY_OF_YEAR) < baseDay) cal.add(Calendar.YEAR, 1)
+            }
+            s.contains("besok") -> cal.add(Calendar.DAY_OF_YEAR, 1)
+            s.contains("lusa") -> cal.add(Calendar.DAY_OF_YEAR, 2)
+            else -> {
+                val wd = WEEKDAYS_ID.firstOrNull { s.contains(it.first) }
+                if (wd != null && !s.contains("minggu ini")) {
+                    cal.add(Calendar.DAY_OF_YEAR, nextWeekdayOffset(wd.second, s.contains("depan")))
+                }
+            }
+        }
+
+        var hour = 9
+        var minute = 0
+        val colon = Regex("(\\d{1,2})[:.](\\d{2})\\s*(pagi|siang|sore|malam)?").find(s)
+        val jam = Regex("(?:jam|pukul)\\s*(\\d{1,2})(?:[:.](\\d{2}))?\\s*(pagi|siang|sore|malam)?").find(s)
+        val bare = Regex("\\b(\\d{1,2})\\s+(pagi|siang|sore|malam)\\b").find(s)
+        when {
+            colon != null -> {
+                hour = adjustHour(colon.groupValues[1].toIntOrNull() ?: 9, colon.groupValues[3].ifEmpty { null })
+                minute = colon.groupValues[2].toIntOrNull() ?: 0
+            }
+            jam != null -> {
+                hour = adjustHour(jam.groupValues[1].toIntOrNull() ?: 9, jam.groupValues[3].ifEmpty { null })
+                minute = jam.groupValues[2].toIntOrNull() ?: 0
+            }
+            bare != null -> {
+                hour = adjustHour(bare.groupValues[1].toIntOrNull() ?: 9, bare.groupValues[2])
+            }
+        }
+        cal.set(Calendar.HOUR_OF_DAY, hour.coerceIn(0, 23))
+        cal.set(Calendar.MINUTE, minute.coerceIn(0, 59))
+
+        var durationMin = 60
+        val dur = Regex("(?:selama|durasi)\\s*(\\d+)\\s*(menit|jam)").find(s)
+        if (dur != null) {
+            val v = dur.groupValues[1].toIntOrNull() ?: 60
+            durationMin = if (dur.groupValues[2] == "jam") v * 60 else v
+        }
+        durationMin = durationMin.coerceIn(5, 24 * 60)
+
+        // Title: original text minus trigger, date/time/duration phrases.
+        var t = trigger.replace(q, "").trim()
+        var location = ""
+        val locMatch = Regex("\\s+di\\s+([^,;]+)$").find(t)
+        if (locMatch != null) {
+            val cand = locMatch.groupValues[1].trim()
+            if (cand.split(Regex("\\s+")).size <= 4 && !cand.any { it.isDigit() }) {
+                location = cand
+                t = t.substring(0, locMatch.range.first).trim()
+            }
+        }
+        t = Regex("\\b(?:tanggal\\s+)?\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{2,4})?\\b", RegexOption.IGNORE_CASE).replace(t, " ")
+        t = Regex("\\b\\d{1,2}\\s+(?:" + MONTHS_ID.keys.joinToString("|") + ")\\b", RegexOption.IGNORE_CASE).replace(t, " ")
+        for ((name, _) in WEEKDAYS_ID) {
+            t = Regex("\\b$name(?:\\s+depan|\\s+ini)?\\b", RegexOption.IGNORE_CASE).replace(t, " ")
+        }
+        t = Regex("\\b(?:besok|lusa|hari ini)\\b", RegexOption.IGNORE_CASE).replace(t, " ")
+        t = Regex("(?:jam|pukul)\\s*\\d{1,2}(?:[:.]\\d{2})?\\s*(?:pagi|siang|sore|malam)?", RegexOption.IGNORE_CASE).replace(t, " ")
+        t = Regex("\\b\\d{1,2}[:.]\\d{2}\\s*(?:pagi|siang|sore|malam)?\\b", RegexOption.IGNORE_CASE).replace(t, " ")
+        t = Regex("\\b\\d{1,2}\\s+(?:pagi|siang|sore|malam)\\b", RegexOption.IGNORE_CASE).replace(t, " ")
+        t = Regex("\\b(?:selama|durasi)\\s*\\d+\\s*(?:menit|jam)\\b", RegexOption.IGNORE_CASE).replace(t, " ")
+        t = t.replace(Regex("\\s+"), " ").trim().trim(' ', ',', ';', ':', '-', '.')
+        t = Regex("^(?:pada|di|jam|pukul)\\s+", RegexOption.IGNORE_CASE).replace(t, "").trim()
+        if (t.lowercase().startsWith("acara ")) t = t.substring(6).trim()
+        if (t.isBlank()) t = "Acara"
+
+        val begin = cal.timeInMillis
+        return AgentAction.CalendarCreate(t, begin, begin + durationMin * 60_000L, location)
+    }
+
+    private fun parseCalendarRead(q: String, s: String): AgentAction.CalendarAgenda? {
+        val createLike = s.startsWith("buatkan") || s.startsWith("buat ") || s.startsWith("tambah") || s.startsWith("jadwalkan")
+        if (createLike) return null
+        val wants = s.contains("agenda") ||
+            (s.contains("jadwal") && !s.contains("jadwal belajar") && !s.contains("jadwalkan")) ||
+            (s.contains("acara") && (s.contains("hari ini") || s.contains("besok") || s.contains("lusa") ||
+                s.contains("saya") || s.contains("ku") || s.contains("apa")))
+        if (!wants) return null
+
+        var offset = 0
+        var span = 1
+        when {
+            s.contains("lusa") -> { offset = 2; span = 1 }
+            s.contains("besok") -> { offset = 1; span = 1 }
+            s.contains("minggu ini") || s.contains("seminggu") || s.contains("7 hari") -> { offset = 0; span = 7 }
+            else -> {
+                val wd = WEEKDAYS_ID.firstOrNull { (name, _) ->
+                    Regex("\\b$name\\b").containsMatchIn(s)
+                }
+                if (wd != null) {
+                    offset = nextWeekdayOffset(wd.second, s.contains("depan"))
+                    span = 1
+                }
+            }
+        }
+        if (s.contains("hari ini")) { offset = 0; span = if (span == 7) 7 else 1 }
+
+        var query = ""
+        val about = Regex("(?:tentang|soal)\\s+(.+)$", RegexOption.IGNORE_CASE).find(q)
+        if (about != null) query = cleanQuery(about.groupValues[1])
+        return AgentAction.CalendarAgenda(offset, span, query)
+    }
+
+    private fun parseDocumentCommand(q: String, s: String): AgentAction? {
+        val ask = Regex(
+            "^(?:tolong\\s+)?(?:tanya|tanyakan)\\s+(?:tentang\\s+)?(?:isi\\s+)?(?:dokumen|file)(?:\\s+ini)?\\s*[:\\-]\\s*(.+)$",
+            RegexOption.IGNORE_CASE
+        ).find(q)
+        if (ask != null) {
+            val question = cleanQuery(ask.groupValues[1])
+            if (question.isNotEmpty()) return AgentAction.DocumentAsk(question)
+        }
+        val mentionsDoc = s.contains("dokumen") || s.contains("file ini") || s == "isi dokumen"
+        if (mentionsDoc && (s.contains("ringkas") || s.contains("rangkum") || s.contains("isi") ||
+                s.contains("apa") || s.contains("baca") || s.contains("tentang"))
+        ) {
+            return AgentAction.DocumentSummary
+        }
+        return null
+    }
+
+    // ---- v1.2.58: web / calendar / document execution ----
+
+    private suspend fun webSearchText(query: String, aiAnswer: AiAnswer?): String {
+        val research = try {
+            WebSearch.research(query)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            WebSearch.Research(query, emptyList())
+        }
+        if (research.results.isEmpty()) {
+            return "Pencarian web tidak menemukan hasil untuk \u201c$query\u201d. Periksa koneksi internet lalu coba lagi."
+        }
+        val sources = WebSearch.formatSources(research.results)
+        if (aiAnswer == null) return "Hasil pencarian web untuk \u201c$query\u201d:\n\n$sources"
+        val context = WebSearch.formatContext(research, 4500)
+        val prompt = "Pertanyaan pengguna: $query\n\nHasil pencarian web terbaru:\n$context\n\n" +
+            "Jawab pertanyaan itu dalam Bahasa Indonesia berdasarkan hasil pencarian di atas. " +
+            "Sebutkan sumbernya (judul dan URL) untuk klaim penting. " +
+            "Bila hasil pencarian tidak cukup untuk menjawab, akui dengan jujur."
+        val answer = try {
+            aiAnswer(prompt)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (answer.isNullOrBlank()) return "Hasil pencarian web untuk \u201c$query\u201d:\n\n$sources"
+        val shortSources = research.results.take(5).joinToString("\n") { r ->
+            "\u2022 " + r.title.ifBlank { r.url } + " \u2014 " + r.url
+        }
+        return answer.trim() + "\n\nSumber:\n$shortSources"
+    }
+
+    private fun startOfDayMillis(offsetDays: Int): Long {
+        val cal = Calendar.getInstance()
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        cal.add(Calendar.DAY_OF_YEAR, offsetDays)
+        return cal.timeInMillis
+    }
+
+    private fun calendarAgendaText(ctx: Context, action: AgentAction.CalendarAgenda): String {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
+            return "Izin Kalender belum aktif. Buka Pengaturan > Perizinan > Kalender, aktifkan izinya, lalu minta lagi \u201cjadwal hari ini\u201d."
+        }
+        val idLocale = Locale.forLanguageTag("id-ID")
+        val begin = startOfDayMillis(action.startOffsetDays)
+        val calEnd = Calendar.getInstance()
+        calEnd.timeInMillis = begin
+        calEnd.add(Calendar.DAY_OF_YEAR, action.spanDays)
+        val end = calEnd.timeInMillis
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon()
+            .appendPath(begin.toString()).appendPath(end.toString()).build()
+        val proj = arrayOf(
+            CalendarContract.Instances.TITLE,
+            CalendarContract.Instances.BEGIN,
+            CalendarContract.Instances.END,
+            CalendarContract.Instances.EVENT_LOCATION,
+            CalendarContract.Instances.ALL_DAY
+        )
+        val fmtFull = SimpleDateFormat("EEEE, d MMM yyyy HH:mm", idLocale)
+        val fmtDay = SimpleDateFormat("EEEE, d MMM yyyy", idLocale)
+        val fmtTime = SimpleDateFormat("HH:mm", idLocale)
+        val lines = mutableListOf<String>()
+        var total = 0
+        try {
+            ctx.contentResolver.query(uri, proj, null, null, CalendarContract.Instances.BEGIN + " ASC")?.use { c ->
+                val iTitle = c.getColumnIndexOrThrow(CalendarContract.Instances.TITLE)
+                val iBegin = c.getColumnIndexOrThrow(CalendarContract.Instances.BEGIN)
+                val iEnd = c.getColumnIndexOrThrow(CalendarContract.Instances.END)
+                val iLoc = c.getColumnIndex(CalendarContract.Instances.EVENT_LOCATION)
+                val iAllDay = c.getColumnIndex(CalendarContract.Instances.ALL_DAY)
+                while (c.moveToNext()) {
+                    val title = c.getString(iTitle).orEmpty()
+                    val b = c.getLong(iBegin)
+                    val e = c.getLong(iEnd)
+                    val loc = if (iLoc >= 0) c.getString(iLoc).orEmpty() else ""
+                    val allDay = iAllDay >= 0 && c.getInt(iAllDay) != 0
+                    val q = action.query.trim()
+                    if (q.isNotEmpty() && !title.contains(q, ignoreCase = true) && !loc.contains(q, ignoreCase = true)) continue
+                    total++
+                    if (lines.size >= 20) continue
+                    val whenText = if (allDay) {
+                        fmtDay.format(Date(b))
+                    } else {
+                        val sameDay = fmtDay.format(Date(b)) == fmtDay.format(Date(e))
+                        if (sameDay) fmtFull.format(Date(b)) + "\u2013" + fmtTime.format(Date(e))
+                        else fmtFull.format(Date(b)) + " \u2013 " + fmtFull.format(Date(e))
+                    }
+                    lines.add("\u2022 $whenText \u2014 " + title.ifBlank { "(tanpa judul)" } +
+                        if (loc.isNotBlank()) " ($loc)" else "")
+                }
+            }
+        } catch (e: SecurityException) {
+            return "Izin Kalender belum aktif. Buka Pengaturan > Perizinan > Kalender, aktifkan izinya, lalu minta lagi."
+        } catch (e: Exception) {
+            return "Kalender tidak bisa dibaca: " + (e.message ?: "error") + "."
+        }
+        val header = when {
+            action.startOffsetDays == 1 && action.spanDays == 1 -> "Jadwal besok"
+            action.startOffsetDays == 2 && action.spanDays == 1 -> "Jadwal lusa"
+            action.spanDays >= 7 -> "Jadwal 7 hari ke depan"
+            action.startOffsetDays == 0 && action.spanDays == 1 -> "Jadwal hari ini"
+            else -> "Jadwal"
+        }
+        if (total == 0) {
+            return if (action.query.isNotBlank()) "$header tidak ditemukan untuk \u201c${action.query}\u201d."
+            else "$header kosong — tidak ada acara pada rentang itu."
+        }
+        val sb = StringBuilder("$header ($total acara):")
+        for (line in lines) sb.append("\n").append(line)
+        if (total > lines.size) sb.append("\n\u2026dan ").append(total - lines.size).append(" acara lain.")
+        return sb.toString()
+    }
+
+    private fun calendarCreateText(ctx: Context, action: AgentAction.CalendarCreate): String {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
+            return "Izin Kalender belum aktif. Buka Pengaturan > Perizinan > Kalender, aktifkan izinya, lalu minta lagi membuat acaranya."
+        }
+        var fallbackId = -1L
+        var writableId = -1L
+        try {
+            val proj = arrayOf(
+                CalendarContract.Calendars._ID,
+                CalendarContract.Calendars.VISIBLE,
+                CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL
+            )
+            ctx.contentResolver.query(CalendarContract.Calendars.CONTENT_URI, proj, null, null, null)?.use { c ->
+                val iId = c.getColumnIndexOrThrow(CalendarContract.Calendars._ID)
+                val iVis = c.getColumnIndexOrThrow(CalendarContract.Calendars.VISIBLE)
+                val iAccess = c.getColumnIndexOrThrow(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL)
+                while (c.moveToNext()) {
+                    if (c.getInt(iVis) == 0) continue
+                    val id = c.getLong(iId)
+                    if (fallbackId < 0L) fallbackId = id
+                    if (c.getInt(iAccess) >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR) {
+                        writableId = id
+                        break
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            return "Kalender tidak bisa dibuka: " + (e.message ?: "error") + "."
+        }
+        val calId = if (writableId >= 0L) writableId else fallbackId
+        if (calId < 0L) {
+            return "Tidak ada kalender yang bisa ditulis di perangkat ini. Buat atau aktifkan kalender dulu di aplikasi Kalender."
+        }
+        val values = ContentValues().apply {
+            put(CalendarContract.Events.CALENDAR_ID, calId)
+            put(CalendarContract.Events.TITLE, action.title)
+            put(CalendarContract.Events.DTSTART, action.beginMillis)
+            put(CalendarContract.Events.DTEND, action.endMillis)
+            put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
+            put(CalendarContract.Events.AVAILABILITY, CalendarContract.Events.AVAILABILITY_BUSY)
+            put(CalendarContract.Events.DESCRIPTION, action.description.ifBlank { "Dibuat oleh agen LightOS" })
+            if (action.location.isNotBlank()) put(CalendarContract.Events.EVENT_LOCATION, action.location)
+        }
+        return try {
+            val uri = ctx.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
+                ?: return "Acara gagal ditambahkan ke kalender."
+            val fmt = SimpleDateFormat("EEEE, d MMM yyyy HH:mm", Locale.forLanguageTag("id-ID"))
+            val fmtTime = SimpleDateFormat("HH:mm", Locale.forLanguageTag("id-ID"))
+            "Acara \u201c${action.title}\u201d ditambahkan pada " + fmt.format(Date(action.beginMillis)) +
+                "\u2013" + fmtTime.format(Date(action.endMillis)) +
+                if (action.location.isNotBlank()) " di ${action.location}." else "."
+        } catch (e: SecurityException) {
+            "Izin Kalender belum aktif. Buka Pengaturan > Perizinan > Kalender, aktifkan izinya, lalu coba lagi."
+        } catch (e: Exception) {
+            "Acara gagal ditambahkan: " + (e.message ?: "error") + "."
+        }
+    }
+
+    private suspend fun documentSummaryText(documentText: String?, aiAnswer: AiAnswer?): String {
+        if (documentText.isNullOrBlank()) {
+            return "Belum ada dokumen yang dilampirkan. Buka aplikasi Agen lalu ketuk \u201cPilih dokumen\u201d, pilih berkasnya, lalu minta ringkasannya."
+        }
+        if (aiAnswer == null) {
+            return "AI tidak tersedia untuk merangkum dokumen saat ini; berikut awal dokumen:\n" + documentText.take(1800)
+        }
+        val sample = DocumentReader.sampleForSummary(documentText, 9000)
+        val ans = try {
+            aiAnswer(
+                "Ringkas dokumen berikut dalam Bahasa Indonesia yang padat dan setia pada isi. " +
+                    "Pertahankan poin, nama, angka dan tanggal penting.\n\nDokumen:\n$sample"
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (ans.isNullOrBlank()) return "AI tidak tersedia untuk merangkum dokumen saat ini; berikut awal dokumen:\n" + documentText.take(1800)
+        return ans.trim()
+    }
+
+    private suspend fun documentAskText(documentText: String?, question: String, aiAnswer: AiAnswer?): String {
+        if (documentText.isNullOrBlank()) {
+            return "Belum ada dokumen yang dilampirkan. Buka aplikasi Agen lalu ketuk \u201cPilih dokumen\u201d, pilih berkasnya, lalu tanyakan isinya."
+        }
+        val excerpts = DocumentReader.relevantExcerpts(documentText, question, 4500)
+        if (aiAnswer == null) {
+            return "Bagian dokumen yang relevan dengan pertanyaanmu:\n" + excerpts
+        }
+        val ans = try {
+            aiAnswer(
+                "Jawab pertanyaan berikut HANYA berdasarkan kutipan dokumen ini, dalam Bahasa Indonesia. " +
+                    "Bila jawabannya tidak ada di kutipan, akui dengan jujur.\n\nPertanyaan: $question\n\nKutipan dokumen:\n$excerpts"
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (ans.isNullOrBlank()) return "Bagian dokumen yang relevan dengan pertanyaanmu:\n" + excerpts
+        return ans.trim()
+    }
+
     private fun listenerGranted(ctx: Context): Boolean {
         return try {
             val enabled = Settings.Secure.getString(
@@ -550,7 +1054,15 @@ object AgentCore {
 
     // ---- execution ----
 
-    fun execute(ctx: Context, action: AgentAction, navigate: (String) -> Unit): String {
+    suspend fun execute(
+        ctx: Context,
+        action: AgentAction,
+        aiAnswer: AiAnswer? = null,
+        documentText: String? = null,
+        onProgress: (suspend (String) -> Unit)? = null,
+        openBareApp: ((String) -> String?)? = null,
+        navigate: (String) -> Unit
+    ): String {
         return when (action) {
             is AgentAction.Page -> {
                 navigate(action.id)
@@ -586,6 +1098,19 @@ object AgentCore {
             AgentAction.EmergencyStop -> emergencyStopExec(ctx)
             AgentAction.FloatShow -> floatShow(ctx)
             AgentAction.FloatHide -> floatHide(ctx)
+            is AgentAction.WebSearch -> webSearchText(action.query, aiAnswer)
+            is AgentAction.CalendarAgenda -> calendarAgendaText(ctx, action)
+            is AgentAction.CalendarCreate -> calendarCreateText(ctx, action)
+            AgentAction.DocumentSummary -> documentSummaryText(documentText, aiAnswer)
+            is AgentAction.DocumentAsk -> documentAskText(documentText, action.question, aiAnswer)
+            is AgentAction.TaskChain -> AgentTasks.run(
+                ctx, action.raw,
+                navigate = navigate,
+                aiAnswer = aiAnswer,
+                documentText = documentText,
+                openBareApp = openBareApp,
+                onProgress = onProgress
+            )
             is AgentAction.ForceCloud -> "" // handled by the UI before execute (needs a network call)
         }
     }
