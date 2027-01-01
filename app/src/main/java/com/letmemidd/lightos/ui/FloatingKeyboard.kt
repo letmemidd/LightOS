@@ -1729,11 +1729,13 @@ private fun KbKeyView(
                         } else if (glideSession?.active != true) {
                             // A glide gesture owns this drag: no corner char.
                             val thr = 26.dp.toPx()
+                            val leftSwipe = swipeLeftState.value
+                            val rightSwipe = swipeRightState.value
                             when {
-                                swipeLeftState.value != null && dx < -thr && abs(dx) > abs(dy) ->
-                                    swipeLeftState.value.invoke()
-                                swipeRightState.value != null && dx > thr && abs(dx) > abs(dy) ->
-                                    swipeRightState.value.invoke()
+                                leftSwipe != null && dx < -thr && abs(dx) > abs(dy) ->
+                                    leftSwipe.invoke()
+                                rightSwipe != null && dx > thr && abs(dx) > abs(dy) ->
+                                    rightSwipe.invoke()
                                 else -> {
                                     val hit = KbLayout.resolveSwipe(key, dx, dy, thr)
                                     if (hit != null) typedState.value(hit, false)

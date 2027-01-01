@@ -236,8 +236,8 @@ class LightKeyboardService : InputMethodService() {
             // token may render but never receive touches on some OEMs
             // (keyboard visible, keys dead). Require the token and fall
             // back to docked when it is missing.
-            val token = window?.window?.decorView?.windowToken ?: createdInputView?.windowToken
-            if (token == null) {
+            val imeToken = window?.window?.decorView?.windowToken ?: createdInputView?.windowToken
+            if (imeToken == null) {
                 floatingFailed = true
                 try { setInputView(dockedView()) } catch (ignored: Exception) { }
                 return
@@ -255,7 +255,7 @@ class LightKeyboardService : InputMethodService() {
                 }
                 x = (prefs.getFloat("kb_ime_off_x", 0f) * dm.density).toInt()
                 y = (prefs.getFloat("kb_ime_off_y", 0f) * dm.density).toInt()
-                token = token
+                token = imeToken
             }
             manager.addView(view, lp)
             floatView = view
