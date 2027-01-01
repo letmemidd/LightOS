@@ -994,11 +994,9 @@ fun LightOSScreen() {
     // --- AI stub state ---
     var exchanges by remember { mutableStateOf<List<Exchange>>(emptyList()) }
     var aiBusy by remember { mutableStateOf(false) }
-    var agentInput by remember { mutableStateOf("") }
-    var agentOutput by remember { mutableStateOf("") }
-    var agentBusy by remember { mutableStateOf(false) }
-    var agentJob by remember { mutableStateOf<Job?>(null) }
     var selectedAgentId by remember { mutableStateOf("openclaw") }
+    var agentGoalText by remember(selectedAgentId) { mutableStateOf(loadAsString(ctx, "agent_goal_" + selectedAgentId, "")) }
+    var aiAgentOverride by remember { mutableStateOf<String?>(null) }
     var aiListening by remember { mutableStateOf(false) }
     var aiStreamingText by remember { mutableStateOf("") }
     var aiCurrentQ by remember { mutableStateOf("") }
@@ -1162,6 +1160,8 @@ fun LightOSScreen() {
     }
 
     val startRealAnswer: (String) -> Unit = { q ->
+        val sysOverride = aiAgentOverride
+        aiAgentOverride = null
         aiBusy = true
         aiCurrentQ = q
         aiStreamingText = if (LocalLlm.isLoaded()) "" else "Memuat model…"
@@ -1173,7 +1173,7 @@ fun LightOSScreen() {
             var failedIsError = false
             try {
                 val sampler = asSamplerFor(asTemp)
-                val sysPrompt = asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons, asLen)
+                val sysPrompt = sysOverride ?: asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons, asLen)
                 LocalLlm.generate(
                     ctx, sysPrompt,
                     sampler.first, sampler.second, sampler.third, q
@@ -1238,6 +1238,8 @@ fun LightOSScreen() {
     }
 
     val startCloudAnswer: (String) -> Unit = { q ->
+        val sysOverride = aiAgentOverride
+        aiAgentOverride = null
         val cfgNow = CloudLlm.load(ctx)
         if (!CloudLlm.usable(cfgNow)) {
             exchanges = exchanges + Exchange(q, "AI Cloud belum siap. Isi kunci API di Pengaturan › Asisten (Sumber: API Eksternal).")
@@ -1250,7 +1252,7 @@ fun LightOSScreen() {
                 var completed = false
                 var answer: String? = null
                 try {
-                    val sysPrompt = asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons, asLen)
+                    val sysPrompt = sysOverride ?: asSystemPrompt(asName, asRole, asStyle, asHumor, asEmoji, asMemory, asHonest, lessons, asLen)
                     var cloudPartial = ""
                     answer = CloudLlm.chat(cfgNow, sysPrompt, "Balas selalu dalam Bahasa Indonesia.\n\n" + q, asSamplerFor(asTemp).third) { chunk ->
                         cloudPartial += chunk
@@ -1492,6 +1494,17 @@ fun LightOSScreen() {
         val q = aiInput.trim()
         if (q.isNotEmpty() && !aiBusy) {
             aiInput = ""
+            // Agen app integration (v1.2.57): sends from the Agen page run
+            // through this same pipeline with the selected agent's persona
+            // (plus its user-set goal) as the system prompt override.
+            if (view == LpView.Agent) {
+                val ag = AGENTS[selectedAgentId]
+                aiAgentOverride = ag?.let {
+                    val goal = loadAsString(ctx, "agent_goal_" + it.id, "").trim()
+                    val roleFull = if (goal.isNotBlank()) it.role + ". Tujuan khusus dari pengguna: " + goal + ". Utamakan tujuan ini." else it.role
+                    buildAssistantSystemPrompt(it.name, roleFull, asStyle, asHumor, asEmoji, asMemory, asHonest, asLen, lessons)
+                }
+            }
             val teachMatch = Regex("pelajari\\s*:\\s*(.+)", RegexOption.IGNORE_CASE).find(q)
             // Agent rung (Fase 1, v1.2.35): deterministic command
             // routing before the LLM. Matched commands execute tools
@@ -1576,105 +1589,6 @@ fun LightOSScreen() {
                 detailTool = tool
                 detailReturnView = view
                 view = LpView.Detail
-            }
-        }
-    }
-
-    suspend fun cloudAnswerForAgent(agent: AgentDef, q: String): String? {
-        val cfg = CloudLlm.load(ctx)
-        if (!CloudLlm.usable(cfg)) return null
-        val sys = buildAssistantSystemPrompt(agent.name, agent.role, asStyle, asHumor, asEmoji, asMemory, asHonest, asLen, lessons)
-        var streamed = ""
-        return CloudLlm.chat(cfg, sys, "Balas selalu dalam Bahasa Indonesia.\n\n" + q, asSamplerFor(asTemp).third) { chunk ->
-            streamed += chunk
-            agentOutput = streamed
-        }
-    }
-
-    suspend fun agentLlmAnswer(agent: AgentDef, q: String): String {
-        val sys = buildAssistantSystemPrompt(agent.name, agent.role, asStyle, asHumor, asEmoji, asMemory, asHonest, asLen, lessons)
-        val cfg = CloudLlm.load(ctx)
-        val sourceApi = asSource == "api"
-        if (!sourceApi && LocalLlm.isModelReady(ctx, LocalLlm.modelById(asModelId))) {
-            try {
-                val sampler = asSamplerFor(asTemp)
-                var full = ""
-                LocalLlm.generate(ctx, sys, sampler.first, sampler.second, sampler.third, q) { chunk ->
-                    full += chunk
-                    agentOutput = stripModelThinking(full)
-                }
-                val cleaned = stripModelThinking(full).trim()
-                if (cleaned.isNotEmpty() && !looksLikeLocalFailure(cleaned)) return cleaned
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                // fall through to cloud / guidance below
-            }
-        }
-        if (CloudLlm.usable(cfg) && (sourceApi || cfg.auto)) {
-            val cloudAns = cloudAnswerForAgent(agent, q)
-            if (cloudAns != null) return "(dari cloud) " + cloudAns
-        }
-        if (sourceApi) return "Cloud tidak bisa dihubungi. Periksa internet, kunci API, dan nama model di Pengaturan › Asisten."
-        return "Model lokal belum siap. Unduh model di Pengaturan › Asisten, atau atur Cloud API untuk jawaban agen."
-    }
-
-    fun runAgentCommand(raw: String) {
-        val q = raw.trim()
-        if (q.isEmpty() || agentBusy) return
-        val agent = AGENTS[selectedAgentId] ?: AGENTS["openclaw"] ?: return
-        agentBusy = true
-        agentOutput = "…"
-        agentJob?.cancel()
-        agentJob = scope.launch {
-            var ans: String? = null
-            try {
-                val teachMatch = Regex("pelajari\\s*:\\s*(.+)", RegexOption.IGNORE_CASE).find(q)
-                ans = if (teachMatch != null) {
-                    val fact = teachMatch.groupValues[1].trim()
-                    if (fact.isNotEmpty() && lessons.none { it.equals(fact, ignoreCase = true) }) {
-                        lessons = lessons + fact
-                        saveAsLessons(ctx, lessons)
-                    }
-                    "Siap, saya ingat: “$fact”"
-                } else {
-                    val action = AgentCore.parse(q)
-                    when {
-                        action is AgentAction.ForceCloud -> {
-                            val cloudAns = cloudAnswerForAgent(agent, action.question)
-                            if (cloudAns != null) "(dari cloud) " + cloudAns
-                            else "Cloud tidak bisa dihubungi. Periksa internet dan kunci API kamu."
-                        }
-                        action != null -> withContext(Dispatchers.IO) {
-                            AgentCore.execute(ctx, action) { page ->
-                                scope.launch {
-                                    when (page) {
-                                        "pengaturan" -> { selectedId = "pengaturan"; view = LpView.Config }
-                                        "asisten" -> { aiReturnView = LpView.Agent; view = LpView.AiFull }
-                                    }
-                                }
-                            }
-                        }
-                        else -> {
-                            val bare = bareAppMatch(ctx, q)
-                            if (bare != null) {
-                                launchLauncherApp(ctx, bare)
-                                "Membuka ${bare.label}."
-                            } else {
-                                agentLlmAnswer(agent, q)
-                            }
-                        }
-                    }
-                }
-            } catch (e: CancellationException) {
-                ans = if (agentOutput.isNotBlank() && agentOutput != "…") agentOutput + " …dihentikan." else "…dihentikan."
-                throw e
-            } catch (e: Throwable) {
-                ans = "Agen gagal menjalankan: " + (e.message ?: e.javaClass.simpleName)
-            } finally {
-                if (ans != null) agentOutput = ans!!
-                agentBusy = false
-                agentJob = null
             }
         }
     }
@@ -1795,7 +1709,7 @@ fun LightOSScreen() {
                         }
                         scope.launch { try { st.animateScrollToItem(dest) } catch (e: Exception) { } }
                     }
-                    LpView.AiFull -> {
+                    LpView.AiFull, LpView.Agent -> {
                         val st = aiLogState
                         val dest = (st.firstVisibleItemIndex + delta).coerceAtLeast(0)
                         if (dest != st.firstVisibleItemIndex) {
@@ -3878,10 +3792,12 @@ fun LightOSScreen() {
                                                     .border(1.dp, if (isSel) Color.White else Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
                                                     .clickable {
                                                         if (!isSel) {
-                                                            agentJob?.cancel()
-                                                            agentBusy = false
+                                                            aiJob?.cancel()
+                                                            aiJob = null
+                                                            aiBusy = false
+                                                            aiStreamingText = ""
+                                                            aiCurrentQ = ""
                                                             selectedAgentId = cand.id
-                                                            agentOutput = ""
                                                         }
                                                     }
                                                     .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -3903,81 +3819,44 @@ fun LightOSScreen() {
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     Spacer(Modifier.height(previewH * 0.021f))
-                                    if (agent != null) {
-                                        agent.chips.forEach { chip ->
-                                            Box(
-                                                Modifier.clip(RoundedCornerShape(50))
-                                                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
-                                                    .clickable { runAgentCommand(chip) }
-                                                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                                            ) {
-                                                Text(chip, color = Color.White, fontSize = (previewH.value * 0.03f * fontScaleFix).sp, fontFamily = appFont, maxLines = 1)
-                                            }
-                                            Spacer(Modifier.height(8.dp))
-                                        }
-                                    }
-                                    Box(
-                                        Modifier.weight(1f).fillMaxWidth()
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(Color.White.copy(alpha = 0.05f))
-                                            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
-                                            .padding(14.dp)
-                                    ) {
-                                        val agentScroll = rememberScrollState()
-                                        Text(
-                                            agentOutput.ifBlank { "Ketik perintah atau pilih contoh cepat di atas. Agen bekerja dengan mesin AI LightOS (perintah perangkat, model lokal, atau cloud sesuai pengaturanmu)." },
-                                            color = if (agentOutput.isBlank()) GrayText else Color.White,
-                                            fontSize = (previewH.value * 0.034f * fontScaleFix).sp,
-                                            fontWeight = FontWeight.ExtraLight,
-                                            fontFamily = appFont,
-                                            lineHeight = (previewH.value * 0.0425f * fontScaleFix).sp,
-                                            modifier = Modifier.fillMaxSize().verticalScroll(agentScroll)
-                                        )
-                                    }
-                                    Spacer(Modifier.height(10.dp))
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        BasicTextField(
-                                            value = agentInput,
-                                            onValueChange = { agentInput = it },
-                                            singleLine = true,
-                                            textStyle = TextStyle(color = Color.White, fontSize = (previewH.value * 0.034f * fontScaleFix).sp, fontFamily = appFont),
-                                            keyboardActions = KeyboardActions(onSend = { if (agentBusy) agentJob?.cancel() else runAgentCommand(agentInput) }),
-                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                            modifier = Modifier.weight(1f)
-                                                .clip(RoundedCornerShape(50))
-                                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
-                                                .background(Color.White.copy(alpha = 0.06f))
-                                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                                        )
-                                        Spacer(Modifier.width(10.dp))
-                                        Box(
-                                            Modifier.clip(RoundedCornerShape(50))
-                                                .background(if (agentBusy) Color(0xFFCD2828) else Color.White)
-                                                .clickable {
-                                                    if (agentBusy) {
-                                                        agentJob?.cancel()
-                                                    } else {
-                                                        val qq = agentInput
-                                                        agentInput = ""
-                                                        runAgentCommand(qq)
-                                                    }
+                                    Text("Tujuan untuk " + agent.name, color = GrayText, fontSize = (previewH.value * 0.03f * fontScaleFix).sp, fontFamily = appFont, modifier = Modifier.fillMaxWidth())
+                                    Spacer(Modifier.height(6.dp))
+                                    BasicTextField(
+                                        value = agentGoalText,
+                                        onValueChange = { agentGoalText = it; saveAsString(ctx, "agent_goal_" + selectedAgentId, it) },
+                                        singleLine = true,
+                                        textStyle = TextStyle(color = Color.White, fontSize = (previewH.value * 0.032f * fontScaleFix).sp, fontFamily = appFont),
+                                        modifier = Modifier.fillMaxWidth()
+                                            .clip(RoundedCornerShape(50))
+                                            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                                            .background(Color.White.copy(alpha = 0.06f))
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        decorationBox = { inner ->
+                                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                                if (agentGoalText.isEmpty()) {
+                                                    Text("mis. selalu jawab singkat dan langsung bertindak", color = GrayDim, fontSize = (previewH.value * 0.032f * fontScaleFix).sp, fontFamily = appFont, maxLines = 1)
                                                 }
-                                                .padding(horizontal = 18.dp, vertical = 10.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                if (agentBusy) "Berhenti" else "Kirim",
-                                                color = if (agentBusy) Color.White else Color.Black,
-                                                fontSize = (previewH.value * 0.034f * fontScaleFix).sp,
-                                                fontWeight = FontWeight.Bold,
-                                                fontFamily = appFont,
-                                                maxLines = 1
-                                            )
+                                                inner()
+                                            }
+                                        }
+                                    )
+                                    Spacer(Modifier.height(previewH * 0.014f))
+                                    LazyColumn(state = aiLogState, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                        if (exchanges.isEmpty() && aiStreamingText.isEmpty()) {
+                                            item {
+                                                AiLineRow(text = "Tanya agen apa saja — perintah perangkat, hitung, rencana, atau pertanyaan umum. Agen memakai AI LightOS yang sama, dan percakapan ini juga terlihat di halaman AI utama.", isUser = false, fontFamily = appFont, fontSizeSp = previewH.value * 0.034f * fontScaleFix, lineHeightSp = previewH.value * 0.0425f * fontScaleFix, bottomPad = 6.dp)
+                                            }
+                                        }
+                                        itemsIndexed(exchanges, key = { idx, _ -> idx }) { _, ex ->
+                                            AiLineRow(text = ex.q, isUser = true, fontFamily = appFont, fontSizeSp = previewH.value * 0.034f * fontScaleFix, lineHeightSp = previewH.value * 0.0425f * fontScaleFix, bottomPad = 3.dp)
+                                            AiLineRow(text = ex.a, isUser = false, fontFamily = appFont, fontSizeSp = previewH.value * 0.034f * fontScaleFix, lineHeightSp = previewH.value * 0.0425f * fontScaleFix, bottomPad = 6.dp)
+                                        }
+                                        if (aiStreamingText.isNotEmpty()) {
+                                            item {
+                                                AiLineRow(text = aiStreamingText, isUser = false, fontFamily = appFont, fontSizeSp = previewH.value * 0.034f * fontScaleFix, lineHeightSp = previewH.value * 0.0425f * fontScaleFix, bottomPad = 6.dp)
+                                            }
                                         }
                                     }
-                                    Spacer(Modifier.height(12.dp))
-                                    BackPill { view = agentReturnView }
-                                    Spacer(Modifier.height(12.dp))
                                 }
                             }
 
