@@ -71,6 +71,23 @@ class LightKeyboardService : InputMethodService() {
     private var recognizer: SpeechRecognizer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    // v1.2.86: apply keyboard settings immediately when they
+    // change (same process), even while the pad is visible.
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || !key.startsWith("kb_")) return@OnSharedPreferenceChangeListener
+        try { dockPad?.refreshStyleLive() } catch (ignored: Exception) { }
+        try { floatPad?.refreshStyleLive() } catch (ignored: Exception) { }
+        try { dockPad?.let { applyDockedHeight(it) } } catch (ignored: Exception) { }
+        try {
+            val lpNow = floatLp
+            val fvNow = floatView
+            if (lpNow != null && fvNow != null) {
+                lpNow.height = (resources.displayMetrics.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
+                wm?.updateViewLayout(fvNow, lpNow)
+            }
+        } catch (ignored: Exception) { }
+    }
+
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as? WindowManager
@@ -79,15 +96,18 @@ class LightKeyboardService : InputMethodService() {
         trigramsState = KbLearn.loadTrigrams(this)
         snippetsState = KbSnippets.load(this)
         glideOn = prefs.getBoolean("kb_glide", true)
+        try { prefs.registerOnSharedPreferenceChangeListener(prefsListener) } catch (ignored: Exception) { }
     }
 
-    // v1.2.82: docked is the default again. On the user's device
-    // the floating TYPE_INPUT_METHOD window renders but its touches
-    // never arrive (typing dead, no press feedback), while the
-    // docked input view is the standard path every IME uses.
-    // Floating stays available via the handle tap / settings.
+    // v1.2.86: floating (overlay) is the default again at the
+    // user's explicit request ("keyboard menutupi layar, bukan
+    // menggeser layar"). Touches were fixed by the hierarchy
+    // hit-test (v1.2.85) which uses standard child dispatch, so
+    // the floating window should receive them too; the incoming-
+    // touch counter stays in the pad to verify on device.
+    // Docked remains one handle-tap / settings toggle away.
     private fun useFloating(): Boolean =
-        !floatingFailed && prefs.getBoolean("kb_sys_floating", false)
+        !floatingFailed && prefs.getBoolean("kb_sys_floating", true)
 
     private fun heightFraction(): Float = kbHeightFraction(this)
 
@@ -228,7 +248,7 @@ class LightKeyboardService : InputMethodService() {
 
     /** v1.2.81: tap on the move handle toggles docked <-> floating. */
     private fun toggleFloatMode() {
-        val target = !prefs.getBoolean("kb_sys_floating", false)
+        val target = !prefs.getBoolean("kb_sys_floating", true)
         prefs.edit().putBoolean("kb_sys_floating", target).commit()
         floatingFailed = false
         if (target) {

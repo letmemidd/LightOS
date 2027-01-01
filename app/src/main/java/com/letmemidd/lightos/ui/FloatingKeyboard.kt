@@ -85,31 +85,36 @@ data class KbKey(
 )
 
 object KbLayout {
+    // v1.2.86: corner symbols per the user's Unexpected Keyboard
+    // reference screenshot (numbers: symbols at bottom corners,
+    // 5 has ^ top-right + % bottom-left).
     val numbers: List<KbKey> = listOf(
-        KbKey("1", tl = "!", tr = "@"), KbKey("2", tl = "#", tr = "$"),
-        KbKey("3", tl = "%", tr = "^"), KbKey("4", tl = "&", tr = "*"),
-        KbKey("5", tl = "-", tr = "+"), KbKey("6", tl = "=", tr = "/"),
-        KbKey("7", tl = "\\", tr = ":"), KbKey("8", tl = ";", tr = "'"),
-        KbKey("9", tl = "[", tr = "]"), KbKey("0", tl = "{", tr = "}")
+        KbKey("1", br = "!"), KbKey("2", br = "@"),
+        KbKey("3", br = "#"), KbKey("4", br = "$"),
+        KbKey("5", tr = "^", bl = "%"), KbKey("6", bl = "&"),
+        KbKey("7", bl = "*"), KbKey("8", bl = "("),
+        KbKey("9", bl = ")"), KbKey("0")
     )
 
     val lettersRow1: List<KbKey> = listOf(
-        KbKey("q", tr = "1"), KbKey("w", tr = "2"), KbKey("e", tr = "3"),
-        KbKey("r", tr = "4"), KbKey("t", tr = "5"), KbKey("y", tr = "6"),
-        KbKey("u", tr = "7"), KbKey("i", tr = "8"), KbKey("o", tr = "9"),
-        KbKey("p", tr = "0")
+        KbKey("q", bl = "Esc"), KbKey("w", tl = "~"), KbKey("e"),
+        KbKey("r"), KbKey("t"), KbKey("y", br = "¥"),
+        KbKey("u"), KbKey("i"), KbKey("o"),
+        KbKey("p")
     )
 
     val lettersRow2: List<KbKey> = listOf(
-        KbKey("a", tr = "@"), KbKey("s", tr = "$"), KbKey("d", tr = "%"),
-        KbKey("f", tr = "&"), KbKey("g", tr = "+"), KbKey("h", tr = "="),
-        KbKey("j", tr = "-"), KbKey("k", tr = "/"), KbKey("l", tr = "~")
+        KbKey("a", tl = "⇤", tr = ".", bl = "▦", br = "£"),
+        KbKey("s", br = "2"), KbKey("d", br = "0"),
+        KbKey("f", bl = "Sup", br = "_"), KbKey("g", tr = "-", bl = "Sub", br = "+"),
+        KbKey("h", tr = "="), KbKey("j", bl = "{", br = "}"),
+        KbKey("k", bl = "[", br = "]"), KbKey("l", tr = "|", br = "\\")
     )
 
     val lettersRow3: List<KbKey> = listOf(
-        KbKey("z", tr = ":"), KbKey("x", tr = ";"), KbKey("c", tr = "["),
-        KbKey("v", tr = "]"), KbKey("b", tr = "{"), KbKey("n", tr = "}"),
-        KbKey("m", tr = "?", br = "!")
+        KbKey("z", br = "↩"), KbKey("x", br = "✂"), KbKey("c", tr = "<", br = "⧉"),
+        KbKey("v", tr = ">", br = "▤"), KbKey("b", tr = "?", br = "/"),
+        KbKey("n", tr = ":", br = ";"), KbKey("m", tr = "\"", bl = ",")
     )
 
     val symbolsRow1: List<KbKey> = listOf(
@@ -924,18 +929,18 @@ data class KbColors(
 )
 
 val KbDarkColors = KbColors(
-    keyBg = Color(0xFF1D1D21), keyBgSel = Color.White,
-    keyBorder = Color.White.copy(alpha = 0.14f),
+    keyBg = Color(0xFF0A0A0A), keyBgSel = Color.White,
+    keyBorder = Color.White.copy(alpha = 0.30f),
     keyText = Color.White, keyTextSel = Color.Black,
-    cornerText = Color.White.copy(alpha = 0.45f),
+    cornerText = Color.White.copy(alpha = 0.55f),
     labelText = Color.White.copy(alpha = 0.5f),
-    panelBg = Color(0xFF0E0E10).copy(alpha = 0.97f),
-    panelBorder = Color.White.copy(alpha = 0.28f),
-    previewBg = Color.White.copy(alpha = 0.07f),
+    panelBg = Color(0xFF000000).copy(alpha = 0.97f),
+    panelBorder = Color.White.copy(alpha = 0.20f),
+    previewBg = Color.White.copy(alpha = 0.05f),
     previewBorder = Color.White.copy(alpha = 0.15f),
     previewText = Color.White.copy(alpha = 0.9f),
     placeholderText = Color.White.copy(alpha = 0.35f),
-    chipBg = Color.White.copy(alpha = 0.14f),
+    chipBg = Color.White.copy(alpha = 0.10f),
     chipText = Color.White,
     handleText = Color.White
 )
@@ -1550,30 +1555,44 @@ fun KeyboardKeysArea(
         // Bottom row on every page.
         Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = kbVPadDp)) {
             Box(
-                Modifier.weight(1.4f).fillMaxHeight()
+                Modifier.weight(1.8f).fillMaxHeight()
                     .then(kbChrome(page == 1, colors))
                     .then(Modifier.kbTap { kbFeedback(); page = if (page == 1) 0 else 1 }),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    if (page == 1) "ABC" else "?123",
+                    if (page == 1) "ABC" else "Ctrl",
                     color = if (page == 1) colors.keyTextSel else colors.keyText,
                     fontSize = (13f * fontScale).sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold
                 )
+                Text("▤", color = colors.cornerText, fontSize = (10f * fontScale).sp, fontFamily = fontFamily,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 4.dp, bottom = 2.dp))
+                Text("123+", color = colors.cornerText, fontSize = (10f * fontScale).sp, fontFamily = fontFamily,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 2.dp))
             }
             Spacer(Modifier.width(kbHSpaceDp))
             Box(
-                Modifier.weight(1f).fillMaxHeight()
+                Modifier.weight(1.2f).fillMaxHeight()
                     .then(kbChrome(page == 2, colors))
                     .then(Modifier.kbTap { kbFeedback(); page = if (page == 2) 0 else 2 }),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.EmojiEmotions, contentDescription = "Emoji", tint = if (page == 2) colors.keyTextSel else colors.keyText, modifier = Modifier.size(18.dp))
+                Text(
+                    "Fn",
+                    color = if (page == 2) colors.keyTextSel else colors.keyText,
+                    fontSize = (13f * fontScale).sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold
+                )
+                Text("⌨", color = colors.cornerText, fontSize = (10f * fontScale).sp, fontFamily = fontFamily,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp, top = 2.dp))
+                Text("☺", color = colors.cornerText, fontSize = (11f * fontScale).sp, fontFamily = fontFamily,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 4.dp, bottom = 2.dp))
+                Text("⚙", color = colors.cornerText, fontSize = (10f * fontScale).sp, fontFamily = fontFamily,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 2.dp))
             }
             Spacer(Modifier.width(kbHSpaceDp))
             KbKeyView(
-                key = KbKey(" ", bl = ",", br = "."),
-                baseModifier = Modifier.weight(4f).fillMaxHeight(),
+                key = KbKey(" ", bl = "←", br = "→"),
+                baseModifier = Modifier.weight(4.6f).fillMaxHeight(),
                 fontFamily = fontFamily,
                 shifted = false,
                 centerLabel = "space",
@@ -1584,7 +1603,7 @@ fun KeyboardKeysArea(
             ) { t, letter -> typeText(t, letter) }
             Spacer(Modifier.width(kbHSpaceDp))
             Box(
-                Modifier.weight(0.9f).fillMaxHeight()
+                Modifier.weight(1f).fillMaxHeight()
                     .then(kbChrome(false, colors))
                     .then(Modifier.kbTap { kbFeedback(); onCursorLeft?.invoke() }),
                 contentAlignment = Alignment.Center
@@ -1593,7 +1612,7 @@ fun KeyboardKeysArea(
             }
             Spacer(Modifier.width(kbHSpaceDp))
             Box(
-                Modifier.weight(0.9f).fillMaxHeight()
+                Modifier.weight(1f).fillMaxHeight()
                     .then(kbChrome(false, colors))
                     .then(Modifier.kbTap { kbFeedback(); onCursorRight?.invoke() }),
                 contentAlignment = Alignment.Center
@@ -1606,7 +1625,7 @@ fun KeyboardKeysArea(
                 Spacer(Modifier.width(kbHSpaceDp))
             }
             Box(
-                Modifier.weight(1.4f).fillMaxHeight()
+                Modifier.weight(1.9f).fillMaxHeight()
                     .then(kbChrome(false, colors))
                     .then(Modifier.kbTap { kbFeedback(); onEnter() }),
                 contentAlignment = Alignment.Center
@@ -1845,8 +1864,10 @@ private fun KbKeyView(
                                 rightSwipe != null && dx > thr && abs(dx) > abs(dy) ->
                                     rightSwipe.invoke()
                                 else -> {
-                                    val hit = KbLayout.resolveSwipe(key, dx, dy, thr)
-                                    if (hit != null) typedState.value(hit, false)
+                                    if (!(key.main == " " && dy > 0f)) {
+                                        val hit = KbLayout.resolveSwipe(key, dx, dy, thr)
+                                        if (hit != null) typedState.value(hit, false)
+                                    }
                                 }
                             }
                         }
@@ -1905,6 +1926,8 @@ private fun KbShiftKey(
             fontFamily = fontFamily,
             fontWeight = if (shift == 2) FontWeight.ExtraBold else FontWeight.Bold
         )
+        Text("⊞", color = colors.cornerText, fontSize = (10f * fontScale).sp, fontFamily = fontFamily,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 2.dp))
     }
 }
 
@@ -1951,6 +1974,12 @@ private fun KbBackspaceKey(
         contentAlignment = Alignment.Center
     ) {
         Text("⌫", color = colors.keyText, fontSize = (15f * fontScale).sp, fontFamily = fontFamily)
+        Text("⌫", color = colors.cornerText, fontSize = (9f * fontScale).sp, fontFamily = fontFamily,
+            modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp, top = 2.dp))
+        Text("W", color = colors.cornerText, fontSize = (9f * fontScale).sp, fontFamily = fontFamily,
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 4.dp, bottom = 2.dp))
+        Text("W", color = colors.cornerText, fontSize = (9f * fontScale).sp, fontFamily = fontFamily,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 2.dp))
     }
 }
 

@@ -268,6 +268,14 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         buildKeys()
     }
 
+    /** v1.2.86: re-read all style prefs and rebuild keys in place
+     * (invoked by the service when a keyboard setting changes,
+     * so settings apply immediately, even while visible). */
+    fun refreshStyleLive() {
+        applyStyle()
+        buildKeys()
+    }
+
     fun refresh(state: ImePadState) {
         curState = state
         learnedNow = state.learnedWords
@@ -327,21 +335,21 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             cChipText = Color.rgb(0x11, 0x11, 0x13)
             cHandle = Color.rgb(0x11, 0x11, 0x13)
         } else {
-            panelBase = Color.argb(0xF7, 0x0E, 0x0E, 0x10)
+            panelBase = Color.argb(0xFF, 0x00, 0x00, 0x00)
             cPanelBorder = Color.argb(0x47, 0xFF, 0xFF, 0xFF)
-            keyBgBase = Color.rgb(0x1D, 0x1D, 0x21)
+            keyBgBase = Color.rgb(0x0A, 0x0A, 0x0A)
             keyBgSelBase = Color.WHITE
-            cKeyBorder = Color.argb(0x24, 0xFF, 0xFF, 0xFF)
+            cKeyBorder = Color.argb(0x4D, 0xFF, 0xFF, 0xFF)
             cKeyText = Color.WHITE
             cKeyTextSel = Color.BLACK
-            cornerBase = Color.argb(0x73, 0xFF, 0xFF, 0xFF)
+            cornerBase = Color.argb(0x8C, 0xFF, 0xFF, 0xFF)
             cornerSelBase = Color.argb(0x73, 0, 0, 0)
             labelBase = Color.argb(0x80, 0xFF, 0xFF, 0xFF)
             cPrevBg = Color.argb(0x12, 0xFF, 0xFF, 0xFF)
             cPrevBorder = Color.argb(0x26, 0xFF, 0xFF, 0xFF)
             cPrevText = Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
             cPlaceholder = Color.argb(0x59, 0xFF, 0xFF, 0xFF)
-            cChipBg = Color.argb(0x24, 0xFF, 0xFF, 0xFF)
+            cChipBg = Color.argb(0x1A, 0xFF, 0xFF, 0xFF)
             cChipText = Color.WHITE
             cHandle = Color.WHITE
         }
@@ -798,9 +806,9 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                 val lp3 = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
                 lp3.bottomMargin = (vSpacePx / 2).toInt()
                 row3.layoutParams = lp3
-                row3.addView(makeKey(KbKey(""), 1.5f, Z_SHIFT, glyph = "⇧", selected = shift > 0).root)
+                row3.addView(makeKey(KbKey("", br = "⊞"), 1.5f, Z_SHIFT, glyph = "⇧", selected = shift > 0).root)
                 for (k in KbLayout.lettersRow3) row3.addView(makeKey(k, 1f).root)
-                row3.addView(makeKey(KbKey(""), 1.5f, Z_BACK, glyph = "⌫").root)
+                row3.addView(makeKey(KbKey("", tr = "⌫", bl = "W", br = "W"), 1.5f, Z_BACK, glyph = "⌫").root)
                 applyRowGaps(row3)
                 keysCol.addView(row3)
             }
@@ -816,24 +824,24 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         // ?123 / ABC
         row.addView(
             makeKey(
-                KbKey(""), 1.4f, Z_PAGE,
-                glyph = if (page == 1) "ABC" else "?123",
+                KbKey("", bl = "▤", br = "123+"), 1.8f, Z_PAGE,
+                glyph = if (page == 1) "ABC" else "Ctrl",
                 selected = page == 1, smallLabel = true
             ).root
         )
         // emoji face
-        row.addView(makeIconKey(Z_EMOJI, R.drawable.ic_kb_face, 1f, page == 2).root)
+        row.addView(makeKey(KbKey("", tr = "⌨", bl = "☺", br = "⚙"), 1.2f, Z_EMOJI, glyph = "Fn", selected = page == 2, smallLabel = true).root)
         // space (corners , and .)
-        row.addView(makeKey(KbKey(" ", "", "", ",", "."), 4f).root)
+        row.addView(makeKey(KbKey(" ", "", "", "←", "→"), 4.6f).root)
         // cursor arrows
-        row.addView(makeKey(KbKey(""), 0.9f, Z_ARROW, glyph = "←").also { it.root.tag = "L" }.root)
-        row.addView(makeKey(KbKey(""), 0.9f, Z_ARROW, glyph = "→").also { it.root.tag = "R" }.root)
+        row.addView(makeKey(KbKey(""), 1f, Z_ARROW, glyph = "←").also { it.root.tag = "L" }.root)
+        row.addView(makeKey(KbKey(""), 1f, Z_ARROW, glyph = "→").also { it.root.tag = "R" }.root)
         // backspace on non-letter pages (mirrors the Compose pad)
         if (page != 0) {
             row.addView(makeKey(KbKey(""), 1.4f, Z_BACK, glyph = "⌫").root)
         }
         // enter
-        row.addView(makeKey(KbKey(""), 1.4f, Z_ENTER, glyph = "↵").root)
+        row.addView(makeKey(KbKey(""), 1.9f, Z_ENTER, glyph = "↵").root)
         applyRowGaps(row)
         return row
     }
@@ -1226,9 +1234,11 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                         }
                         abs(dx) > abs(dy) -> { /* cursor drag already moved it */ }
                         else -> {
-                            val hit = KbLayout.resolveSwipe(key, dx, dy, swipeDistPx)
-                            if (hit != null) {
-                                host?.onInsert(hit)
+                            if (dy < 0f) {
+                                val hit = KbLayout.resolveSwipe(key, dx, dy, swipeDistPx)
+                                if (hit != null) {
+                                    host?.onInsert(hit)
+                                }
                             }
                         }
                     }
