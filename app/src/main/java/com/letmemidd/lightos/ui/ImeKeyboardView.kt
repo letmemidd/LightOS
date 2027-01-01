@@ -221,6 +221,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private var lpRunnable: Runnable? = null
     private var toneGen: ToneGenerator? = null
     private var downCount = 0
+    private var lastDownHit: Boolean? = null
 
     companion object {
         private const val Z_KEY = 1
@@ -555,7 +556,9 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         val raw = (curState?.previewText ?: "").replace("\n", " ").trim()
         val shown = if (raw.length > 64) "…" + raw.takeLast(64) else raw
         if (shown.isEmpty()) {
-            previewTv.text = if (downCount > 0) "sentuhan masuk: $downCount" else "ketikan muncul di sini"
+            previewTv.text = if (downCount > 0) {
+                "sentuhan masuk: $downCount" + when (lastDownHit) { true -> " ✓"; false -> " ✗"; null -> "" }
+            } else "ketikan muncul di sini"
             previewTv.setTextColor(cPlaceholder)
         } else {
             previewTv.text = shown
@@ -925,15 +928,32 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
 
     // ================= touch handling =================
 
+    private fun deepestAt(parent: ViewGroup, x: Float, y: Float): View {
+        for (i in parent.childCount - 1 downTo 0) {
+            val c = parent.getChildAt(i)
+            if (c.visibility != View.VISIBLE) continue
+            val lx = x - c.left
+            val ly = y - c.top
+            if (lx >= 0f && ly >= 0f && lx < c.width && ly < c.height) {
+                return if (c is ViewGroup) deepestAt(c, lx, ly) else c
+            }
+        }
+        return parent
+    }
+
+    // v1.2.85: hierarchy walk (deepest visible view at the point,
+    // then up to its registered zone view). The previous
+    // getGlobalVisibleRect screen-rect test apparently missed
+    // every zone on the user's device even though touches
+    // demonstrably arrived at the pad ("sentuhan masuk" rose).
     private fun hitZone(x: Float, y: Float): Zone? {
-        val loc = IntArray(2)
-        getLocationOnScreen(loc)
-        val sx = loc[0] + x
-        val sy = loc[1] + y
-        val r = Rect()
-        for (i in zones.indices.reversed()) {
-            val z = zones[i]
-            if (z.view.getGlobalVisibleRect(r) && r.contains(sx.toInt(), sy.toInt())) return z
+        if (x < 0f || y < 0f || x >= width || y >= height) return null
+        var v: View = deepestAt(this, x, y)
+        val byView = HashMap<View, Zone>(zones.size)
+        for (z in zones) byView[z.view] = z
+        while (v !== this) {
+            byView[v]?.let { return it }
+            v = (v.parent as? View) ?: break
         }
         return null
     }
@@ -1034,7 +1054,10 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     }
 
     private fun onDownTouch(x: Float, y: Float): Boolean {
-        val zone = hitZone(x, y) ?: return false
+        val zone = hitZone(x, y)
+        lastDownHit = zone != null
+        if ((curState?.previewText ?: "").isEmpty()) refreshPreviewText()
+        if (zone == null) return false
         downZone = zone
         downX = x; downY = y
         lastX = x; lastY = y
