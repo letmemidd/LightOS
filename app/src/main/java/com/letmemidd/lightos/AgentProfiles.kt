@@ -101,6 +101,30 @@ object AgentProfiles {
         else -> null
     }
 
+    // ---- capability locks (v1.2.60): default unlocked; a locked kind
+    // is refused in AgentCore.execute and hidden from AI plans.
+    // Kinds: "layar" (screen actions), "web" (web research), "kirim" (draft replies).
+
+    fun isLocked(ctx: Context, agentId: String?, kind: String): Boolean {
+        if (agentId.isNullOrBlank()) return false
+        return prefs(ctx).getBoolean("agent_lock_" + agentId + "_" + kind, false)
+    }
+
+    fun setLocked(ctx: Context, agentId: String, kind: String, locked: Boolean) {
+        prefs(ctx).edit().putBoolean("agent_lock_" + agentId + "_" + kind, locked).apply()
+    }
+
+    fun lockNotes(ctx: Context, agentId: String?): String {
+        if (agentId.isNullOrBlank()) return ""
+        val locked = listOf(
+            "web" to "riset web",
+            "layar" to "aksi layar (baca/ketuk/ketik)",
+            "kirim" to "draf balasan"
+        ).filter { isLocked(ctx, agentId, it.first) }.map { it.second }
+        return if (locked.isEmpty()) ""
+        else "LARANGAN profil agen ini: jangan buat langkah " + locked.joinToString(", ") + "."
+    }
+
     // ---- custom tasks persistence ----
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)

@@ -58,6 +58,13 @@ jobs:
                 echo "::error::$line"
               fi
             done
+            echo "=====FAILURE DIAGNOSTICS====="
+            grep -E "FAILED|AssertionError|Duplicate|files found with path|Manifest merger|Execution failed|What went wrong|Caused by" build.log | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+            grep -A5 "What went wrong:" build.log | head -30 | while IFS= read -r line; do echo "::error::$line"; done
+            for f in app/build/test-results/testDebugUnitTest/*.xml; do
+              [ -f "$f" ] || continue
+              grep -oE 'message="[^"]{1,240}"' "$f" | head -8 | while IFS= read -r line; do echo "::error::$line"; done
+            done
             exit $code
           fi
 

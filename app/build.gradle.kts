@@ -55,6 +55,16 @@ android {
         }
     }
 
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/NOTICE.md", "META-INF/NOTICE", "META-INF/NOTICE.txt",
+                "META-INF/LICENSE.md", "META-INF/LICENSE", "META-INF/LICENSE.txt",
+                "META-INF/DEPENDENCIES", "META-INF/INDEX.LIST"
+            )
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -103,6 +113,12 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
+    // Scheduled agent jobs (v1.2.60): morning briefing + web watcher.
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // IMAP email reading for agents (v1.2.60), app-password based.
+    implementation("com.sun.mail:android-mail:1.6.7") {
+        exclude(group = "javax.activation")
+    }
     // Own offline ASR: AAR fetched by CI into app/libs (see workflows).
     implementation(files("libs/sherpa-onnx.aar"))
 

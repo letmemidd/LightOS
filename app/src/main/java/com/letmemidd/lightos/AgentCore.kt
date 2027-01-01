@@ -73,6 +73,9 @@ sealed class AgentAction {
     object DocumentSummary : AgentAction()
     data class DocumentAsk(val question: String) : AgentAction()
     data class TaskChain(val raw: String) : AgentAction()
+    data class AgentChain(val raw: String) : AgentAction()
+    object EmailList : AgentAction()
+    data class EmailSearch(val query: String) : AgentAction()
 }
 
 object AgentCore {
@@ -129,6 +132,14 @@ object AgentCore {
         // Multi-step task prefix: "kerjakan bertahap: A lalu B ..."
         AgentTasks.taskGoalOrNull(q)?.let { return AgentAction.TaskChain(it) }
 
+        // Multi-agent chain: "kerjakan berantai: ..." (Hermes -> OpenClaw -> OpenBot)
+        for (cp in listOf("kerjakan berantai:", "tugas berantai:", "rantai agen:", "multi agen:")) {
+            if (s.startsWith(cp)) {
+                val goal = q.substring(cp.length).trim()
+                if (goal.isNotEmpty()) return AgentAction.AgentChain(goal)
+            }
+        }
+
         // Force cloud AI: "tanya cloud: ...", "pakai cloud ..."
         val cloudMatch = Regex("""^(?:tanya cloud|pakai cloud|tanya ai cloud)\s*[:\-]?\s+(.+)$""", RegexOption.IGNORE_CASE).find(q)
         if (cloudMatch != null) {
@@ -143,6 +154,9 @@ object AgentCore {
         // Calendar: create first ("jadwalkan ..."), then read agendas.
         parseCalendarCreate(q, s)?.let { return it }
         parseCalendarRead(q, s)?.let { return it }
+
+        // Email (IMAP, v1.2.60): "baca email", "cari email tentang ...".
+        parseEmailCommand(q, s)?.let { return it }
 
         // Attached document: summary or a direct question about it.
         parseDocumentCommand(q, s)?.let { return it }
@@ -851,6 +865,75 @@ object AgentCore {
         return ans.trim()
     }
 
+    // ---- v1.2.60: email (IMAP) parsing + execution ----
+
+    private fun parseEmailCommand(q: String, s: String): AgentAction? {
+        val mentions = s.contains("email") || s.contains("inbox") || s.contains("kotak masuk")
+        if (!mentions) return null
+        val search = Regex(
+            "^(?:tolong\\s+)?(?:cari|carikan|search)\\s+(?:di\\s+)?(?:email|inbox|kotak masuk)(?:\\s+(?:tentang|soal|mengenai))?\\s*[:\\-]?\\s*(.+)$",
+            RegexOption.IGNORE_CASE
+        ).find(q)
+        if (search != null) {
+            val query = cleanQuery(search.groupValues[1])
+            if (query.length >= 2) return AgentAction.EmailSearch(query)
+        }
+        val readVerb = s.contains("baca") || s.contains("cek") || s.contains("lihat") ||
+            s.contains("ringkas") || s.contains("rangkum") || s.contains("tampilkan") ||
+            s.contains("terbaru") || s.contains("ada email") || s == "email" ||
+            s == "inbox" || s.contains("kotak masuk")
+        // "buka email/gmail" stays an app-open command, not a read.
+        if (readVerb && !s.startsWith("buka ") && !s.startsWith("bukakan ")) {
+            return AgentAction.EmailList
+        }
+        return null
+    }
+
+    private suspend fun emailText(ctx: Context, query: String?, aiAnswer: AiAnswer?): String {
+        if (!EmailTools.isOn(ctx)) {
+            return "Email belum aktif. Isi akun IMAP-mu di Pengaturan Asisten > Email, aktifkan saklarnya, lalu minta lagi."
+        }
+        if (!EmailTools.loadAccount(ctx).configured || !EmailTools.hasPassword(ctx)) {
+            return "Akun email belum diatur. Buka Pengaturan Asisten > Email, isi alamat, server, dan kata sandi aplikasi, lalu ketuk Uji Email."
+        }
+        val messages = try {
+            if (query.isNullOrBlank()) EmailTools.fetchRecent(ctx, 8) else EmailTools.search(ctx, query, 5)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return "Email gagal dibaca: " + (e.message ?: "error") + "."
+        }
+        if (messages.isEmpty()) {
+            return if (query.isNullOrBlank()) "Tidak ada email di kotak masuk."
+            else "Tidak ada email yang cocok dengan \u201c$query\u201d."
+        }
+        val sb = StringBuilder()
+        sb.append(if (query.isNullOrBlank()) "Email terbaru (${messages.size}):" else "Email tentang \u201c$query\u201d (${messages.size}):")
+        for (m in messages) {
+            sb.append("\n\u2022 ").append(m.from.ifBlank { "(pengirim ?)" })
+            sb.append(" \u2014 ").append(m.subject.ifBlank { "(tanpa subjek)" })
+            if (m.dateText.isNotBlank()) sb.append(" (").append(m.dateText).append(")")
+            if (m.body.isNotBlank()) sb.append("\n  ").append(m.body.take(240).replace("\n", " "))
+        }
+        val listText = sb.toString()
+        if (aiAnswer == null) return listText
+        val bodies = messages.joinToString("\n\n---\n\n") { m ->
+            "Dari: " + m.from + "\nSubjek: " + m.subject + "\nTanggal: " + m.dateText + "\nIsi:\n" + m.body.take(2600)
+        }
+        val ans = try {
+            aiAnswer(
+                "Ringkas email-email berikut dalam Bahasa Indonesia: siapa mengirim apa, hal penting dan tenggat bila ada. " +
+                    "Jangan mengarang isi di luar email.\n\n" + bodies.take(9000)
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (ans.isNullOrBlank()) return listText
+        return ans.trim() + "\n\nDaftar email:\n" + listText.take(1400)
+    }
+
     private fun listenerGranted(ctx: Context): Boolean {
         return try {
             val enabled = Settings.Secure.getString(
@@ -1063,8 +1146,26 @@ object AgentCore {
         onProgress: (suspend (String) -> Unit)? = null,
         openBareApp: ((String) -> String?)? = null,
         plannerHint: String? = null,
+        agentId: String? = null,
         navigate: (String) -> Unit
     ): String {
+        // Capability locks (v1.2.60): per-agent profile switches enforced here.
+        val lockedKind = when (action) {
+            is AgentAction.WebSearch -> "web"
+            is AgentAction.ReadScreen, is AgentAction.TapTarget, is AgentAction.TypeText,
+            is AgentAction.BackKey, is AgentAction.HomeKey, is AgentAction.StartMonitoring,
+            is AgentAction.ConfirmTap -> "layar"
+            is AgentAction.DraftReply, is AgentAction.ConfirmPending -> "kirim"
+            else -> null
+        }
+        if (lockedKind != null && AgentProfiles.isLocked(ctx, agentId, lockedKind)) {
+            val what = when (lockedKind) {
+                "web" -> "riset web"
+                "kirim" -> "draf balasan"
+                else -> "aksi layar"
+            }
+            return "Aksi $what dikunci di profil agen ini. Aktifkan lagi di halaman Agen > Agen terpilih > Atur tugas."
+        }
         return when (action) {
             is AgentAction.Page -> {
                 navigate(action.id)
@@ -1112,8 +1213,21 @@ object AgentCore {
                 documentText = documentText,
                 openBareApp = openBareApp,
                 onProgress = onProgress,
-                plannerHint = plannerHint
+                plannerHint = plannerHint,
+                agentId = agentId
             )
+            is AgentAction.AgentChain -> AgentTasks.runChain(
+                ctx, action.raw,
+                navigate = navigate,
+                aiAnswer = aiAnswer,
+                documentText = documentText,
+                openBareApp = openBareApp,
+                onProgress = onProgress,
+                plannerHint = plannerHint,
+                agentId = agentId
+            )
+            AgentAction.EmailList -> emailText(ctx, null, aiAnswer)
+            is AgentAction.EmailSearch -> emailText(ctx, action.query, aiAnswer)
             is AgentAction.ForceCloud -> "" // handled by the UI before execute (needs a network call)
         }
     }
