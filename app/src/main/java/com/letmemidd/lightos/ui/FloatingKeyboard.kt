@@ -1091,13 +1091,24 @@ fun KeyboardPad(
     val toggleFloatState = rememberUpdatedState(onToggleFloat)
     var clipOpen by remember { mutableStateOf(false) }
     var clipItems by remember { mutableStateOf<List<String>>(emptyList()) }
+    var kbDowns by remember { mutableStateOf(0) }
     val flatPreview = previewText.replace("\n", " ").trim()
-    val shown = when {
+    val shownBase = when {
         flatPreview.isEmpty() -> ""
         flatPreview.length > 64 -> "…" + flatPreview.takeLast(64)
         else -> flatPreview
     }
-    Box(modifier) {
+    // v1.2.85 diagnostic: incoming-touch counter in the preview
+    // (touches reaching this pad), mirrors the IME pad meter.
+    val shown = if (kbDowns > 0) "⌁$kbDowns " + shownBase else shownBase
+    Box(modifier.then(Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val e = awaitPointerEvent(PointerEventPass.Initial)
+                if (e.changes.any { it.pressed && !it.previousPressed }) kbDowns++
+            }
+        }
+    })) {
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().height(34.dp),
