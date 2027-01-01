@@ -1132,6 +1132,8 @@ fun LightOSScreen() {
     var kbOn by remember { mutableStateOf(loadAsBool(ctx, "kb_on", true)) }
     var kbHeightFrac by remember { mutableStateOf(kbHeightFraction(ctx)) }
     var kbNumbers by remember { mutableStateOf(loadAsBool(ctx, "kb_numbers", true)) }
+    var kbLayoutStyle by remember { mutableStateOf(loadAsInt(ctx, "kb_layout", KbLayout.LAYOUT_CUSTOM)) }
+    var kbSpaceLayout by remember { mutableStateOf(loadAsBool(ctx, "kb_space_layout", true)) }
     var kbEnterSend by remember { mutableStateOf(loadAsBool(ctx, "kb_enter_send", true)) }
     var kbOffX by remember { mutableStateOf(loadAsFloat(ctx, "kb_off_x", 0f)) }
     var kbOffY by remember { mutableStateOf(loadAsFloat(ctx, "kb_off_y", 0f)) }
@@ -1187,6 +1189,7 @@ fun LightOSScreen() {
     var kbSnippetDialog by remember { mutableStateOf(false) }
     var kbSnippetDraft by remember { mutableStateOf("") }
     var kbUndoStack by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
+    var kbRedoStack by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
     var kbCrashLog by remember { mutableStateOf(loadLastCrashLog(ctx)) }
     var crashDialogDismissed by remember { mutableStateOf(false) }
 
@@ -1238,15 +1241,104 @@ fun LightOSScreen() {
     fun kbPushUndo() {
         val snap = aiInput.text to aiInput.selection.min
         kbUndoStack = (kbUndoStack + snap).takeLast(20)
+        kbRedoStack = emptyList()
     }
 
     fun kbDoUndo() {
         if (kbUndoStack.isEmpty()) return
+        val curSnap = aiInput.text to aiInput.selection.min
         val (text, cursor) = kbUndoStack.last()
         kbUndoStack = kbUndoStack.dropLast(1)
+        kbRedoStack = (kbRedoStack + curSnap).takeLast(20)
         kbPendingCorr = null
         kbSetText(text, cursor)
         kbResetTracker(text.substring(0, cursor.coerceIn(0, text.length)))
+    }
+
+    fun kbDoRedo() {
+        if (kbRedoStack.isEmpty()) return
+        val curSnap = aiInput.text to aiInput.selection.min
+        val (text, cursor) = kbRedoStack.last()
+        kbRedoStack = kbRedoStack.dropLast(1)
+        kbUndoStack = (kbUndoStack + curSnap).takeLast(20)
+        kbPendingCorr = null
+        kbSetText(text, cursor)
+        kbResetTracker(text.substring(0, cursor.coerceIn(0, text.length)))
+    }
+
+    private fun kbSetClipboardText(t: String) {
+        try {
+            val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText("LightBoard", t))
+        } catch (e: Exception) { }
+    }
+
+    fun kbCopySelection() {
+        val s0 = aiInput.selection.min; val s1 = aiInput.selection.max
+        if (s1 <= s0) return
+        kbSetClipboardText(aiInput.text.substring(s0, s1))
+    }
+
+    fun kbCutSelection() {
+        val s0 = aiInput.selection.min; val s1 = aiInput.selection.max
+        if (s1 <= s0) return
+        kbSetClipboardText(aiInput.text.substring(s0, s1))
+        kbPushUndo()
+        kbSetText(aiInput.text.removeRange(s0, s1), s0)
+        kbResetTracker(aiInput.text.substring(0, aiInput.selection.min))
+    }
+
+    fun kbDeleteForwardChar() {
+        val full = aiInput.text
+        val s0 = aiInput.selection.min; val s1 = aiInput.selection.max
+        when {
+            s1 > s0 -> { kbPushUndo(); kbSetText(full.removeRange(s0, s1), s0) }
+            s0 < full.length -> { kbPushUndo(); kbSetText(full.removeRange(s0, s0 + 1), s0) }
+            else -> return
+        }
+        kbResetTracker(aiInput.text.substring(0, aiInput.selection.min))
+    }
+
+    private fun kbWordBoundaryBack(from: Int): Int {
+        val t = aiInput.text
+        var i = from.coerceIn(0, t.length)
+        while (i > 0 && !(t[i - 1].isLetterOrDigit() || t[i - 1] == '_')) i--
+        while (i > 0 && (t[i - 1].isLetterOrDigit() || t[i - 1] == '_')) i--
+        return i
+    }
+
+    private fun kbWordBoundaryForward(from: Int): Int {
+        val t = aiInput.text
+        var i = from.coerceIn(0, t.length)
+        while (i < t.length && !(t[i].isLetterOrDigit() || t[i] == '_')) i++
+        while (i < t.length && (t[i].isLetterOrDigit() || t[i] == '_')) i++
+        return i
+    }
+
+    fun kbDeleteWordBack() {
+        val s0 = aiInput.selection.min
+        val start = kbWordBoundaryBack(s0)
+        if (start >= s0) return
+        kbPushUndo()
+        kbSetText(aiInput.text.removeRange(start, s0), start)
+        kbResetTracker(aiInput.text.substring(0, aiInput.selection.min))
+    }
+
+    fun kbDeleteWordForward() {
+        val s1 = aiInput.selection.max
+        val end = kbWordBoundaryForward(s1)
+        if (end <= s1) return
+        kbPushUndo()
+        kbSetText(aiInput.text.removeRange(s1, end), s1)
+        kbResetTracker(aiInput.text.substring(0, aiInput.selection.min))
+    }
+
+    fun kbSwitchLayout(dir: Int) {
+        val styles = listOf(KbLayout.LAYOUT_CUSTOM, KbLayout.LAYOUT_US, KbLayout.LAYOUT_GB)
+        val idx = styles.indexOf(kbLayoutStyle).let { if (it < 0) 0 else it }
+        val next = styles[((idx + dir) % styles.size + styles.size) % styles.size]
+        kbLayoutStyle = next
+        saveAsInt(ctx, "kb_layout", next)
     }
 
 
@@ -4386,6 +4478,22 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
+                                            val kbLayoutNames = listOf(KbLayout.LAYOUT_CUSTOM to "Kustom (tangkapan Anda)", KbLayout.LAYOUT_US to "QWERTY AS", KbLayout.LAYOUT_GB to "QWERTY Inggris")
+                                            val kbLayoutCur = kbLayoutNames.firstOrNull { it.first == kbLayoutStyle } ?: kbLayoutNames[0]
+                                            SettingsToggleRow("Layout Keyboard", kbLayoutCur.second, true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                val nxt = kbLayoutNames[(kbLayoutNames.indexOf(kbLayoutCur) + 1) % kbLayoutNames.size].first
+                                                kbLayoutStyle = nxt
+                                                saveAsInt(ctx, "kb_layout", nxt)
+                                                setStrip("Layout keyboard: " + kbLayoutNames.first { it.first == nxt }.second)
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Geser Spasi Ganti Layout", if (kbSpaceLayout) "Aktif" else "Mati", kbSpaceLayout, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbSpaceLayout = !kbSpaceLayout
+                                                saveAsBool(ctx, "kb_space_layout", kbSpaceLayout)
+                                            }
+                                        }
+                                        item {
                                             SettingsToggleRow("Enter Mengirim", if (kbEnterSend) "Aktif" else "Mati", kbEnterSend, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 kbEnterSend = !kbEnterSend
                                                 saveAsBool(ctx, "kb_enter_send", kbEnterSend)
@@ -5959,6 +6067,15 @@ fun LightOSScreen() {
                         onCursorRight = { kbMoveCursor(1) },
                         onCursorUp = { kbMoveCursorLine(-1) },
                         onCursorDown = { kbMoveCursorLine(1) },
+                        layoutStyle = kbLayoutStyle,
+                        onRedo = { kbDoRedo() },
+                        onCut = { kbCutSelection() },
+                        onCopy = { kbCopySelection() },
+                        onDeleteWordBack = { kbDeleteWordBack() },
+                        onDeleteWordForward = { kbDeleteWordForward() },
+                        onDeleteForward = { kbDeleteForwardChar() },
+                        onSwitchLayout = { d -> kbSwitchLayout(d) },
+                        onOpenKbSettings = { view = LpView.ConfigKeyboard },
                         oneHandMode = kbOneHand,
                         lightTheme = kbThemeLight,
                         fontScale = kbFontScale,
