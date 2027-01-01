@@ -20,19 +20,19 @@ LightOS dibangun ulang dari preview desain (folder `preview/`) sebagai launcher 
 - Semua Aplikasi: drawer teks berisi aplikasi terpasang dengan pencarian
 - Zona AI (stub): Bicara/Kirim/Suara, transkrip dan jawaban simulasi streaming yang bisa dihentikan, panel jawaban dapat dibuka menjadi percakapan penuh. Area AI disamakan dengan preview final: strip status + jawaban/notifikasi di panel atas (jawaban menghilang setelah 8 detik; notifikasi dapat dibalas via RemoteInput asli, dibuka, atau dihapus langsung), echo pertanyaan ber-outline maks 3 baris, kontrol 26dp dengan animasi 1 detik (kirim/mikrofon/speaker). Chrome kiri (kolom mini, gear) dikalibrasi terhadap area layar utama perangkat. AI lokal sungguhan menyusul setelah uji di perangkat
 - Dapat dipilih sebagai launcher default lewat Pengaturan Android (kategori `HOME` pada manifest)
-- Keyboard melayang ala Unexpected Keyboard di dalam aplikasi dan sebagai keyboard sistem default (lihat bagian LightOS Keyboard di bawah)
+- Keyboard melayang ala Unexpected Keyboard di dalam aplikasi dan sebagai keyboard sistem default (lihat bagian LightBoard di bawah)
 
 Prototype v1.0.0 (grid aplikasi generik) sudah digantikan MVP ini. Logika cek pembaruan manual di `update/UpdateChecker.kt` dipertahankan untuk dipakai lagi nanti.
 
-## LightOS Keyboard
+## LightBoard
 
-LightOS menyertakan keyboard sistem sendiri (**LightOS Keyboard**, locale `id-ID`) bergaya Unexpected Keyboard: tombol huruf memiliki karakter kecil di sudutnya yang didapat dengan menggeser dari tombol ke sudut itu. Pad yang sama dipakai sebagai panel melayang di dalam aplikasi — tampil otomatis saat kolom perintah di halaman AI/Agen disentuh, tanpa tombol khusus — dan sebagai IME untuk semua aplikasi. **Fitur keyboard dibekukan per v1.2.69** — versi setelahnya hanya berisi perbaikan dari hasil uji perangkat.
+LightOS menyertakan keyboard sistem sendiri (**LightBoard**, locale `id-ID`) bergaya Unexpected Keyboard: tombol huruf memiliki karakter kecil di sudutnya yang didapat dengan menggeser dari tombol ke sudut itu. Pad yang sama dipakai sebagai panel melayang di dalam aplikasi — tampil otomatis saat kolom perintah di halaman AI/Agen disentuh, tanpa tombol khusus — dan sebagai IME untuk semua aplikasi. **Fitur keyboard dibekukan per v1.2.69** — versi setelahnya hanya berisi perbaikan dari hasil uji perangkat.
 
 ### Cara mengaktifkan sebagai keyboard default
 
 1. Di LightOS buka **Pengaturan → Keyboard** (halaman khusus keyboard), lalu ketuk baris **Keyboard Sistem** (status "Pasang").
-2. Di Pengaturan Android (Bahasa & masukan → Keyboard di layar / Kelola keyboard), aktifkan **LightOS Keyboard**. Langkah ini wajib: daftar "Pilih input method" hanya menampilkan keyboard yang sudah diaktifkan, jadi LightOS Keyboard tidak akan muncul di sana sebelum diaktifkan.
-3. Kembali ke LightOS, ketuk baris yang sama (status "Jadikan Default") — pemilih keyboard sistem akan terbuka; pilih **LightOS Keyboard** sebagai keyboard aktif/default.
+2. Di Pengaturan Android (Bahasa & masukan → Keyboard di layar / Kelola keyboard), aktifkan **LightBoard**. Langkah ini wajib: daftar "Pilih input method" hanya menampilkan keyboard yang sudah diaktifkan, jadi LightBoard tidak akan muncul di sana sebelum diaktifkan.
+3. Kembali ke LightOS, ketuk baris yang sama (status "Jadikan Default") — pemilih keyboard sistem akan terbuka; pilih **LightBoard** sebagai keyboard aktif/default.
 
 Tampilan diatur di baris **Mode Keyboard Sistem**: secara default **Menempel bawah** seperti keyboard Android biasa agar pasti tampil di semua aplikasi (tinggi diatur dengan menyeret ✥), atau **Melayang** (jendela di dasar layar, diseret lewat ✥; otomatis turun ke mode menempel bila ROM menolak jendela IME). Pengaturan tinggi, baris angka, dan perilaku enter berlaku untuk keduanya; posisi melayang terakhir tersimpan.
 
@@ -58,7 +58,7 @@ Semua data belajar (kata, pasangan, trigram, riwayat clipboard, frasa cepat) ter
 
 ### Checklist uji perangkat (keyboard)
 
-- [ ] Aktifkan LightOS Keyboard dan jadikan default; ketik di aplikasi lain pada mode Melayang dan Menempel.
+- [ ] Aktifkan LightBoard dan jadikan default; ketik di aplikasi lain pada mode Melayang dan Menempel.
 - [ ] Seret ✥ (pindah melayang / ubah tinggi); tutup dan buka lagi — posisi harus teringat.
 - [ ] Swipe sudut tiap baris; ⇧ sekali & dua kali; spasi ◀ ▶ dan `.`; ⌫ ditahan.
 - [ ] Glide: kata umum dan kata terpelajar; kandidat live terlihat di pratinjau.
@@ -142,7 +142,7 @@ app/src/main/java/com/letmemidd/lightos/
   ui/HomeScreen.kt     homescreen Compose
   ui/theme/Theme.kt    tema Material 3
   ui/FloatingKeyboard.kt   pad keyboard bersama (aplikasi + IME)
-  ui/LightKeyboardService.kt  LightOS Keyboard (IME sistem)
+  ui/LightKeyboardService.kt  LightBoard (IME sistem)
   update/              pengecekan rilis GitHub terbaru
 .github/workflows/
   android-ci.yml       build debug dan unit test

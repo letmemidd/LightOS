@@ -65,6 +65,7 @@ class LightKeyboardService : InputMethodService() {
     private var floatView: ComposeView? = null
     private var floatOwners: ImeOwners? = null
     private var floatLp: WindowManager.LayoutParams? = null
+    private var inputOwners: ImeOwners? = null
     private var floatingFailed = false
     private var createdInputView: View? = null
     private var previewState by mutableStateOf("")
@@ -105,15 +106,31 @@ class LightKeyboardService : InputMethodService() {
 
     override fun onCreateInputView(): View {
         val view: View = if (useFloating()) {
-            val (cv, _) = imeComposeView(this) {
+            val (cv, owners) = imeComposeView(this) {
                 Box(Modifier.fillMaxWidth().height(2.dp).background(Color.Transparent))
             }
+            trackInputOwners(owners)
             cv
         } else {
             dockedView()
         }
         createdInputView = view
         return view
+    }
+
+    private fun trackInputOwners(owners: ImeOwners) {
+        val old = inputOwners
+        inputOwners = owners
+        if (old != null && old !== owners) {
+            try { old.destroy() } catch (ignored: Exception) { }
+        }
+    }
+
+    override fun onDestroy() {
+        hideFloating()
+        try { inputOwners?.destroy() } catch (ignored: Exception) { }
+        inputOwners = null
+        super.onDestroy()
     }
 
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
@@ -139,7 +156,8 @@ class LightKeyboardService : InputMethodService() {
     }
 
     private fun dockedView(): ComposeView {
-        val (view, _) = imeComposeView(this) { ImeDockedPad() }
+        val (view, owners) = imeComposeView(this) { ImeDockedPad() }
+        trackInputOwners(owners)
         return view
     }
 
@@ -182,10 +200,15 @@ class LightKeyboardService : InputMethodService() {
     private fun hideFloating() {
         releaseRecognizer()
         val view = floatView ?: return
+        val owners = floatOwners
         floatView = null
         floatOwners = null
         floatLp = null
         try { wm?.removeView(view) } catch (e: Exception) { }
+        // The floating pad view is discarded after removal, so its
+        // lifecycle may be destroyed here (unlike the IME input view,
+        // which the system reuses on the next show).
+        try { owners?.destroy() } catch (ignored: Exception) { }
     }
 
     private fun moveFloatBy(dxPx: Float, dyPx: Float) {
@@ -669,15 +692,54 @@ private class ImeOwners : LifecycleOwner, SavedStateRegistryOwner {
         registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
     }
 
+    private var destroyed = false
+
     fun onAttach() {
-        registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-        registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        if (destroyed) return
+        try {
+            if (registry.currentState == Lifecycle.State.CREATED) {
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            }
+            if (registry.currentState == Lifecycle.State.STARTED) {
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+            }
+        } catch (ignored: Exception) {
+        }
     }
 
     fun onDetach() {
-        registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-        registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
-        registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        // v1.2.74: detach must NOT destroy the lifecycle. The IME
+        // input view is reused by the system every time the keyboard
+        // is shown again; attaching a ComposeView whose lifecycle is
+        // already DESTROYED crashes the IME (force close) on show.
+        // Only pause/stop here; destroy() is for discarded views.
+        if (destroyed) return
+        try {
+            if (registry.currentState == Lifecycle.State.RESUMED) {
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            }
+            if (registry.currentState == Lifecycle.State.STARTED) {
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            }
+        } catch (ignored: Exception) {
+        }
+    }
+
+    fun destroy() {
+        if (destroyed) return
+        destroyed = true
+        try {
+            if (registry.currentState == Lifecycle.State.RESUMED) {
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            }
+            if (registry.currentState == Lifecycle.State.STARTED) {
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            }
+            if (registry.currentState == Lifecycle.State.CREATED) {
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+            }
+        } catch (ignored: Exception) {
+        }
     }
 }
 

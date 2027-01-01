@@ -3,5 +3,5 @@
     <string name="shortcut_panel_short">Panel AI</string>
     <string name="shortcut_panel_long">Buka Panel AI LightOS</string>
     <string name="accessibility_service_desc">Membaca layar dan menjalankan ketuk/ketik atas perintahmu di LightOS. Semua aksi ketuk wajib konfirmasi dulu. Ketuk Berhenti pada pill LightOS kapan saja untuk menghentikan pemantauan.</string>
-    <string name="kb_label">LightOS Keyboard</string>
+    <string name="kb_label">LightBoard</string>
 </resources>
