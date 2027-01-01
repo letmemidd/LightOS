@@ -36,7 +36,6 @@ interface ImePadHost {
     fun onInsert(text: String)
     fun onBackspace()
     fun onEnter()
-    fun onClose()
     fun onPaste()
     fun onVoiceToggle()
     fun onUndo()
@@ -48,8 +47,6 @@ interface ImePadHost {
     fun onToggleFloatMode()
     fun onDragFloat(dxPx: Float, dyPx: Float)
     fun onDragFloatEnd()
-    fun onNudge(dir: Int)
-    fun onNudgeEnd()
     fun onCursorSteps(n: Int)
     fun onShowInputMethodPicker()
     fun onPreviewTap()
@@ -82,9 +79,12 @@ data class ImePadState(
  * Visuals mirror the Compose pad (KeyboardPad): single toolbar
  * row with preview, suggestion/snippet chips, QWERTY with corner
  * glyphs, bottom row with cursor arrows, symbols and emoji pages.
- * v1.2.81 additions: glide toggle button in the toolbar, up/down
- * nudge buttons on the right edge (slide the floating panel, or
- * resize when docked), long-press space for the IME picker, and
+ * v1.2.81 additions: glide toggle button in the toolbar and
+ * long-press space for the IME picker. v1.2.82: the close button
+ * and the right-edge up/down nudge buttons were removed at the
+ * user's request — the keyboard is moved only by dragging the
+ * four-way arrow handle. Feedback (vibration/sound) now fires on
+ * every ACTION_DOWN that hits a zone.
  * the full style/typing preference set read from SharedPreferences.
  */
 class ImeKeyboardView(context: Context) : FrameLayout(context) {
@@ -158,10 +158,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private lateinit var glideBtn: FrameLayout
     private lateinit var glideIcon: ImageView
     private lateinit var undoBtn: FrameLayout
-    private lateinit var closeBtn: FrameLayout
     private lateinit var dragBtn: FrameLayout
-    private lateinit var nudgeUpTv: TextView
-    private lateinit var nudgeDnTv: TextView
     private var emojiScroll: ScrollView? = null
 
     private val iconViews = mutableListOf<ImageView>()
@@ -234,12 +231,9 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         private const val Z_PASTE = 10
         private const val Z_MIC = 11
         private const val Z_UNDO = 12
-        private const val Z_CLOSE = 13
         private const val Z_DRAG = 14
         private const val Z_PREVIEW = 15
         private const val Z_GLIDE = 16
-        private const val Z_NUDGE_UP = 17
-        private const val Z_NUDGE_DN = 18
         private const val Z_CHIP_SUG = 20
         private const val Z_CHIP_SNIP = 21
     }
@@ -378,12 +372,6 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         curState?.let { rebuildChips(it.snippets, it.suggestions) }
         if (::micBtn.isInitialized) updateMicTint(curState?.voiceActive ?: false)
         if (::glideBtn.isInitialized) updateGlideBtn()
-        if (::nudgeUpTv.isInitialized) {
-            nudgeUpTv.background = nudgeDrawable()
-            nudgeDnTv.background = nudgeDrawable()
-            nudgeUpTv.setTextColor(cHandle)
-            nudgeDnTv.setTextColor(cHandle)
-        }
     }
 
     private fun keyDrawable(selected: Boolean): GradientDrawable {
@@ -420,15 +408,6 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         d.shape = GradientDrawable.RECTANGLE
         d.cornerRadius = dp(8).toFloat()
         d.setColor(cChipBg)
-        return d
-    }
-
-    private fun nudgeDrawable(): GradientDrawable {
-        val d = GradientDrawable()
-        d.shape = GradientDrawable.OVAL
-        val base = if (prefs.getBoolean("kb_theme_light", false)) Color.BLACK else Color.WHITE
-        d.setColor(withAlpha(base, 0.16f))
-        d.setStroke(dp(0.5f).coerceAtLeast(1), cPrevBorder)
         return d
     }
 
@@ -490,41 +469,10 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
         )
 
-        val nudgeCol = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-        }
-        nudgeUpTv = nudgeButton("↑")
-        nudgeDnTv = nudgeButton("↓")
-        val dnLp = LinearLayout.LayoutParams(dp(34), dp(34))
-        dnLp.topMargin = dp(10)
-        nudgeDnTv.layoutParams = dnLp
-        nudgeCol.addView(nudgeUpTv)
-        nudgeCol.addView(nudgeDnTv)
-        holder.addView(
-            nudgeCol,
-            LinearLayout.LayoutParams(dp(38), LayoutParams.MATCH_PARENT)
-        )
-        zones.add(Zone(nudgeUpTv, Z_NUDGE_UP))
-        zones.add(Zone(nudgeDnTv, Z_NUDGE_DN))
-
         addView(holder, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         applyStyle()
         buildKeys()
-    }
-
-    private fun nudgeButton(glyph: String): TextView {
-        val tv = TextView(context).apply {
-            text = glyph
-            gravity = Gravity.CENTER
-            setTextColor(cHandle)
-            textSize = 16f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            includeFontPadding = false
-        }
-        tv.layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
-        return tv
     }
 
     private fun toolbarButton(iconRes: Int, widthDp: Float): Pair<FrameLayout, ImageView> {
@@ -570,10 +518,6 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         val (undo, _) = toolbarButton(R.drawable.ic_kb_undo, 40f).also { undoBtn = it.first }
         toolbar.addView(undo)
         zones.add(Zone(undo, Z_UNDO))
-
-        val (close, _) = toolbarButton(R.drawable.ic_kb_close, 40f).also { closeBtn = it.first }
-        toolbar.addView(close)
-        zones.add(Zone(close, Z_CLOSE))
 
         val (drag, _) = toolbarButton(R.drawable.ic_kb_move, 46f).also { dragBtn = it.first }
         toolbar.addView(drag)
@@ -1035,13 +979,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private fun setBarPressed(view: View) {
         clearBarPressed()
         pressedBar = view
-        view.background = when (view) {
-            nudgeUpTv, nudgeDnTv -> GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(withAlpha(cHandle, 0.35f))
-            }
-            else -> barPressedDrawable()
-        }
+        view.background = barPressedDrawable()
     }
 
     private fun clearBarPressed() {
@@ -1050,7 +988,6 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         when (v) {
             glideBtn -> updateGlideBtn()
             micBtn -> updateMicTint(curState?.voiceActive ?: false)
-            nudgeUpTv, nudgeDnTv -> v.background = nudgeDrawable()
             else -> v.background = null
         }
     }
@@ -1121,6 +1058,9 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         } else {
             setBarPressed(zone.view)
         }
+        // v1.2.82: tactile feedback on every pressed zone (down),
+        // so a missing vibration means the touch never reached us.
+        feedback()
 
         val key = zone.key
         if (zone.kind == Z_KEY && key != null && key.main.length == 1 && key.main[0] in 'a'..'z' && page == 0 && glideOn) {
@@ -1128,20 +1068,11 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         }
         when (zone.kind) {
             Z_BACK -> {
-                feedback()
                 host?.onBackspace()
                 if (keyRepeatPref) {
                     val delay = (longpressMs * 0.75).toLong().coerceAtLeast(200L)
                     scheduleRepeat(delay, repeatMs) { host?.onBackspace() }
                 }
-            }
-            Z_NUDGE_UP -> {
-                host?.onNudge(1)
-                scheduleRepeat(280L, 120L) { host?.onNudge(1) }
-            }
-            Z_NUDGE_DN -> {
-                host?.onNudge(-1)
-                scheduleRepeat(280L, 120L) { host?.onNudge(-1) }
             }
             Z_ARROW -> {
                 val dir = if (zone.view.tag == "L") -1 else 1
@@ -1159,7 +1090,6 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                 if (key != null && key.main == " ") {
                     scheduleLongPress(longpressMs) {
                         if (spacePickerPref && abs(lastX - downX) < touchSlop && abs(lastY - downY) < touchSlop) {
-                            feedback()
                             host?.onShowInputMethodPicker()
                         }
                     }
@@ -1237,14 +1167,11 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             Z_DRAG -> {
                 if (dragging) host?.onDragFloatEnd() else host?.onToggleFloatMode()
             }
-            Z_NUDGE_UP, Z_NUDGE_DN -> host?.onNudgeEnd()
             Z_PASTE -> if (!lpFired) host?.onPaste()
             Z_MIC -> host?.onVoiceToggle()
             Z_UNDO -> host?.onUndo()
-            Z_CLOSE -> host?.onClose()
             Z_GLIDE -> {
                 glideOn = !glideOn
-                feedback()
                 host?.onToggleGlide(glideOn)
                 updateGlideBtn()
             }
@@ -1254,16 +1181,13 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             Z_SHIFT -> if (dist < touchSlop) shiftTap()
             Z_BACK, Z_ARROW -> { /* acted on down (+repeat) */ }
             Z_ENTER -> if (dist < touchSlop) {
-                feedback()
                 host?.onEnter()
             }
             Z_PAGE -> if (dist < touchSlop) {
-                feedback()
                 page = if (page == 1) 0 else 1
                 buildKeys()
             }
             Z_EMOJI -> if (dist < touchSlop) {
-                feedback()
                 page = if (page == 2) 0 else 2
                 buildKeys()
             }
@@ -1275,7 +1199,6 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                         cand.replaceFirstChar { if (it.isLowerCase()) it.uppercaseChar() else it }
                     } else cand
                     if (shift == 1) shift = 0
-                    feedback()
                     host?.onGlideWord(out)
                     clearGlide()
                     if (page == 0) buildKeys()
@@ -1283,14 +1206,12 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                     when {
                         lpFired -> { /* picker shown */ }
                         dist < touchSlop -> {
-                            feedback()
                             host?.onInsert(" ")
                         }
                         abs(dx) > abs(dy) -> { /* cursor drag already moved it */ }
                         else -> {
                             val hit = KbLayout.resolveSwipe(key, dx, dy, swipeDistPx)
                             if (hit != null) {
-                                feedback()
                                 host?.onInsert(hit)
                             }
                         }
@@ -1301,7 +1222,6 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                     } else if (!glided) {
                         val hit = KbLayout.resolveSwipe(key, dx, dy, swipeDistPx)
                         if (hit != null) {
-                            feedback()
                             host?.onInsert(hit)
                         }
                     }
@@ -1312,7 +1232,6 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     }
 
     private fun tapKey(key: KbKey) {
-        feedback()
         val m = key.main
         val isLetter = m.length == 1 && m[0] in 'a'..'z'
         if (isLetter && shift > 0) host?.onInsert(m.uppercase()) else host?.onInsert(m)
@@ -1323,7 +1242,6 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     }
 
     private fun shiftTap() {
-        feedback()
         val now = SystemClock.uptimeMillis()
         shift = if (shiftCapsPref && now - lastShiftTapMs < longpressMs) {
             if (shift == 2) 0 else 2

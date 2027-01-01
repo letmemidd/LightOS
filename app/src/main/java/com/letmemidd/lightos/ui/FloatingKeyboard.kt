@@ -1022,19 +1022,14 @@ private fun Modifier.kbTap(onTap: () -> Unit): Modifier {
 }
 
 /**
- * Keyboard height fraction with a one-time migration (v1.2.81):
- * new key kb_height_frac2 (default 0.30). Users who only ever had
- * the old default (0.38) are migrated to at most 0.34 — the height
- * was repeatedly reported too tall.
+ * Keyboard height fraction (v1.2.82: restored to the pre-1.2.81
+ * key and values at the user's request — kb_height_frac, default
+ * 0.38 = the old "Sedang", which occupies only the bottom area of
+ * the screen). kb_height_frac2 from v1.2.81 is ignored.
  */
 fun kbHeightFraction(ctx: Context): Float {
     val p = ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
-    val v2 = p.getFloat("kb_height_frac2", Float.NaN)
-    if (!v2.isNaN()) return v2.coerceIn(0.18f, 0.62f)
-    val old = p.getFloat("kb_height_frac", 0.30f).coerceIn(0.18f, 0.62f)
-    val migrated = minOf(old, 0.34f)
-    try { p.edit().putFloat("kb_height_frac2", migrated).apply() } catch (e: Exception) { }
-    return migrated
+    return p.getFloat("kb_height_frac", 0.38f).coerceIn(0.18f, 0.62f)
 }
 
 /** Reads the clipboard primary text (capped), or null when empty. */
@@ -1087,8 +1082,7 @@ fun KeyboardPad(
     onDragEnd: (() -> Unit)? = null,
     onToggleFloat: (() -> Unit)? = null,
     glideOn: Boolean = true,
-    onToggleGlide: (() -> Unit)? = null,
-    onNudge: ((Int) -> Unit)? = null
+    onToggleGlide: (() -> Unit)? = null
 ) {
     val ctx = LocalContext.current
     val colors = kbColorsFor(lightTheme, ctx)
@@ -1187,15 +1181,6 @@ fun KeyboardPad(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Filled.Undo, contentDescription = "Urungkan", tint = colors.handleText, modifier = Modifier.size(18.dp))
-                }
-            }
-            if (onClose != null) {
-                Box(
-                    Modifier.size(width = 40.dp, height = 32.dp)
-                        .then(Modifier.kbTap { onClose() }),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("✕", color = colors.handleText.copy(alpha = 0.8f), fontSize = 14.sp, fontFamily = fontFamily)
                 }
             }
             Box(
@@ -1343,33 +1328,6 @@ fun KeyboardPad(
             colors = colors,
             fontScale = fontScale
         )
-    }
-    if (onNudge != null) {
-        Column(
-            Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                Modifier.size(38.dp)
-                    .clip(RoundedCornerShape(19.dp))
-                    .background(colors.chipBg.copy(alpha = 0.85f))
-                    .border(0.5.dp, colors.previewBorder, RoundedCornerShape(19.dp))
-                    .then(Modifier.kbTap { onNudge(1) }),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("↑", color = colors.handleText, fontSize = 17.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
-            }
-            Box(
-                Modifier.size(38.dp)
-                    .clip(RoundedCornerShape(19.dp))
-                    .background(colors.chipBg.copy(alpha = 0.85f))
-                    .border(0.5.dp, colors.previewBorder, RoundedCornerShape(19.dp))
-                    .then(Modifier.kbTap { onNudge(-1) }),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("↓", color = colors.handleText, fontSize = 17.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
-            }
-        }
     }
     }
 }
@@ -1752,12 +1710,7 @@ fun FloatingKeyboard(
                 },
                 onDragEnd = { onMoved(offX.value, offY.value) },
                 glideOn = glideOn,
-                onToggleGlide = onToggleGlide,
-                onNudge = { dir ->
-                    val ny = (offY - (dir * 28).dp).coerceIn(minY, 0.dp)
-                    offY = ny
-                    onMoved(offX.value, ny.value)
-                }
+                onToggleGlide = onToggleGlide
             )
         }
     }
