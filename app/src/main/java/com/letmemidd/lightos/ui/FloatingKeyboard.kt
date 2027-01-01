@@ -1355,6 +1355,8 @@ fun KeyboardPad(
             onGlideWord = onGlideWord,
             onCursorLeft = onCursorLeft,
             onCursorRight = onCursorRight,
+            onCursorUp = onCursorUp,
+            onCursorDown = onCursorDown,
             onGlidePreview = onGlidePreview,
             colors = colors,
             fontScale = fontScale
@@ -1376,6 +1378,8 @@ fun KeyboardKeysArea(
     onGlideWord: ((String) -> Unit)? = null,
     onCursorLeft: (() -> Unit)? = null,
     onCursorRight: (() -> Unit)? = null,
+    onCursorUp: (() -> Unit)? = null,
+    onCursorDown: (() -> Unit)? = null,
     onGlidePreview: ((String?) -> Unit)? = null,
     colors: KbColors = KbDarkColors,
     fontScale: Float = 1f
