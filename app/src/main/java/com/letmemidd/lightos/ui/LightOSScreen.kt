@@ -1266,7 +1266,7 @@ fun LightOSScreen() {
         kbResetTracker(text.substring(0, cursor.coerceIn(0, text.length)))
     }
 
-    private fun kbSetClipboardText(t: String) {
+    fun kbSetClipboardText(t: String) {
         try {
             val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
             cm?.setPrimaryClip(android.content.ClipData.newPlainText("LightBoard", t))
@@ -1299,7 +1299,7 @@ fun LightOSScreen() {
         kbResetTracker(aiInput.text.substring(0, aiInput.selection.min))
     }
 
-    private fun kbWordBoundaryBack(from: Int): Int {
+    fun kbWordBoundaryBack(from: Int): Int {
         val t = aiInput.text
         var i = from.coerceIn(0, t.length)
         while (i > 0 && !(t[i - 1].isLetterOrDigit() || t[i - 1] == '_')) i--
@@ -1307,7 +1307,7 @@ fun LightOSScreen() {
         return i
     }
 
-    private fun kbWordBoundaryForward(from: Int): Int {
+    fun kbWordBoundaryForward(from: Int): Int {
         val t = aiInput.text
         var i = from.coerceIn(0, t.length)
         while (i < t.length && !(t[i].isLetterOrDigit() || t[i] == '_')) i++
