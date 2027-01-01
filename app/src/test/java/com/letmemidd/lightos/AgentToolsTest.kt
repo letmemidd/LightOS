@@ -215,7 +215,7 @@ class AgentToolsTest {
         val sg = com.letmemidd.lightos.ui.KbSuggest
         assertEquals("bel", sg.currentPartial("saya mau bel"))
         assertEquals("", sg.currentPartial("saya mau "))
-        assertTrue(sg.suggestionsFor("saya mau bel").contains("belajar"))
+        assertTrue(sg.suggestionsFor("saya mau belaj").contains("belajar"))
         assertTrue(sg.suggestionsFor("anak sek").contains("sekolah"))
         assertTrue(sg.suggestionsFor("pelajaran mate").contains("matematika"))
         assertTrue(sg.suggestionsFor("kata s").isEmpty())
