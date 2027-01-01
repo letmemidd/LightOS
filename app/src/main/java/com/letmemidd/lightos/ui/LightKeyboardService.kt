@@ -130,19 +130,45 @@ class LightKeyboardService : InputMethodService() {
     private fun trackInputOwners(owners: ImeOwners) {
         val old = inputOwners
         inputOwners = owners
+        // v1.2.79: ComposeView creates its window recomposer from the
+        // IME window's root view (LinearLayout parentPanel) and looks
+        // up the ViewTreeLifecycleOwner from that root upward. Owners
+        // set only on the ComposeView itself are below the root and
+        // are never found there ("ViewTreeLifecycleOwner not found
+        // from ... parentPanel"). Mirror the owners onto the window
+        // decor view before the input view is attached.
+        installOwnersOnImeWindow(owners)
         if (old != null && old !== owners) {
             try { old.destroy() } catch (ignored: Exception) { }
         }
     }
 
+    private fun installOwnersOnImeWindow(owners: ImeOwners) {
+        try {
+            val decor = window?.window?.decorView ?: return
+            decor.setViewTreeLifecycleOwner(owners)
+            decor.setViewTreeSavedStateRegistryOwner(owners)
+            decor.setViewTreeViewModelStoreOwner(owners)
+        } catch (ignored: Exception) {
+        }
+    }
+
     override fun onDestroy() {
         hideFloating()
+        try {
+            val decor = window?.window?.decorView
+            decor?.setViewTreeLifecycleOwner(null)
+            decor?.setViewTreeSavedStateRegistryOwner(null)
+            decor?.setViewTreeViewModelStoreOwner(null)
+        } catch (ignored: Exception) {
+        }
         try { inputOwners?.destroy() } catch (ignored: Exception) { }
         inputOwners = null
         super.onDestroy()
     }
 
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
+        inputOwners?.let { installOwnersOnImeWindow(it) }
         super.onStartInputView(info, restarting)
         refreshPreview()
         learnedState = KbLearn.loadWords(this)
