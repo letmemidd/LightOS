@@ -1,8 +1,13 @@
 package com.letmemidd.lightos
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.widget.Toast
 
 /**
@@ -12,35 +17,53 @@ import android.widget.Toast
  *    and the slot XOS offers to GT Trigger's custom-app shortcut),
  *  - the exported intent action [ACTION_OPEN_PANEL] for third-party
  *    launchers/automation that launch activities by action.
- * The overlay ("display over other apps") permission is required, the
- * same as for the floating bubble; without it the user is sent to
- * LightOS settings where the Bola AI toggle lives.
+ *
+ * v1.2.73: without the overlay permission this activity used to open
+ * MainActivity, which (being the HOME/launcher activity) dumped the
+ * user back on the homescreen. It now opens the system "display over
+ * other apps" screen for LightOS directly, and stays alive briefly
+ * so the foreground service can start and post the overlay panel
+ * before the trampoline finishes.
  */
 class AiPanelActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (FloatingAi.canShow(this)) {
-            FloatingAi.showPanel(this)
+            if (!FloatingAi.showPanel(this)) {
+                Toast.makeText(
+                    this,
+                    "Panel AI tidak bisa dimulai. Coba lagi dari Bola AI atau Pengaturan > Agen > Panel AI (uji sekarang).",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            Handler(Looper.getMainLooper()).postDelayed({ finish() }, 700)
         } else {
             Toast.makeText(
                 this,
-                "Panel AI butuh Bola AI aktif. Aktifkan dulu di Pengaturan LightOS > Asisten.",
+                "Izinkan LightOS tampil di atas aplikasi lain, lalu aktifkan Bola AI di Pengaturan LightOS > Agen.",
                 Toast.LENGTH_LONG
             ).show()
-            val intent = Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(SettingsOpenRequest.EXTRA_OPEN_SETTINGS, true)
-            }
             try {
-                startActivity(intent)
+                startActivity(overlayPermissionIntent(this))
             } catch (e: Exception) {
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + packageName))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                } catch (ignored: Exception) {
+                }
             }
+            finish()
         }
-        finish()
     }
 
     companion object {
         const val ACTION_OPEN_PANEL = "com.letmemidd.lightos.action.OPEN_AI_PANEL"
+
+        fun overlayPermissionIntent(ctx: Context): Intent =
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }
