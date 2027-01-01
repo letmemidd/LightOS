@@ -7,8 +7,8 @@
         android:shortcutId="panel_ai"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="Panel AI"
-        android:shortcutLongLabel="Buka Panel AI LightOS">
+        android:shortcutShortLabel="@string/shortcut_panel_short"
+        android:shortcutLongLabel="@string/shortcut_panel_long">
         <intent
             android:action="com.letmemidd.lightos.action.OPEN_AI_PANEL"
             android:targetPackage="com.letmemidd.lightos"
