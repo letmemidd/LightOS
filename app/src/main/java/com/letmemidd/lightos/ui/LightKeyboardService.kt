@@ -718,7 +718,7 @@ class LightKeyboardService : InputMethodService() {
             val im = getSystemService(Context.INPUT_SERVICE) as? android.hardware.input.InputManager ?: return false
             im.inputDeviceIds.any { id ->
                 val dev = im.getInputDevice(id)
-                dev != null && !dev.isVirtual && dev.keyboardType == android.view.InputDevice.KEYBOARD
+                dev != null && !dev.isVirtual && (dev.sources and android.view.InputDevice.SOURCE_KEYBOARD) != 0
             }
         } catch (e: Exception) {
             false
