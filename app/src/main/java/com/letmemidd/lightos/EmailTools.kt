@@ -138,9 +138,9 @@ object EmailTools {
             val folder = store.getFolder("INBOX")
             folder.open(Folder.READ_ONLY)
             try {
-                val messages: Array<Message> = if (query.isNullOrBlank()) {
+                val messages: List<Message> = if (query.isNullOrBlank()) {
                     val total = folder.messageCount
-                    if (total <= 0) emptyArray() else folder.getMessages(maxOf(1, total - max + 1), total)
+                    if (total <= 0) emptyList() else folder.getMessages(maxOf(1, total - max + 1), total).toList()
                 } else {
                     val term: SearchTerm = OrTerm(
                         SubjectTerm(query),
