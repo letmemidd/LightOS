@@ -289,8 +289,8 @@ private fun imeComposeView(ctx: Context, content: @Composable () -> Unit): Pair<
     view.setViewTreeLifecycleOwner(owners)
     view.setViewTreeSavedStateRegistryOwner(owners)
     view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-        override fun onViewAttachedToWindow(v: View?) { owners.onAttach() }
-        override fun onViewDetachedFromWindow(v: View?) { owners.onDetach() }
+        override fun onViewAttachedToWindow(v: View) { owners.onAttach() }
+        override fun onViewDetachedFromWindow(v: View) { owners.onDetach() }
     })
     view.setContent(content)
     return view to owners
