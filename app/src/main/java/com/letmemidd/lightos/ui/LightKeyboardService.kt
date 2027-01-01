@@ -705,6 +705,10 @@ private class ImeOwners : LifecycleOwner, SavedStateRegistryOwner, ViewModelStor
 
     init {
         controller.performAttach()
+        // v1.2.77: performAttach() only observes START/STOP; without an
+        // explicit performRestore the registry stays unrestored and
+        // consumeRestoredStateForKey() throws during composition.
+        controller.performRestore(null)
         registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
     }
 
