@@ -1073,7 +1073,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     }
 
     private fun scheduleLongPress(ms: Long, action: () -> Unit) {
-        cancelLongPress()
+        cancelLpTimer()
         val r = Runnable {
             lpFired = true
             action()
@@ -1082,7 +1082,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         handler.postDelayed(r, ms)
     }
 
-    private fun cancelLongPress() {
+    private fun cancelLpTimer() {
         lpRunnable?.let { handler.removeCallbacks(it) }
         lpRunnable = null
     }
@@ -1112,7 +1112,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         lpFired = false
         glidePath.clear()
         cancelRepeat()
-        cancelLongPress()
+        cancelLpTimer()
 
         val holder = holderFor(zone)
         if (holder != null) {
@@ -1215,7 +1215,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
 
     private fun onUpTouch(ev: MotionEvent, canceled: Boolean) {
         cancelRepeat()
-        cancelLongPress()
+        cancelLpTimer()
         pressedHolder?.paint(false)
         pressedHolder = null
         clearBarPressed()
