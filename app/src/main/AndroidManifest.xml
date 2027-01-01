@@ -180,6 +180,21 @@
             </intent-filter>
         </receiver>
 
+
+        <!-- v1.2.64: LightOS as a system keyboard (IME), usable in every app. -->
+        <service
+            android:name=".ui.LightKeyboardService"
+            android:label="@string/kb_label"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/kb_method" />
+        </service>
+
     </application>
 
 </manifest>

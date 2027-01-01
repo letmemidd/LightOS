@@ -25,3 +25,6 @@
 # v1.2.61: ML Kit text recognition loads models reflectively.
 -keep class com.google.mlkit.vision.** { *; }
 -keep class com.google.android.gms.internal.mlkit.** { *; }
+
+# v1.2.64: system IME service is created by the OS from the manifest.
+-keep class com.letmemidd.lightos.ui.LightKeyboardService { *; }

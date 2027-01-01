@@ -206,6 +206,8 @@ class AgentToolsTest {
         assertEquals(9, kb.lettersRow2.size)
         assertTrue(kb.symbolsRow2.any { it.main == "\\" })
         assertTrue(kb.numbers.all { it.main.length == 1 })
+        assertTrue(kb.emojis.size >= 48)
+        assertTrue(kb.emojis.all { it.isNotEmpty() })
     }
 
     @Test
