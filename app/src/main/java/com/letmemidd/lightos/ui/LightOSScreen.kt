@@ -4396,7 +4396,7 @@ fun LightOSScreen() {
                                                     try {
                                                         val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                                                             type = "text/plain"
-                                                            putExtra(android.content.Intent.EXTRA_SUBJECT, "Kata terpelajar LightOS Keyboard")
+                                                            putExtra(android.content.Intent.EXTRA_SUBJECT, "Kata terpelajar LightBoard")
                                                             putExtra(android.content.Intent.EXTRA_TEXT, text)
                                                         }
                                                         ctx.startActivity(android.content.Intent.createChooser(intent, "Bagikan kata terpelajar"))
@@ -4425,25 +4425,25 @@ fun LightOSScreen() {
                                                 when {
                                                     imeIsDefault(ctx) -> {
                                                         if (openInputMethodSettings(ctx)) {
-                                                            setStrip("LightOS Keyboard sudah menjadi keyboard default")
+                                                            setStrip("LightBoard sudah menjadi keyboard default")
                                                         } else {
                                                             setStrip("Buka Pengaturan Android > Bahasa & masukan > Keyboard di layar")
                                                         }
                                                     }
                                                     imeEnabled(ctx) -> {
                                                         if (showInputMethodPicker(ctx)) {
-                                                            setStrip("Pilih LightOS Keyboard untuk menjadikannya default")
+                                                            setStrip("Pilih LightBoard untuk menjadikannya default")
                                                         } else if (openInputMethodSettings(ctx)) {
-                                                            setStrip("Pilih LightOS Keyboard sebagai keyboard aktif")
+                                                            setStrip("Pilih LightBoard sebagai keyboard aktif")
                                                         } else {
-                                                            setStrip("Buka Pengaturan Android > Bahasa & masukan > Keyboard di layar, pilih LightOS Keyboard")
+                                                            setStrip("Buka Pengaturan Android > Bahasa & masukan > Keyboard di layar, pilih LightBoard")
                                                         }
                                                     }
                                                     else -> {
                                                         if (openInputMethodSettings(ctx)) {
-                                                            setStrip("Aktifkan LightOS Keyboard, lalu kembali dan ketuk Jadikan Default")
+                                                            setStrip("Aktifkan LightBoard, lalu kembali dan ketuk Jadikan Default")
                                                         } else {
-                                                            setStrip("Buka Pengaturan Android > Bahasa & masukan > Keyboard di layar, aktifkan LightOS Keyboard")
+                                                            setStrip("Buka Pengaturan Android > Bahasa & masukan > Keyboard di layar, aktifkan LightBoard")
                                                         }
                                                     }
                                                 }
@@ -4457,7 +4457,7 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
-                                            SettingsNoteRow("Keyboard Sistem membuat LightOS bisa dipilih sebagai keyboard default untuk semua aplikasi. Daftar Pilih input method Android hanya menampilkan keyboard yang sudah diaktifkan, jadi ketuk baris Keyboard Sistem: bila belum aktif akan dibuka pengaturan Android untuk mengaktifkannya; bila sudah aktif akan dibuka pemilih keyboard agar LightOS Keyboard bisa dipilih sebagai default. Secara default **Menempel bawah** seperti keyboard Android biasa (pasti tampil di semua aplikasi); **Melayang** menampilkannya sebagai jendela melayang yang bisa diseret lewat ✥, dan tingginya bisa diatur dengan menyeret ✥ ke atas/bawah. Pengaturan ukuran/angka/enter di atas berlaku untuk keduanya.", settingsSp, appFont, pageW)
+                                            SettingsNoteRow("Keyboard Sistem membuat LightBoard bisa dipilih sebagai keyboard default untuk semua aplikasi. Daftar Pilih input method Android hanya menampilkan keyboard yang sudah diaktifkan, jadi ketuk baris Keyboard Sistem: bila belum aktif akan dibuka pengaturan Android untuk mengaktifkannya; bila sudah aktif akan dibuka pemilih keyboard agar LightBoard bisa dipilih sebagai default. Secara default **Menempel bawah** seperti keyboard Android biasa (pasti tampil di semua aplikasi); **Melayang** menampilkannya sebagai jendela melayang yang bisa diseret lewat ✥, dan tingginya bisa diatur dengan menyeret ✥ ke atas/bawah. Pengaturan ukuran/angka/enter di atas berlaku untuk keduanya.", settingsSp, appFont, pageW)
                                         }
                                         item {
                                             SettingsNoteRow("Keyboard LightOS tampil otomatis di halaman AI dan Agen saat kolom perintah disentuh (tanpa tombol khusus) bila Keyboard Melayang aktif; bila mati, kolom perintah memakai keyboard Android yang sedang aktif. Seret tombol ✥ di sudut kanan atas keyboard untuk memindahkannya; ✕ menutupnya. Geser dari tombol huruf ke sudutnya untuk karakter kecil di sudut itu (mis. ke atas dari q = 1, ke bawah dari m = !). Ketuk ⇧ sekali untuk huruf besar berikutnya, dua kali untuk kunci huruf besar. Posisi terakhir tersimpan otomatis. Keyboard juga belajar kata yang Anda ketik (tersimpan hanya di perangkat, maksimal 3.000 kata) dan menyarankan kata berikutnya setelah spasi; geser melintasi huruf untuk glide typing. Koreksi Otomatis memperbaiki kata yang tidak dikenal bila sangat mirip kata kamus saat spasi ditekan (default mati). Geser spasi ke kiri/kanan memindah kursor. Huruf Besar Otomatis mengkapitalkan awal kalimat. Mode Satu Tangan menyusutkan keyboard ke kiri/kanan. Kata terpelajar bisa diekspor/diimpor sebagai teks biasa.", settingsSp, appFont, pageW)
