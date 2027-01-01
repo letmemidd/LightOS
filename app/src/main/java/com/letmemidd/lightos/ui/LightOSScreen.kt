@@ -542,6 +542,13 @@ private fun showInputMethodPicker(ctx: Context): Boolean = try {
     false
 }
 
+private fun loadLastCrashLog(ctx: Context): String = try {
+    val f = java.io.File(ctx.filesDir, "lightboard_last_crash.txt")
+    if (f.exists()) f.readText().take(1600) else ""
+} catch (e: Exception) {
+    ""
+}
+
 private fun loadAsLessons(ctx: Context): List<String> {
     val raw = lightosPrefs(ctx).getString("as_lessons", "[]") ?: "[]"
     return try {
@@ -1149,6 +1156,7 @@ fun LightOSScreen() {
     var kbSnippetDialog by remember { mutableStateOf(false) }
     var kbSnippetDraft by remember { mutableStateOf("") }
     var kbUndoStack by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
+    var kbCrashLog by remember { mutableStateOf(loadLastCrashLog(ctx)) }
     LaunchedEffect(aiInputFocused, kbOn, view) {
         kbVisible = aiInputFocused && kbOn && (view == LpView.AiFull || view == LpView.Agent)
     }
@@ -4458,6 +4466,11 @@ fun LightOSScreen() {
                                         }
                                         item {
                                             SettingsNoteRow("Keyboard Sistem membuat LightBoard bisa dipilih sebagai keyboard default untuk semua aplikasi. Daftar Pilih input method Android hanya menampilkan keyboard yang sudah diaktifkan, jadi ketuk baris Keyboard Sistem: bila belum aktif akan dibuka pengaturan Android untuk mengaktifkannya; bila sudah aktif akan dibuka pemilih keyboard agar LightBoard bisa dipilih sebagai default. Secara default **Menempel bawah** seperti keyboard Android biasa (pasti tampil di semua aplikasi); **Melayang** menampilkannya sebagai jendela melayang yang bisa diseret lewat ✥, dan tingginya bisa diatur dengan menyeret ✥ ke atas/bawah. Pengaturan ukuran/angka/enter di atas berlaku untuk keduanya.", settingsSp, appFont, pageW)
+                                        }
+                                        if (kbCrashLog.isNotBlank()) {
+                                            item {
+                                                SettingsNoteRow("Crash terakhir di proses LightOS:\n" + kbCrashLog, settingsSp, appFont, pageW)
+                                            }
                                         }
                                         item {
                                             SettingsNoteRow("Keyboard LightOS tampil otomatis di halaman AI dan Agen saat kolom perintah disentuh (tanpa tombol khusus) bila Keyboard Melayang aktif; bila mati, kolom perintah memakai keyboard Android yang sedang aktif. Seret tombol ✥ di sudut kanan atas keyboard untuk memindahkannya; ✕ menutupnya. Geser dari tombol huruf ke sudutnya untuk karakter kecil di sudut itu (mis. ke atas dari q = 1, ke bawah dari m = !). Ketuk ⇧ sekali untuk huruf besar berikutnya, dua kali untuk kunci huruf besar. Posisi terakhir tersimpan otomatis. Keyboard juga belajar kata yang Anda ketik (tersimpan hanya di perangkat, maksimal 3.000 kata) dan menyarankan kata berikutnya setelah spasi; geser melintasi huruf untuk glide typing. Koreksi Otomatis memperbaiki kata yang tidak dikenal bila sangat mirip kata kamus saat spasi ditekan (default mati). Geser spasi ke kiri/kanan memindah kursor. Huruf Besar Otomatis mengkapitalkan awal kalimat. Mode Satu Tangan menyusutkan keyboard ke kiri/kanan. Kata terpelajar bisa diekspor/diimpor sebagai teks biasa.", settingsSp, appFont, pageW)
