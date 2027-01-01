@@ -48,6 +48,7 @@ interface ImePadHost {
     fun onDragFloat(dxPx: Float, dyPx: Float)
     fun onDragFloatEnd()
     fun onCursorSteps(n: Int)
+    fun onCursorLine(dir: Int)
     fun onShowInputMethodPicker()
     fun onPreviewTap()
 }
@@ -231,6 +232,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         private const val Z_PAGE = 5
         private const val Z_EMOJI = 6
         private const val Z_ARROW = 7
+        private const val Z_ARROWS = 8
         private const val Z_PASTE = 10
         private const val Z_MIC = 11
         private const val Z_UNDO = 12
@@ -773,13 +775,14 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         }
     }
 
-    private fun rowOf(keys: List<KbKey>): LinearLayout {
+    private fun rowOf(keys: List<KbKey>, lead: Float = 0f): LinearLayout {
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val lp = LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, 0, 1f
         )
         lp.bottomMargin = (vSpacePx / 2).toInt()
         row.layoutParams = lp
+        if (lead > 0f) row.addView(View(context), LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, lead))
         for (k in keys) row.addView(makeKey(k, 1f).root)
         applyRowGaps(row)
         return row
@@ -788,7 +791,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private fun buildKeys() {
         keysCol.removeAllViews()
         keyHolders.clear()
-        zones.removeAll { it.kind in 1..7 }
+        zones.removeAll { it.kind in 1..8 }
         when (page) {
             2 -> buildEmojiPage()
             1 -> {
@@ -801,14 +804,14 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                     keysCol.addView(rowOf(KbLayout.numbers))
                 }
                 keysCol.addView(rowOf(KbLayout.lettersRow1))
-                keysCol.addView(rowOf(KbLayout.lettersRow2))
+                keysCol.addView(rowOf(KbLayout.lettersRow2, 0.5f))
                 val row3 = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
                 val lp3 = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
                 lp3.bottomMargin = (vSpacePx / 2).toInt()
                 row3.layoutParams = lp3
-                row3.addView(makeKey(KbKey("", br = "⊞"), 1.5f, Z_SHIFT, glyph = "⇧", selected = shift > 0).root)
+                row3.addView(makeKey(KbKey(""), 1.5f, Z_SHIFT, glyph = "⇧", selected = shift > 0).root)
                 for (k in KbLayout.lettersRow3) row3.addView(makeKey(k, 1f).root)
-                row3.addView(makeKey(KbKey("", tr = "⌫", bl = "W", br = "W"), 1.5f, Z_BACK, glyph = "⌫").root)
+                row3.addView(makeKey(KbKey(""), 1.5f, Z_BACK, glyph = "⌫").root)
                 applyRowGaps(row3)
                 keysCol.addView(row3)
             }
@@ -824,24 +827,23 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         // ?123 / ABC
         row.addView(
             makeKey(
-                KbKey("", bl = "▤", br = "123+"), 1.8f, Z_PAGE,
+                KbKey("", bl = "▤", br = "123+"), 1.7f, Z_PAGE,
                 glyph = if (page == 1) "ABC" else "Ctrl",
                 selected = page == 1, smallLabel = true
             ).root
         )
         // emoji face
-        row.addView(makeKey(KbKey("", tr = "⌨", bl = "☺", br = "⚙"), 1.2f, Z_EMOJI, glyph = "Fn", selected = page == 2, smallLabel = true).root)
+        row.addView(makeKey(KbKey("", tr = "⌨", bl = "☺", br = "⚙"), 1.1f, Z_EMOJI, glyph = "Fn", selected = page == 2, smallLabel = true).root)
         // space (corners , and .)
-        row.addView(makeKey(KbKey(" ", "", "", "←", "→"), 4.6f).root)
+        row.addView(makeKey(KbKey(" ", "", "", "←", "→"), 4.4f).root)
         // cursor arrows
-        row.addView(makeKey(KbKey(""), 1f, Z_ARROW, glyph = "←").also { it.root.tag = "L" }.root)
-        row.addView(makeKey(KbKey(""), 1f, Z_ARROW, glyph = "→").also { it.root.tag = "R" }.root)
+        row.addView(makeKey(KbKey("", "↑", "→", "←", "↓"), 1.1f, Z_ARROWS, glyph = "✥").root)
         // backspace on non-letter pages (mirrors the Compose pad)
         if (page != 0) {
             row.addView(makeKey(KbKey(""), 1.4f, Z_BACK, glyph = "⌫").root)
         }
         // enter
-        row.addView(makeKey(KbKey(""), 1.9f, Z_ENTER, glyph = "↵").root)
+        row.addView(makeKey(KbKey(""), 1.7f, Z_ENTER, glyph = "↵").root)
         applyRowGaps(row)
         return row
     }
@@ -1203,6 +1205,12 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             Z_CHIP_SUG -> zone.text?.let { host?.onSuggestion(it) }
             Z_CHIP_SNIP -> if (!lpFired) zone.text?.let { host?.onSnippet(it) }
             Z_SHIFT -> if (dist < touchSlop) shiftTap()
+            Z_ARROWS -> {
+                if (dist >= touchSlop) {
+                    if (abs(dx) >= abs(dy)) host?.onCursorSteps(if (dx >= 0f) 1 else -1)
+                    else host?.onCursorLine(if (dy >= 0f) 1 else -1)
+                }
+            }
             Z_BACK, Z_ARROW -> { /* acted on down (+repeat) */ }
             Z_ENTER -> if (dist < touchSlop) {
                 host?.onEnter()

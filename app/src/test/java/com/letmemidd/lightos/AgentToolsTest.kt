@@ -193,27 +193,54 @@ class AgentToolsTest {
     @Test
     fun keyboardSwipeResolvesCorners() {
         val kb = com.letmemidd.lightos.ui.KbLayout
+        // v1.2.87: exact upstream QWERTY (US) corners (srcs/layouts/
+        // latn_qwerty_us.xml + res/xml/number_row.xml). resolveSwipe
+        // is quadrant-first (up-right=tr, up-left=tl, down-left=bl,
+        // down-right=br) with an axis fallback for blank corners.
         val q = kb.lettersRow1[0]
-        // v1.2.86 layout: q only carries a bottom-left "Esc" label
-        // (visual); swipes resolve through tl/tr/br, empty for q.
-        assertNull(kb.resolveSwipe(q, 50f, -10f, 20f))
+        assertEquals("1", kb.resolveSwipe(q, 60f, -60f, 20f))
         assertNull(kb.resolveSwipe(q, 3f, 3f, 20f))
-        // w carries "~" at the top-left.
-        assertEquals("~", kb.resolveSwipe(kb.lettersRow1[1], -60f, 0f, 20f))
-        // a: "." top-right (right/up swipes), "£" bottom-right (down).
+        // w: tl ~, tr 2, bl @
+        val w = kb.lettersRow1[1]
+        assertEquals("~", kb.resolveSwipe(w, -60f, -60f, 20f))
+        assertEquals("2", kb.resolveSwipe(w, 60f, -60f, 20f))
+        assertEquals("@", kb.resolveSwipe(w, -60f, 60f, 20f))
+        // e: tl !, tr 3, bl #
+        val e = kb.lettersRow1[2]
+        assertEquals("!", kb.resolveSwipe(e, -60f, -60f, 20f))
+        assertEquals("3", kb.resolveSwipe(e, 60f, -60f, 20f))
+        assertEquals("#", kb.resolveSwipe(e, -60f, 60f, 20f))
+        // o: bl (, br )
+        assertEquals(")", kb.resolveSwipe(kb.lettersRow1[8], 60f, 60f, 20f))
+        assertEquals("(", kb.resolveSwipe(kb.lettersRow1[8], -60f, 60f, 20f))
+        // a: only tr ` ; blank corners resolve to null
         val a = kb.lettersRow2[0]
-        assertEquals(".", kb.resolveSwipe(a, 60f, 0f, 20f))
-        assertEquals(".", kb.resolveSwipe(a, 0f, -60f, 20f))
-        assertEquals("£", kb.resolveSwipe(a, 0f, 60f, 20f))
-        // n swipe down gives ; (m carries only tr/bl corners)
-        val n = kb.lettersRow3[5]
-        assertEquals(";", kb.resolveSwipe(n, 0f, 60f, 20f))
-        assertNull(kb.resolveSwipe(kb.lettersRow3[6], 0f, 60f, 20f))
-        // number row: 1 swipe down gives !
-        assertEquals("!", kb.resolveSwipe(kb.numbers[0], 0f, 60f, 20f))
+        assertEquals("`", kb.resolveSwipe(a, 60f, -60f, 20f))
+        assertNull(kb.resolveSwipe(a, -60f, -60f, 20f))
+        assertNull(kb.resolveSwipe(a, -60f, 60f, 20f))
+        // g: tr -, bl _ ; j: bl {, br } ; l: tr |, bl \
+        assertEquals("-", kb.resolveSwipe(kb.lettersRow2[4], 60f, -60f, 20f))
+        assertEquals("_", kb.resolveSwipe(kb.lettersRow2[4], -60f, 60f, 20f))
+        assertEquals("{", kb.resolveSwipe(kb.lettersRow2[6], -60f, 60f, 20f))
+        assertEquals("}", kb.resolveSwipe(kb.lettersRow2[6], 60f, 60f, 20f))
+        assertEquals("|", kb.resolveSwipe(kb.lettersRow2[8], 60f, -60f, 20f))
+        assertEquals("\\", kb.resolveSwipe(kb.lettersRow2[8], -60f, 60f, 20f))
+        // c: tr <, bl . ; n: tr :, bl ; ; m: tr ", bl '
+        assertEquals("<", kb.resolveSwipe(kb.lettersRow3[2], 60f, -60f, 20f))
+        assertEquals(".", kb.resolveSwipe(kb.lettersRow3[2], -60f, 60f, 20f))
+        assertEquals(":", kb.resolveSwipe(kb.lettersRow3[5], 60f, -60f, 20f))
+        assertEquals(";", kb.resolveSwipe(kb.lettersRow3[5], -60f, 60f, 20f))
+        assertEquals("\"", kb.resolveSwipe(kb.lettersRow3[6], 60f, -60f, 20f))
+        assertEquals("'", kb.resolveSwipe(kb.lettersRow3[6], -60f, 60f, 20f))
+        // number row (upstream): 1-5 symbols bottom-right, 6-0 bottom-left
+        assertEquals("!", kb.resolveSwipe(kb.numbers[0], 60f, 60f, 20f))
+        assertEquals("%", kb.resolveSwipe(kb.numbers[4], 60f, 60f, 20f))
+        assertEquals("^", kb.resolveSwipe(kb.numbers[5], -60f, 60f, 20f))
+        assertEquals(")", kb.resolveSwipe(kb.numbers[9], -60f, 60f, 20f))
         assertEquals(10, kb.numbers.size)
         assertEquals(10, kb.lettersRow1.size)
         assertEquals(9, kb.lettersRow2.size)
+        assertEquals(7, kb.lettersRow3.size)
         assertTrue(kb.symbolsRow2.any { it.main == "\\" })
         assertTrue(kb.numbers.all { it.main.length == 1 })
         assertTrue(kb.emojis.size >= 48)
