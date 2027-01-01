@@ -123,7 +123,7 @@ class AgentToolsTest {
         assertTrue(f is AgentAction.EmailSearch)
         assertEquals("rapat besok", (f as AgentAction.EmailSearch).query)
         // Opening the mail app is not a read command.
-        assertFalse(AgentCore.parse("buka gmail") is AgentAction.EmailList)
+        assertTrue(AgentCore.parse("buka gmail") !is AgentAction.EmailList)
     }
 
     @Test
