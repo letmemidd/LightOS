@@ -5,7 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,6 +29,13 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -53,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
+import kotlin.math.sqrt
 import kotlin.math.roundToInt
 
 /**
@@ -924,6 +933,42 @@ private fun kbChrome(selected: Boolean, colors: KbColors): Modifier = Modifier
     .background(if (selected) colors.keyBgSel else colors.keyBg)
     .border(0.5.dp, if (selected) Color.Transparent else colors.keyBorder, RoundedCornerShape(8.dp))
 
+/**
+ * v1.2.80: single manual tap handler (down -> up within touch slop).
+ * Replaces detectTapGestures on pad buttons/keys: chained gesture
+ * detectors could cancel each other in the IME window so taps never
+ * registered ("keyboard shows but cannot type"). The callback is read
+ * through rememberUpdatedState so the handler never goes stale.
+ */
+@Composable
+private fun Modifier.kbTap(onTap: () -> Unit): Modifier {
+    val current by rememberUpdatedState(onTap)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            val downEvent = awaitPointerEvent(PointerEventPass.Main)
+            val down = downEvent.changes.firstOrNull { it.pressed && !it.previousPressed }
+                ?: return@awaitEachGesture
+            val start = down.position
+            var last = start
+            var canceled = false
+            var up = false
+            while (!up && !canceled) {
+                val ev = awaitPointerEvent(PointerEventPass.Main)
+                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                last = ch.position
+                if (!ch.pressed && ch.previousPressed) up = true
+                if (ch.isCanceled) canceled = true
+                ch.consume()
+            }
+            if (!canceled) {
+                val dx = last.x - start.x
+                val dy = last.y - start.y
+                if (sqrt(dx * dx + dy * dy) < viewConfiguration.touchSlop) current()
+            }
+        }
+    }
+}
+
 /** Reads the clipboard primary text (capped), or null when empty. */
 fun clipboardText(ctx: Context): String? {
     return try {
@@ -971,15 +1016,25 @@ fun KeyboardPad(
     onSnippet: ((String) -> Unit)? = null,
     onSnippetRemove: ((String) -> Unit)? = null,
     onDragBy: ((dxPx: Float, dyPx: Float) -> Unit)? = null,
-    onDragEnd: (() -> Unit)? = null
+    onDragEnd: (() -> Unit)? = null,
+    onToggleFloat: (() -> Unit)? = null
 ) {
     val colors = kbColorsFor(lightTheme)
     val ctx = LocalContext.current
+    val dragByState = rememberUpdatedState(onDragBy)
+    val dragEndState = rememberUpdatedState(onDragEnd)
+    val toggleFloatState = rememberUpdatedState(onToggleFloat)
     var clipOpen by remember { mutableStateOf(false) }
     var clipItems by remember { mutableStateOf<List<String>>(emptyList()) }
+    val flatPreview = previewText.replace("\n", " ").trim()
+    val shown = when {
+        flatPreview.isEmpty() -> ""
+        flatPreview.length > 64 -> "…" + flatPreview.takeLast(64)
+        else -> flatPreview
+    }
     Column(modifier) {
         Row(
-            Modifier.fillMaxWidth().height(32.dp),
+            Modifier.fillMaxWidth().height(34.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (onPaste != null) {
@@ -1003,7 +1058,7 @@ fun KeyboardPad(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("📋", fontSize = 14.sp, fontFamily = fontFamily)
+                    Icon(Icons.Filled.ContentPaste, contentDescription = "Tempel", tint = colors.handleText, modifier = Modifier.size(18.dp))
                 }
             }
             if (onVoice != null) {
@@ -1011,26 +1066,45 @@ fun KeyboardPad(
                     Modifier.size(width = 44.dp, height = 32.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (voiceActive) Color(0xFF8E2434) else Color.Transparent)
-                        .pointerInput(Unit) { detectTapGestures(onTap = { onVoice() }) },
+                        .then(kbTap { onVoice() }),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(if (voiceActive) "🔴" else "🎤", fontSize = 14.sp, fontFamily = fontFamily)
+                    Icon(Icons.Filled.Mic, contentDescription = "Suara", tint = if (voiceActive) Color.White else colors.handleText, modifier = Modifier.size(18.dp))
                 }
             }
-            Spacer(Modifier.weight(1f))
+            if (showPreview) {
+                Box(
+                    Modifier.weight(1f).height(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.previewBg)
+                        .border(0.5.dp, colors.previewBorder, RoundedCornerShape(8.dp))
+                        .then(if (onPreviewTap != null) Modifier.kbTap { onPreviewTap() } else Modifier)
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (shown.isEmpty()) {
+                        Text("ketikan muncul di sini", color = colors.placeholderText, fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1)
+                    } else {
+                        Text(shown, color = colors.previewText, fontSize = 12.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
             if (onUndo != null) {
                 Box(
                     Modifier.size(width = 40.dp, height = 32.dp)
-                        .pointerInput(Unit) { detectTapGestures(onTap = { onUndo() }) },
+                        .then(kbTap { onUndo() }),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("↩", color = colors.handleText, fontSize = 15.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Filled.Undo, contentDescription = "Urungkan", tint = colors.handleText, modifier = Modifier.size(18.dp))
                 }
             }
             if (onClose != null) {
                 Box(
                     Modifier.size(width = 40.dp, height = 32.dp)
-                        .pointerInput(Unit) { detectTapGestures(onTap = { onClose() }) },
+                        .then(kbTap { onClose() }),
                     contentAlignment = Alignment.Center
                 ) {
                     Text("✕", color = colors.handleText.copy(alpha = 0.8f), fontSize = 14.sp, fontFamily = fontFamily)
@@ -1040,21 +1114,42 @@ fun KeyboardPad(
                 Modifier
                     .size(width = 48.dp, height = 32.dp)
                     .then(
-                        if (onDragBy != null) {
+                        if (onDragBy != null || onToggleFloat != null) {
                             Modifier.pointerInput(Unit) {
-                                detectDragGestures(
-                                    onDragEnd = { onDragEnd?.invoke() },
-                                    onDragCancel = { onDragEnd?.invoke() }
-                                ) { change, drag ->
-                                    change.consume()
-                                    onDragBy(drag.x, drag.y)
+                                awaitEachGesture {
+                                    val downEvent = awaitPointerEvent(PointerEventPass.Main)
+                                    val down = downEvent.changes.firstOrNull { it.pressed && !it.previousPressed }
+                                        ?: return@awaitEachGesture
+                                    val start = down.position
+                                    var last = start
+                                    var moved = false
+                                    var canceled = false
+                                    var up = false
+                                    while (!up && !canceled) {
+                                        val ev = awaitPointerEvent(PointerEventPass.Main)
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        val dxTotal = ch.position.x - start.x
+                                        val dyTotal = ch.position.y - start.y
+                                        if (!moved && sqrt(dxTotal * dxTotal + dyTotal * dyTotal) > viewConfiguration.touchSlop) {
+                                            moved = true
+                                        }
+                                        if (moved) {
+                                            dragByState.value?.invoke(ch.position.x - last.x, ch.position.y - last.y)
+                                        }
+                                        last = ch.position
+                                        if (!ch.pressed && ch.previousPressed) up = true
+                                        if (ch.isCanceled) canceled = true
+                                        ch.consume()
+                                    }
+                                    if (!moved && !canceled) toggleFloatState.value?.invoke()
+                                    if (moved && !canceled) dragEndState.value?.invoke()
                                 }
                             }
                         } else Modifier
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Text("✥", color = colors.handleText, fontSize = 16.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
+                Icon(Icons.Filled.OpenWith, contentDescription = "Pindah / beralih melayang", tint = colors.handleText, modifier = Modifier.size(18.dp))
             }
         }
         if (clipOpen) {
@@ -1070,13 +1165,11 @@ fun KeyboardPad(
                     Box(
                         Modifier.fillMaxWidth()
                             .padding(horizontal = 10.dp, vertical = 6.dp)
-                            .pointerInput(item) {
-                                detectTapGestures(onTap = {
-                                    clipOpen = false
-                                    KbClip.record(ctx, item)
-                                    onInsert(item)
-                                })
-                            }
+                            .then(kbTap {
+                                clipOpen = false
+                                KbClip.record(ctx, item)
+                                onInsert(item)
+                            })
                     ) {
                         val flat = item.replace("\n", " ").trim()
                         Text(
@@ -1092,46 +1185,28 @@ fun KeyboardPad(
                 Box(
                     Modifier.fillMaxWidth()
                         .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .pointerInput(Unit) { detectTapGestures(onTap = { clipOpen = false }) }
+                        .then(kbTap { clipOpen = false })
                 ) {
                     Text("✕ tutup riwayat", color = colors.chipText, fontSize = 12.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
                 }
             }
         }
-        if (showPreview) {
-            val flat = previewText.replace("\n", " ").trim()
-            val shown = when {
-                flat.isEmpty() -> ""
-                flat.length > 64 -> "\u2026" + flat.takeLast(64)
-                else -> flat
-            }
+        // Suggestion/snippet chips (v1.2.80: slim row under the toolbar;
+        // the preview text itself now lives in the toolbar row).
+        if ((onSnippet != null && snippets.isNotEmpty()) ||
+            (onSuggestion != null && suggestions.isNotEmpty())
+        ) {
             Row(
-                Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 8.dp, vertical = 2.dp),
+                Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 8.dp, vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    Modifier.weight(1f).fillMaxHeight()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.previewBg)
-                        .border(0.5.dp, colors.previewBorder, RoundedCornerShape(8.dp))
-                        .then(if (onPreviewTap != null) Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onPreviewTap() }) } else Modifier)
-                        .padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    if (shown.isEmpty()) {
-                        Text("ketikan muncul di sini", color = colors.placeholderText, fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1)
-                    } else {
-                        Text(shown, color = colors.previewText, fontSize = 12.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
                 if (onSnippet != null) {
                     for (snip in snippets.take(2)) {
-                        Spacer(Modifier.width(6.dp))
                         Box(
-                            Modifier.height(32.dp)
-                                .clip(RoundedCornerShape(16.dp))
+                            Modifier.height(26.dp)
+                                .clip(RoundedCornerShape(13.dp))
                                 .background(colors.chipBg)
-                                .border(0.5.dp, colors.previewBorder, RoundedCornerShape(16.dp))
+                                .border(0.5.dp, colors.previewBorder, RoundedCornerShape(13.dp))
                                 .pointerInput(snip) {
                                     detectTapGestures(
                                         onTap = {
@@ -1146,22 +1221,23 @@ fun KeyboardPad(
                             val label = if (snip.length > 18) snip.take(18) + "…" else snip
                             Text(label, color = colors.chipText, fontSize = 12.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
+                        Spacer(Modifier.width(6.dp))
                     }
                 }
                 if (onSuggestion != null) {
                     for (sug in suggestions) {
-                        Spacer(Modifier.width(6.dp))
                         Box(
-                            Modifier.height(32.dp)
-                                .clip(RoundedCornerShape(16.dp))
+                            Modifier.height(26.dp)
+                                .clip(RoundedCornerShape(13.dp))
                                 .background(colors.chipBg)
-                                .border(0.5.dp, colors.previewBorder, RoundedCornerShape(16.dp))
-                                .pointerInput(sug) { detectTapGestures(onTap = { onSuggestion(sug) }) }
+                                .border(0.5.dp, colors.previewBorder, RoundedCornerShape(13.dp))
+                                .then(kbTap { onSuggestion(sug) })
                                 .padding(horizontal = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(sug, color = colors.chipText, fontSize = 12.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
+                        Spacer(Modifier.width(6.dp))
                     }
                 }
             }
@@ -1377,13 +1453,11 @@ fun KeyboardKeysArea(
             }
         }
         // Bottom row on every page.
-        Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp)) {
+        Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 1.dp)) {
             Box(
                 Modifier.weight(1.4f).fillMaxHeight()
                     .then(kbChrome(page == 1, colors))
-                    .pointerInput(Unit) {
-                        detectTapGestures(onTap = { kbFeedback(); page = if (page == 1) 0 else 1 })
-                    },
+                    .then(kbTap { kbFeedback(); page = if (page == 1) 0 else 1 }),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -1396,17 +1470,15 @@ fun KeyboardKeysArea(
             Box(
                 Modifier.weight(1f).fillMaxHeight()
                     .then(kbChrome(page == 2, colors))
-                    .pointerInput(Unit) {
-                        detectTapGestures(onTap = { kbFeedback(); page = if (page == 2) 0 else 2 })
-                    },
+                    .then(kbTap { kbFeedback(); page = if (page == 2) 0 else 2 }),
                 contentAlignment = Alignment.Center
             ) {
-                Text("😀", fontSize = (15f * fontScale).sp, fontFamily = fontFamily)
+                Icon(Icons.Filled.EmojiEmotions, contentDescription = "Emoji", tint = if (page == 2) colors.keyTextSel else colors.keyText, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.width(4.dp))
             KbKeyView(
                 key = KbKey(" ", bl = ",", br = "."),
-                baseModifier = Modifier.weight(5f).fillMaxHeight(),
+                baseModifier = Modifier.weight(4f).fillMaxHeight(),
                 fontFamily = fontFamily,
                 shifted = false,
                 centerLabel = "space",
@@ -1416,6 +1488,24 @@ fun KeyboardKeysArea(
                 fontScale = fontScale
             ) { t, letter -> typeText(t, letter) }
             Spacer(Modifier.width(4.dp))
+            Box(
+                Modifier.weight(0.9f).fillMaxHeight()
+                    .then(kbChrome(false, colors))
+                    .then(kbTap { kbFeedback(); onCursorLeft?.invoke() }),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("←", color = colors.keyText, fontSize = (15f * fontScale).sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(4.dp))
+            Box(
+                Modifier.weight(0.9f).fillMaxHeight()
+                    .then(kbChrome(false, colors))
+                    .then(kbTap { kbFeedback(); onCursorRight?.invoke() }),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("→", color = colors.keyText, fontSize = (15f * fontScale).sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(4.dp))
             if (page != 0) {
                 KbBackspaceKey(fontFamily, { kbFeedback(); onBackspace() }, Modifier.weight(1.4f).fillMaxHeight(), colors = colors, fontScale = fontScale)
                 Spacer(Modifier.width(4.dp))
@@ -1423,7 +1513,7 @@ fun KeyboardKeysArea(
             Box(
                 Modifier.weight(1.4f).fillMaxHeight()
                     .then(kbChrome(false, colors))
-                    .pointerInput(Unit) { detectTapGestures(onTap = { kbFeedback(); onEnter() }) },
+                    .then(kbTap { kbFeedback(); onEnter() }),
                 contentAlignment = Alignment.Center
             ) {
                 Text("↵", color = colors.keyText, fontSize = (16f * fontScale).sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
@@ -1549,7 +1639,7 @@ private fun KbRow(
     fontScale: Float = 1f,
     onTyped: (String, Boolean) -> Unit
 ) {
-    Row(modifier.padding(vertical = 2.dp)) {
+    Row(modifier.padding(vertical = 1.dp)) {
         KbRowKeys(
             keys, 1f, fontFamily, shifted, Modifier.fillMaxWidth(),
             glideSession = glideSession, colors = colors, fontScale = fontScale
@@ -1605,38 +1695,58 @@ private fun KbKeyView(
         key.main
     }
     val isLetterMain = key.main.length == 1 && key.main[0].isLetter()
+    var pressed by remember(key, displayMain) { mutableStateOf(false) }
+    val typedState = rememberUpdatedState(onTyped)
+    val swipeLeftState = rememberUpdatedState(onSwipeLeft)
+    val swipeRightState = rememberUpdatedState(onSwipeRight)
     BoxWithConstraints(
         baseModifier
-            .then(kbChrome(false, colors))
-            .pointerInput(key, displayMain) {
-                detectTapGestures(onTap = { onTyped(displayMain, isLetterMain) })
-            }
-            .pointerInput(key) {
-                var totalX = 0f
-                var totalY = 0f
-                detectDragGestures(
-                    onDragStart = { totalX = 0f; totalY = 0f },
-                    onDragEnd = {
-                        // A glide gesture owns this drag: no corner char.
-                        if (glideSession?.active != true) {
+            .then(kbChrome(pressed, colors))
+            .pointerInput(key, displayMain, glideSession) {
+                // v1.2.80: ONE manual gesture handler per key (tap +
+                // corner swipe) instead of separate tap/drag detectors,
+                // which could cancel each other out in the IME window so
+                // taps never registered. Glide typing is tracked by the
+                // parent area observer (Initial pass) and suppresses the
+                // starting key's corner insert via glideSession.
+                awaitEachGesture {
+                    val downEvent = awaitPointerEvent(PointerEventPass.Main)
+                    val down = downEvent.changes.firstOrNull { it.pressed && !it.previousPressed }
+                        ?: return@awaitEachGesture
+                    pressed = true
+                    val start = down.position
+                    var last = start
+                    var canceled = false
+                    var up = false
+                    while (!up && !canceled) {
+                        val ev = awaitPointerEvent(PointerEventPass.Main)
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        last = ch.position
+                        if (!ch.pressed && ch.previousPressed) up = true
+                        if (ch.isCanceled) canceled = true
+                        ch.consume()
+                    }
+                    pressed = false
+                    if (!canceled) {
+                        val dx = last.x - start.x
+                        val dy = last.y - start.y
+                        if (sqrt(dx * dx + dy * dy) < viewConfiguration.touchSlop) {
+                            typedState.value(displayMain, isLetterMain)
+                        } else if (glideSession?.active != true) {
+                            // A glide gesture owns this drag: no corner char.
                             val thr = 26.dp.toPx()
                             when {
-                                onSwipeLeft != null && totalX < -thr && abs(totalX) > abs(totalY) ->
-                                    onSwipeLeft.invoke()
-                                onSwipeRight != null && totalX > thr && abs(totalX) > abs(totalY) ->
-                                    onSwipeRight.invoke()
+                                swipeLeftState.value != null && dx < -thr && abs(dx) > abs(dy) ->
+                                    swipeLeftState.value.invoke()
+                                swipeRightState.value != null && dx > thr && abs(dx) > abs(dy) ->
+                                    swipeRightState.value.invoke()
                                 else -> {
-                                    val hit = KbLayout.resolveSwipe(key, totalX, totalY, thr)
-                                    if (hit != null) onTyped(hit, false)
+                                    val hit = KbLayout.resolveSwipe(key, dx, dy, thr)
+                                    if (hit != null) typedState.value(hit, false)
                                 }
                             }
                         }
-                    },
-                    onDragCancel = { totalX = 0f; totalY = 0f }
-                ) { change, drag ->
-                    change.consume()
-                    totalX += drag.x
-                    totalY += drag.y
+                    }
                 }
             }
     ) {
@@ -1681,7 +1791,7 @@ private fun KbShiftKey(
     Box(
         modifier
             .then(kbChrome(shift > 0, colors))
-            .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) },
+            .then(kbTap { onTap() }),
         contentAlignment = Alignment.Center
     ) {
         Text(

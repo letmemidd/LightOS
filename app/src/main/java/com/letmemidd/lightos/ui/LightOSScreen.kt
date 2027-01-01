@@ -1130,7 +1130,7 @@ fun LightOSScreen() {
     var guruOn by remember { mutableStateOf(loadAsBool(ctx, "guru_on", false)) }
     var autoAgentOn by remember { mutableStateOf(loadAsBool(ctx, "auto_agent_on", true)) }
     var kbOn by remember { mutableStateOf(loadAsBool(ctx, "kb_on", true)) }
-    var kbHeightFrac by remember { mutableStateOf(loadAsFloat(ctx, "kb_height_frac", 0.38f)) }
+    var kbHeightFrac by remember { mutableStateOf(loadAsFloat(ctx, "kb_height_frac", 0.32f)) }
     var kbNumbers by remember { mutableStateOf(loadAsBool(ctx, "kb_numbers", true)) }
     var kbEnterSend by remember { mutableStateOf(loadAsBool(ctx, "kb_enter_send", true)) }
     var kbOffX by remember { mutableStateOf(loadAsFloat(ctx, "kb_off_x", 0f)) }

@@ -109,7 +109,7 @@ class LightKeyboardService : InputMethodService() {
         !floatingFailed && prefs.getBoolean("kb_sys_floating", false)
 
     private fun heightFraction(): Float =
-        prefs.getFloat("kb_height_frac", 0.38f).coerceIn(0.18f, 0.62f)
+        prefs.getFloat("kb_height_frac", 0.32f).coerceIn(0.18f, 0.62f)
 
     private fun density(): Float = resources.displayMetrics.density
 
@@ -196,6 +196,32 @@ class LightKeyboardService : InputMethodService() {
         return view
     }
 
+    private fun dummyInputView(): ComposeView {
+        val (cv, owners) = imeComposeView(this) {
+            Box(Modifier.fillMaxWidth().height(2.dp).background(Color.Transparent))
+        }
+        trackInputOwners(owners)
+        return cv
+    }
+
+    /** v1.2.80: tap on the move handle toggles docked <-> floating. */
+    private fun toggleFloatMode() {
+        val target = !prefs.getBoolean("kb_sys_floating", false)
+        prefs.edit().putBoolean("kb_sys_floating", target).commit()
+        floatingFailed = false
+        if (target) {
+            try {
+                val dummy = dummyInputView()
+                createdInputView = dummy
+                setInputView(dummy)
+            } catch (ignored: Exception) { }
+            if (floatView == null && !floatingFailed) showFloating()
+        } else {
+            hideFloating()
+            try { setInputView(dockedView()) } catch (ignored: Exception) { }
+        }
+    }
+
     private fun showFloating() {
         if (floatView != null) return
         val manager = wm ?: return
@@ -206,10 +232,20 @@ class LightKeyboardService : InputMethodService() {
             val widthPx = if (oneHandMode != 0) (fullW * 0.72f).toInt().coerceAtLeast(1) else fullW
             val heightPx = (dm.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
             val (view, owners) = imeComposeView(this) { ImeFloatingPad() }
+            // v1.2.80: a TYPE_INPUT_METHOD window without a valid IME
+            // token may render but never receive touches on some OEMs
+            // (keyboard visible, keys dead). Require the token and fall
+            // back to docked when it is missing.
+            val token = window?.window?.decorView?.windowToken ?: createdInputView?.windowToken
+            if (token == null) {
+                floatingFailed = true
+                try { setInputView(dockedView()) } catch (ignored: Exception) { }
+                return
+            }
             val lp = WindowManager.LayoutParams(
                 widthPx, heightPx,
                 WindowManager.LayoutParams.TYPE_INPUT_METHOD,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.BOTTOM or when (oneHandMode) {
@@ -219,7 +255,7 @@ class LightKeyboardService : InputMethodService() {
                 }
                 x = (prefs.getFloat("kb_ime_off_x", 0f) * dm.density).toInt()
                 y = (prefs.getFloat("kb_ime_off_y", 0f) * dm.density).toInt()
-                token = createdInputView?.windowToken ?: window?.window?.decorView?.windowToken
+                token = token
             }
             manager.addView(view, lp)
             floatView = view
@@ -633,7 +669,8 @@ class LightKeyboardService : InputMethodService() {
             onPreviewTap = { refreshPreview() },
             voiceActive = voiceState,
             onDragBy = { dx, dy -> moveFloatBy(dx, dy) },
-            onDragEnd = { persistFloatOffset() }
+            onDragEnd = { persistFloatOffset() },
+            onToggleFloat = { toggleFloatMode() }
         )
     }
 
@@ -699,7 +736,8 @@ class LightKeyboardService : InputMethodService() {
             },
             onDragEnd = {
                 prefs.edit().putFloat("kb_height_frac", (heightDp.value / screenHeightDp).coerceIn(0.18f, 0.62f)).apply()
-            }
+            },
+            onToggleFloat = { toggleFloatMode() }
         )
         }
     }
