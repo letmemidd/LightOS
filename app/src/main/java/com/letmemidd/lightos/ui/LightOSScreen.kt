@@ -1130,7 +1130,7 @@ fun LightOSScreen() {
     var guruOn by remember { mutableStateOf(loadAsBool(ctx, "guru_on", false)) }
     var autoAgentOn by remember { mutableStateOf(loadAsBool(ctx, "auto_agent_on", true)) }
     var kbOn by remember { mutableStateOf(loadAsBool(ctx, "kb_on", true)) }
-    var kbHeightFrac by remember { mutableStateOf(loadAsFloat(ctx, "kb_height_frac", 0.32f)) }
+    var kbHeightFrac by remember { mutableStateOf(kbHeightFraction(ctx)) }
     var kbNumbers by remember { mutableStateOf(loadAsBool(ctx, "kb_numbers", true)) }
     var kbEnterSend by remember { mutableStateOf(loadAsBool(ctx, "kb_enter_send", true)) }
     var kbOffX by remember { mutableStateOf(loadAsFloat(ctx, "kb_off_x", 0f)) }
@@ -1138,10 +1138,33 @@ fun LightOSScreen() {
     var kbVisible by remember { mutableStateOf(false) }
     var aiInputFocused by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
-    var kbSysFloating by remember { mutableStateOf(loadAsBool(ctx, "kb_sys_floating", false)) }
+    var kbSysFloating by remember { mutableStateOf(loadAsBool(ctx, "kb_sys_floating", true)) }
     var kbPreview by remember { mutableStateOf(loadAsBool(ctx, "kb_preview", true)) }
     var kbAutocorrect by remember { mutableStateOf(loadAsBool(ctx, "kb_autocorrect", false)) }
     var kbGlide by remember { mutableStateOf(loadAsBool(ctx, "kb_glide", true)) }
+    var kbSwipeDist by remember { mutableStateOf(loadAsInt(ctx, "kb_swipe_dist", 26)) }
+    var kbSpaceSens by remember { mutableStateOf(loadAsInt(ctx, "kb_space_sens", 32)) }
+    var kbLongpress by remember { mutableStateOf(loadAsInt(ctx, "kb_longpress_ms", 500)) }
+    var kbKeyRepeat by remember { mutableStateOf(loadAsBool(ctx, "kb_keyrepeat", true)) }
+    var kbRepeatMs by remember { mutableStateOf(loadAsInt(ctx, "kb_repeat_ms", 50)) }
+    var kbShiftCaps by remember { mutableStateOf(loadAsBool(ctx, "kb_shift_caps", true)) }
+    var kbSuggest by remember { mutableStateOf(loadAsBool(ctx, "kb_suggest", true)) }
+    var kbSuggSpace by remember { mutableStateOf(loadAsBool(ctx, "kb_sugg_space", true)) }
+    var kbAutocompleteSpace by remember { mutableStateOf(loadAsBool(ctx, "kb_autocomplete_space", false)) }
+    var kbVibMs by remember { mutableStateOf(loadAsInt(ctx, "kb_vib_ms", 25)) }
+    var kbSpacePicker by remember { mutableStateOf(loadAsBool(ctx, "kb_space_picker", true)) }
+    var kbHidePhysical by remember { mutableStateOf(loadAsBool(ctx, "kb_hide_physical", false)) }
+    var kbLabelAlpha by remember { mutableStateOf(loadAsFloat(ctx, "kb_label_alpha", 1f)) }
+    var kbPanelAlpha by remember { mutableStateOf(loadAsFloat(ctx, "kb_panel_alpha", 1f)) }
+    var kbKeyAlpha by remember { mutableStateOf(loadAsFloat(ctx, "kb_key_alpha", 1f)) }
+    var kbPressedAlpha by remember { mutableStateOf(loadAsFloat(ctx, "kb_pressed_alpha", 1f)) }
+    var kbMarginBottom by remember { mutableStateOf(loadAsInt(ctx, "kb_margin_bottom", 0)) }
+    var kbHMargin by remember { mutableStateOf(loadAsInt(ctx, "kb_hmargin", 0)) }
+    var kbVSpace by remember { mutableStateOf(loadAsInt(ctx, "kb_vspace", 2)) }
+    var kbHSpace by remember { mutableStateOf(loadAsInt(ctx, "kb_hspace", 4)) }
+    var kbRadius by remember { mutableStateOf(loadAsInt(ctx, "kb_radius", 8)) }
+    var kbBorder by remember { mutableStateOf(loadAsFloat(ctx, "kb_border", 0.5f)) }
+    var kbClipTtl by remember { mutableStateOf(loadAsInt(ctx, "kb_clip_ttl", 0)) }
     var kbLearnedWords by remember { mutableStateOf(KbLearn.loadWords(ctx)) }
     var kbBigrams by remember { mutableStateOf(KbLearn.loadBigrams(ctx)) }
     var kbCurWord by remember { mutableStateOf("") }
@@ -4316,12 +4339,12 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
-                                            val kbSizes = listOf(0.30f to "Rendah", 0.38f to "Sedang", 0.46f to "Tinggi")
+                                            val kbSizes = listOf(0.26f to "Rendah", 0.32f to "Sedang", 0.40f to "Tinggi")
                                             val kbIdx = kbSizes.indexOfFirst { kotlin.math.abs(it.first - kbHeightFrac) < 0.01f }.let { if (it < 0) 1 else it }
                                             SettingsToggleRow("Ukuran Keyboard", kbSizes[kbIdx].second, true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 val next = kbSizes[(kbIdx + 1) % kbSizes.size]
                                                 kbHeightFrac = next.first
-                                                saveAsFloat(ctx, "kb_height_frac", next.first)
+                                                saveAsFloat(ctx, "kb_height_frac2", next.first)
                                                 setStrip("Ukuran keyboard: " + next.second)
                                             }
                                         }
@@ -4403,6 +4426,218 @@ fun LightOSScreen() {
                                                 kbVibrate = !kbVibrate
                                                 saveAsBool(ctx, "kb_vibrate", kbVibrate)
                                             }
+                                        }
+                                        item { SettingsSectionLabel("Mengetik & Glide", settingsSp, appFont, pageW) }
+                                        item {
+                                                val opts = listOf(16 to "Pendek", 26 to "Sedang", 40 to "Panjang")
+                                                val idx = opts.indexOfFirst { it.first == kbSwipeDist }.let { if (it < 0) 1 else it }
+                                                SettingsToggleRow("Jarak Swipe Sudut", opts[idx].second, kbSwipeDist != 26, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        val next = opts[(idx + 1) % opts.size]
+                                                        kbSwipeDist = next.first
+                                                        saveAsInt(ctx, "kb_swipe_dist", next.first)
+                                                        setStrip("Jarak swipe sudut: " + next.second)
+                                                }
+                                        }
+                                        item {
+                                                val opts = listOf(48 to "Pelan", 32 to "Sedang", 20 to "Cepat")
+                                                val idx = opts.indexOfFirst { it.first == kbSpaceSens }.let { if (it < 0) 1 else it }
+                                                SettingsToggleRow("Spasi Geser Kursor", opts[idx].second, kbSpaceSens != 32, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        val next = opts[(idx + 1) % opts.size]
+                                                        kbSpaceSens = next.first
+                                                        saveAsInt(ctx, "kb_space_sens", next.first)
+                                                        setStrip("Geser kursor di spasi: " + next.second)
+                                                }
+                                        }
+                                        item {
+                                                val opts = listOf(300 to "300 mdet", 500 to "500 mdet", 700 to "700 mdet", 900 to "900 mdet")
+                                                val idx = opts.indexOfFirst { it.first == kbLongpress }.let { if (it < 0) 1 else it }
+                                                SettingsToggleRow("Tekan Lama", opts[idx].second, kbLongpress != 500, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        val next = opts[(idx + 1) % opts.size]
+                                                        kbLongpress = next.first
+                                                        saveAsInt(ctx, "kb_longpress_ms", next.first)
+                                                        setStrip("Tekan lama: " + next.second)
+                                                }
+                                        }
+                                        item {
+                                                SettingsToggleRow("Ulang Saat Ditahan", if (kbKeyRepeat) "Aktif" else "Mati", kbKeyRepeat, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        kbKeyRepeat = !kbKeyRepeat
+                                                        saveAsBool(ctx, "kb_keyrepeat", kbKeyRepeat)
+                                                        setStrip(if (kbKeyRepeat) "Tombol mengulang saat ditekan lama" else "Ulang tombol mati")
+                                                }
+                                        }
+                                        item {
+                                                val opts = listOf(25 to "25 mdet", 50 to "50 mdet", 100 to "100 mdet")
+                                                val idx = opts.indexOfFirst { it.first == kbRepeatMs }.let { if (it < 0) 1 else it }
+                                                SettingsToggleRow("Interval Ulang", opts[idx].second, kbRepeatMs != 50, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        val next = opts[(idx + 1) % opts.size]
+                                                        kbRepeatMs = next.first
+                                                        saveAsInt(ctx, "kb_repeat_ms", next.first)
+                                                        setStrip("Interval ulang: " + next.second)
+                                                }
+                                        }
+                                        item {
+                                                SettingsToggleRow("Shift 2× = Caps Lock", if (kbShiftCaps) "Aktif" else "Mati", kbShiftCaps, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        kbShiftCaps = !kbShiftCaps
+                                                        saveAsBool(ctx, "kb_shift_caps", kbShiftCaps)
+                                                        setStrip(if (kbShiftCaps) "Ketuk dua kali Shift untuk caps lock" else "Caps lock via ketuk dua kali mati")
+                                                }
+                                        }
+                                        item {
+                                                SettingsToggleRow("Saran Kata", if (kbSuggest) "Aktif" else "Mati", kbSuggest, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        kbSuggest = !kbSuggest
+                                                        saveAsBool(ctx, "kb_suggest", kbSuggest)
+                                                        setStrip(if (kbSuggest) "Saran kata di keyboard aktif" else "Saran kata mati")
+                                                }
+                                        }
+                                        item {
+                                                SettingsToggleRow("Spasi Setelah Saran", if (kbSuggSpace) "Aktif" else "Mati", kbSuggSpace, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        kbSuggSpace = !kbSuggSpace
+                                                        saveAsBool(ctx, "kb_sugg_space", kbSuggSpace)
+                                                        setStrip(if (kbSuggSpace) "Saran diikuti spasi otomatis" else "Saran tanpa spasi otomatis")
+                                                }
+                                        }
+                                        item {
+                                                SettingsToggleRow("Spasi Menerima Koreksi", if (kbAutocompleteSpace) "Aktif" else "Mati", kbAutocompleteSpace, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        kbAutocompleteSpace = !kbAutocompleteSpace
+                                                        saveAsBool(ctx, "kb_autocomplete_space", kbAutocompleteSpace)
+                                                        setStrip(if (kbAutocompleteSpace) "Spasi akan menerima koreksi yang ditawarkan" else "Spasi tidak lagi menerima koreksi")
+                                                }
+                                        }
+                                        item {
+                                                val opts = listOf(10 to "Lembut", 25 to "Sedang", 60 to "Kuat", 120 to "Sangat kuat")
+                                                val idx = opts.indexOfFirst { it.first == kbVibMs }.let { if (it < 0) 1 else it }
+                                                SettingsToggleRow("Intensitas Getar", opts[idx].second, kbVibMs != 25, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        val next = opts[(idx + 1) % opts.size]
+                                                        kbVibMs = next.first
+                                                        saveAsInt(ctx, "kb_vib_ms", next.first)
+                                                        setStrip("Intensitas getar: " + next.second)
+                                                }
+                                        }
+                                        item {
+                                                SettingsToggleRow("Spasi Lama = Ganti Keyboard", if (kbSpacePicker) "Aktif" else "Mati", kbSpacePicker, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        kbSpacePicker = !kbSpacePicker
+                                                        saveAsBool(ctx, "kb_space_picker", kbSpacePicker)
+                                                        setStrip(if (kbSpacePicker) "Tekan lama spasi membuka pemilih keyboard" else "Pemilih keyboard via spasi mati")
+                                                }
+                                        }
+                                        item {
+                                                SettingsToggleRow("Sembunyikan utk Keyboard Fisik", if (kbHidePhysical) "Aktif" else "Mati", kbHidePhysical, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        kbHidePhysical = !kbHidePhysical
+                                                        saveAsBool(ctx, "kb_hide_physical", kbHidePhysical)
+                                                        setStrip(if (kbHidePhysical) "Keyboard layar disembunyikan bila keyboard fisik terhubung" else "Keyboard fisik tidak lagi menyembunyikan keyboard layar")
+                                                }
+                                        }
+                                        item { SettingsSectionLabel("Tampilan", settingsSp, appFont, pageW) }
+                                        item {
+                                                val opts = listOf(0.6f to "Redup", 0.8f to "Sedang", 1.0f to "Normal")
+                                                val idx = opts.indexOfFirst { kotlin.math.abs(it.first - kbLabelAlpha) < 0.01f }.let { if (it < 0) 2 else it }
+                                                SettingsToggleRow("Kecerahan Label Kecil", opts[idx].second, kotlin.math.abs(kbLabelAlpha - 1.0f) >= 0.01f, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        val next = opts[(idx + 1) % opts.size]
+                                                        kbLabelAlpha = next.first
+                                                        saveAsFloat(ctx, "kb_label_alpha", next.first)
+                                                        setStrip("Kecerahan label kecil: " + next.second)
+                                                }
+                                        }
+                                        item {
+                                                val opts = listOf(0.85f to "Pudar", 0.92f to "Sedang", 1.0f to "Pekat")
+                                                val idx = opts.indexOfFirst { kotlin.math.abs(it.first - kbPanelAlpha) < 0.01f }.let { if (it < 0) 2 else it }
+                                                SettingsToggleRow("Opasitas Latar", opts[idx].second, kotlin.math.abs(kbPanelAlpha - 1.0f) >= 0.01f, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        val next = opts[(idx + 1) % opts.size]
+                                                        kbPanelAlpha = next.first
+                                                        saveAsFloat(ctx, "kb_panel_alpha", next.first)
+                                                        setStrip("Opasitas latar: " + next.second)
+                                                }
+                                        }
+                                        item {
+                                                val opts = listOf(0.7f to "Pudar", 0.85f to "Sedang", 1.0f to "Pekat")
+                                                val idx = opts.indexOfFirst { kotlin.math.abs(it.first - kbKeyAlpha) < 0.01f }.let { if (it < 0) 2 else it }
+                                                SettingsToggleRow("Opasitas Tombol", opts[idx].second, kotlin.math.abs(kbKeyAlpha - 1.0f) >= 0.01f, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        val next = opts[(idx + 1) % opts.size]
+                                                        kbKeyAlpha = next.first
+                                                        saveAsFloat(ctx, "kb_key_alpha", next.first)
+                                                        setStrip("Opasitas tombol: " + next.second)
+                                                }
+                                        }
+                                        item {
+                                                val opts = listOf(0.5f to "Pudar", 0.75f to "Sedang", 1.0f to "Pekat")
+                                                val idx = opts.indexOfFirst { kotlin.math.abs(it.first - kbPressedAlpha) < 0.01f }.let { if (it < 0) 2 else it }
+                                                SettingsToggleRow("Opasitas Tombol Ditekan", opts[idx].second, kotlin.math.abs(kbPressedAlpha - 1.0f) >= 0.01f, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        val next = opts[(idx + 1) % opts.size]
+                                                        kbPressedAlpha = next.first
+                                                        saveAsFloat(ctx, "kb_pressed_alpha", next.first)
+                                                        setStrip("Opasitas tombol ditekan: " + next.second)
+                                                }
+                                        }
+                                        item {
+                                                val opts = listOf(0 to "0 dp", 12 to "12 dp", 24 to "24 dp", 48 to "48 dp")
+                                                val idx = opts.indexOfFirst { it.first == kbMarginBottom }.let { if (it < 0) 0 else it }
+                                                SettingsToggleRow("Margin Bawah", opts[idx].second, kbMarginBottom != 0, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        val next = opts[(idx + 1) % opts.size]
+                                                        kbMarginBottom = next.first
+                                                        saveAsInt(ctx, "kb_margin_bottom", next.first)
+                                                        setStrip("Margin bawah: " + next.second)
+                                                }
+                                        }
+                                        item {
+                                                val opts = listOf(0 to "0 dp", 8 to "8 dp", 16 to "16 dp", 24 to "24 dp")
+                                                val idx = opts.indexOfFirst { it.first == kbHMargin }.let { if (it < 0) 0 else it }
+                                                SettingsToggleRow("Margin Samping", opts[idx].second, kbHMargin != 0, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        val next = opts[(idx + 1) % opts.size]
+                                                        kbHMargin = next.first
+                                                        saveAsInt(ctx, "kb_hmargin", next.first)
+                                                        setStrip("Margin samping: " + next.second)
+                                                }
+                                        }
+                                        item {
+                                                val opts = listOf(0 to "0 dp", 2 to "2 dp", 4 to "4 dp", 8 to "8 dp")
+                                                val idx = opts.indexOfFirst { it.first == kbVSpace }.let { if (it < 0) 1 else it }
+                                                SettingsToggleRow("Spasi Vertikal Tombol", opts[idx].second, kbVSpace != 2, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        val next = opts[(idx + 1) % opts.size]
+                                                        kbVSpace = next.first
+                                                        saveAsInt(ctx, "kb_vspace", next.first)
+                                                        setStrip("Spasi vertikal tombol: " + next.second)
+                                                }
+                                        }
+                                        item {
+                                                val opts = listOf(0 to "0 dp", 4 to "4 dp", 8 to "8 dp")
+                                                val idx = opts.indexOfFirst { it.first == kbHSpace }.let { if (it < 0) 1 else it }
+                                                SettingsToggleRow("Spasi Horizontal Tombol", opts[idx].second, kbHSpace != 4, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        val next = opts[(idx + 1) % opts.size]
+                                                        kbHSpace = next.first
+                                                        saveAsInt(ctx, "kb_hspace", next.first)
+                                                        setStrip("Spasi horizontal tombol: " + next.second)
+                                                }
+                                        }
+                                        item {
+                                                val opts = listOf(0 to "0 dp", 8 to "8 dp", 14 to "14 dp")
+                                                val idx = opts.indexOfFirst { it.first == kbRadius }.let { if (it < 0) 1 else it }
+                                                SettingsToggleRow("Radius Sudut Tombol", opts[idx].second, kbRadius != 8, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        val next = opts[(idx + 1) % opts.size]
+                                                        kbRadius = next.first
+                                                        saveAsInt(ctx, "kb_radius", next.first)
+                                                        setStrip("Radius sudut tombol: " + next.second)
+                                                }
+                                        }
+                                        item {
+                                                val opts = listOf(0.0f to "0 dp", 0.5f to "0,5 dp", 1.5f to "1,5 dp")
+                                                val idx = opts.indexOfFirst { kotlin.math.abs(it.first - kbBorder) < 0.01f }.let { if (it < 0) 1 else it }
+                                                SettingsToggleRow("Lebar Border Tombol", opts[idx].second, kotlin.math.abs(kbBorder - 0.5f) >= 0.01f, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        val next = opts[(idx + 1) % opts.size]
+                                                        kbBorder = next.first
+                                                        saveAsFloat(ctx, "kb_border", next.first)
+                                                        setStrip("Lebar border tombol: " + next.second)
+                                                }
+                                        }
+                                        item { SettingsSectionLabel("Papan Klip", settingsSp, appFont, pageW) }
+                                        item {
+                                                val opts = listOf(0 to "Selamanya", 1 to "1 jam", 2 to "24 jam", 3 to "Sampai aplikasi berhenti")
+                                                val idx = opts.indexOfFirst { it.first == kbClipTtl }.let { if (it < 0) 0 else it }
+                                                SettingsToggleRow("Simpan Klip", opts[idx].second, kbClipTtl != 0, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                        val next = opts[(idx + 1) % opts.size]
+                                                        kbClipTtl = next.first
+                                                        saveAsInt(ctx, "kb_clip_ttl", next.first)
+                                                        setStrip("Retensi klip: " + next.second)
+                                                }
                                         }
                                         item {
                                             SettingsToggleRow("Frasa Cepat", "${kbSnippets.size} frasa", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
@@ -5631,7 +5866,13 @@ fun LightOSScreen() {
                             saveAsFloat(ctx, "kb_off_x", x)
                             saveAsFloat(ctx, "kb_off_y", y)
                         },
-                        onInsert = { t -> kbTypeInsert(t) },
+                        onInsert = { t ->
+                            if (t == " " && kbAutocompleteSpace && kbPendingCorr != null) {
+                                kbAcceptCorrection()
+                            } else {
+                                kbTypeInsert(t)
+                            }
+                        },
                         onBackspace = {
                             kbPendingCorr = null
                             if (aiInput.text.isNotEmpty()) kbPushUndo()
@@ -5655,7 +5896,7 @@ fun LightOSScreen() {
                         onVoice = { onMic() },
                         previewText = if (kbGlidePreview.isNotEmpty()) kbGlidePreview else aiInput.text,
                         showPreview = kbPreview,
-                        suggestions = kbSuggestionsNow,
+                        suggestions = if (kbSuggest) kbSuggestionsNow else emptyList(),
                         onSuggestion = { w ->
                             if (w == kbPendingCorr) {
                                 kbAcceptCorrection()
@@ -5664,15 +5905,25 @@ fun LightOSScreen() {
                                 val b0 = fullText.substring(0, aiInput.selection.min)
                                 val a0 = fullText.substring(aiInput.selection.max)
                                 kbPushUndo()
-                                val nb = KbSuggest.replaceLastWord(b0, w) + " "
+                                val addSpace = kbSuggSpace
+                                val nb = KbSuggest.replaceLastWord(b0, w) + if (addSpace) " " else ""
                                 kbSetText(nb + a0, nb.length)
-                                kbCurWord = ""
-                                kbLearnWord(w)
+                                if (addSpace) {
+                                    kbCurWord = ""
+                                    kbLearnWord(w)
+                                } else {
+                                    kbCurWord = w.lowercase()
+                                }
                             }
                         },
                         learnedWords = kbLearnedWords,
                         onGlideWord = if (kbGlide) ({ w: String -> kbGlideCommit(w) }) else null,
                         onGlidePreview = if (kbGlide) ({ kbGlidePreview = it ?: "" }) else null,
+                        glideOn = kbGlide,
+                        onToggleGlide = {
+                            kbGlide = !kbGlide
+                            saveAsBool(ctx, "kb_glide", kbGlide)
+                        },
                         onCursorLeft = { kbMoveCursor(-1) },
                         onCursorRight = { kbMoveCursor(1) },
                         oneHandMode = kbOneHand,

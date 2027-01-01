@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Undo
@@ -52,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -775,27 +778,56 @@ object KbClip {
     private const val KEY = "kb_clip_v1"
     private const val MAX = 10
     private const val SEP = "\u001E"
+    private const val TS_SEP = "\u001F"
 
     private var lastServed: String? = null
 
-    fun encode(list: List<String>): String =
-        list.joinToString(SEP) { it.replace(SEP, "").take(500) }
+    fun encode(list: List<Pair<Long, String>>): String =
+        list.joinToString(SEP) { "${it.first}$TS_SEP${it.second.replace(SEP, "").replace(TS_SEP, "").take(500)}" }
 
-    fun decode(raw: String): List<String> =
-        if (raw.isEmpty()) emptyList() else raw.split(SEP).filter { it.isNotBlank() }
+    fun decode(raw: String): List<Pair<Long, String>> {
+        if (raw.isEmpty()) return emptyList()
+        return raw.split(SEP).mapNotNull { part ->
+            val i = part.indexOf(TS_SEP)
+            if (i > 0) {
+                val ts = part.substring(0, i).toLongOrNull()
+                val txt = part.substring(i + 1)
+                if (ts != null && txt.isNotBlank()) ts to txt else null
+            } else null
+        }
+    }
 
-    fun load(ctx: Context): List<String> = try {
-        decode(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "") ?: "")
+    /**
+     * v1.2.81: clipboard retention (kb_clip_ttl): 0 = forever,
+     * 1 = 1 hour, 2 = 24 hours, 3 = until the app process stops
+     * (entries older than this process's start stamp expire).
+     * Legacy entries without a timestamp are dropped when a finite
+     * retention is selected (default is forever, so nothing is lost
+     * on upgrade unless the user picks a finite retention).
+     */
+    private fun loadPairs(ctx: Context): List<Pair<Long, String>> = try {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val ttl = p.getInt("kb_clip_ttl", 0)
+        val now = System.currentTimeMillis()
+        val cutoff = when (ttl) {
+            1 -> now - 3600_000L
+            2 -> now - 24L * 3600_000L
+            3 -> p.getLong("kb_clip_boot", 0L)
+            else -> 0L
+        }
+        decode(p.getString(KEY, "") ?: "").filter { it.first >= cutoff }
     } catch (e: Exception) {
         emptyList()
     }
 
+    fun load(ctx: Context): List<String> = loadPairs(ctx).map { it.second }
+
     fun record(ctx: Context, text: String) {
         val t = text.trim()
         if (t.isEmpty()) return
-        val list = load(ctx).toMutableList()
-        list.removeAll { it == t }
-        list.add(0, t)
+        val list = loadPairs(ctx).toMutableList()
+        list.removeAll { it.second == t }
+        list.add(0, System.currentTimeMillis() to t)
         try {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString(KEY, encode(list.take(MAX))).apply()
@@ -925,13 +957,35 @@ private val KbLightColors = KbColors(
     handleText = Color(0xFF111113)
 )
 
-private fun kbColorsFor(light: Boolean): KbColors =
-    if (light) KbLightColors else KbDarkColors
+private fun kbColorsFor(light: Boolean, ctx: Context? = null): KbColors {
+    var base = if (light) KbLightColors else KbDarkColors
+    if (ctx == null) return base
+    val p = ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+    val panelA = p.getFloat("kb_panel_alpha", 1f).coerceIn(0.5f, 1f)
+    val keyA = p.getFloat("kb_key_alpha", 1f).coerceIn(0.3f, 1f)
+    val pressedA = p.getFloat("kb_pressed_alpha", 1f).coerceIn(0.3f, 1f)
+    val labelA = p.getFloat("kb_label_alpha", 1f).coerceIn(0.3f, 1f)
+    base = base.copy(
+        panelBg = base.panelBg.copy(alpha = base.panelBg.alpha * panelA),
+        keyBg = base.keyBg.copy(alpha = base.keyBg.alpha * keyA),
+        keyBgSel = base.keyBgSel.copy(alpha = base.keyBgSel.alpha * pressedA),
+        cornerText = base.cornerText.copy(alpha = (base.cornerText.alpha * labelA).coerceIn(0f, 1f)),
+        labelText = base.labelText.copy(alpha = (base.labelText.alpha * labelA).coerceIn(0f, 1f))
+    )
+    return base
+}
 
-private fun kbChrome(selected: Boolean, colors: KbColors): Modifier = Modifier
-    .clip(RoundedCornerShape(8.dp))
-    .background(if (selected) colors.keyBgSel else colors.keyBg)
-    .border(0.5.dp, if (selected) Color.Transparent else colors.keyBorder, RoundedCornerShape(8.dp))
+@Composable
+private fun kbChrome(selected: Boolean, colors: KbColors): Modifier {
+    val ctx = LocalContext.current
+    val p = remember(ctx) { ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE) }
+    val radius = p.getInt("kb_radius", 8).coerceIn(0, 24).dp
+    val borderW = p.getFloat("kb_border", 0.5f).coerceIn(0f, 4f).dp
+    return Modifier
+        .clip(RoundedCornerShape(radius))
+        .background(if (selected) colors.keyBgSel else colors.keyBg)
+        .border(borderW, if (selected) Color.Transparent else colors.keyBorder, RoundedCornerShape(radius))
+}
 
 /**
  * v1.2.80: single manual tap handler (down -> up within touch slop).
@@ -965,6 +1019,22 @@ private fun Modifier.kbTap(onTap: () -> Unit): Modifier {
             }
         }
     }
+}
+
+/**
+ * Keyboard height fraction with a one-time migration (v1.2.81):
+ * new key kb_height_frac2 (default 0.30). Users who only ever had
+ * the old default (0.38) are migrated to at most 0.34 — the height
+ * was repeatedly reported too tall.
+ */
+fun kbHeightFraction(ctx: Context): Float {
+    val p = ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+    val v2 = p.getFloat("kb_height_frac2", Float.NaN)
+    if (!v2.isNaN()) return v2.coerceIn(0.18f, 0.62f)
+    val old = p.getFloat("kb_height_frac", 0.30f).coerceIn(0.18f, 0.62f)
+    val migrated = minOf(old, 0.34f)
+    try { p.edit().putFloat("kb_height_frac2", migrated).apply() } catch (e: Exception) { }
+    return migrated
 }
 
 /** Reads the clipboard primary text (capped), or null when empty. */
@@ -1015,10 +1085,13 @@ fun KeyboardPad(
     onSnippetRemove: ((String) -> Unit)? = null,
     onDragBy: ((dxPx: Float, dyPx: Float) -> Unit)? = null,
     onDragEnd: (() -> Unit)? = null,
-    onToggleFloat: (() -> Unit)? = null
+    onToggleFloat: (() -> Unit)? = null,
+    glideOn: Boolean = true,
+    onToggleGlide: (() -> Unit)? = null,
+    onNudge: ((Int) -> Unit)? = null
 ) {
-    val colors = kbColorsFor(lightTheme)
     val ctx = LocalContext.current
+    val colors = kbColorsFor(lightTheme, ctx)
     val dragByState = rememberUpdatedState(onDragBy)
     val dragEndState = rememberUpdatedState(onDragEnd)
     val toggleFloatState = rememberUpdatedState(onToggleFloat)
@@ -1030,7 +1103,8 @@ fun KeyboardPad(
         flatPreview.length > 64 -> "…" + flatPreview.takeLast(64)
         else -> flatPreview
     }
-    Column(modifier) {
+    Box(modifier) {
+    Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().height(34.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1089,6 +1163,22 @@ fun KeyboardPad(
                 Spacer(Modifier.width(6.dp))
             } else {
                 Spacer(Modifier.weight(1f))
+            }
+            if (onToggleGlide != null) {
+                Box(
+                    Modifier.size(width = 40.dp, height = 32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (glideOn) colors.chipBg else Color.Transparent)
+                        .then(Modifier.kbTap { onToggleGlide() }),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.Gesture,
+                        contentDescription = "Glide",
+                        tint = colors.handleText.copy(alpha = if (glideOn) 1f else 0.45f),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
             }
             if (onUndo != null) {
                 Box(
@@ -1254,6 +1344,34 @@ fun KeyboardPad(
             fontScale = fontScale
         )
     }
+    if (onNudge != null) {
+        Column(
+            Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                Modifier.size(38.dp)
+                    .clip(RoundedCornerShape(19.dp))
+                    .background(colors.chipBg.copy(alpha = 0.85f))
+                    .border(0.5.dp, colors.previewBorder, RoundedCornerShape(19.dp))
+                    .then(Modifier.kbTap { onNudge(1) }),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("↑", color = colors.handleText, fontSize = 17.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
+            }
+            Box(
+                Modifier.size(38.dp)
+                    .clip(RoundedCornerShape(19.dp))
+                    .background(colors.chipBg.copy(alpha = 0.85f))
+                    .border(0.5.dp, colors.previewBorder, RoundedCornerShape(19.dp))
+                    .then(Modifier.kbTap { onNudge(-1) }),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("↓", color = colors.handleText, fontSize = 17.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+    }
 }
 
 /** Letter/symbol/emoji pages plus the bottom row. */
@@ -1274,6 +1392,7 @@ fun KeyboardKeysArea(
     fontScale: Float = 1f
 ) {
     var shift by remember { mutableStateOf(0) } // 0 off, 1 once, 2 locked
+    var lastShiftTapMs by remember { mutableStateOf(0L) }
     var page by remember { mutableStateOf(0) } // 0 letters, 1 symbols, 2 emoji
     val glideSession = remember { KbGlideSession() }
     val glideCb by rememberUpdatedState(onGlideWord)
@@ -1281,6 +1400,8 @@ fun KeyboardKeysArea(
     val shiftNow by rememberUpdatedState(shift)
     val glidePreviewCb by rememberUpdatedState(onGlidePreview)
     val fbCtx = LocalContext.current
+    val kbHSpaceDp = fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getInt("kb_hspace", 4).dp
+    val kbVPadDp = (fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getInt("kb_vspace", 2) / 2f).dp
     var toneGen by remember { mutableStateOf<android.media.ToneGenerator?>(null) }
     DisposableEffect(Unit) {
         onDispose {
@@ -1410,21 +1531,30 @@ fun KeyboardKeysArea(
                 }
                 KbRow(Modifier.weight(1f), KbLayout.lettersRow1, fontFamily, shifted = shift > 0, glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
                 KbRow(Modifier.weight(1f), KbLayout.lettersRow2, fontFamily, shifted = shift > 0, glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
-                Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp)) {
+                Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = kbVPadDp)) {
                     KbShiftKey(shift, fontFamily, Modifier.weight(1.5f).fillMaxHeight(), colors = colors, fontScale = fontScale) {
                         kbFeedback()
-                        shift = when (shift) { 0 -> 1; 1 -> 2; else -> 0 }
+                        val kbPrefsNow = fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+                        val nowMs = System.currentTimeMillis()
+                        val capsOn = kbPrefsNow.getBoolean("kb_shift_caps", true)
+                        val lpWindow = kbPrefsNow.getInt("kb_longpress_ms", 500).toLong()
+                        shift = if (capsOn && nowMs - lastShiftTapMs < lpWindow) {
+                            if (shift == 2) 0 else 2
+                        } else {
+                            when (shift) { 0 -> 1; 1 -> 0; else -> 0 }
+                        }
+                        lastShiftTapMs = nowMs
                     }
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(kbHSpaceDp))
                     KbRowKeys(KbLayout.lettersRow3, 1f, fontFamily, shifted = shift > 0, modifier = Modifier.weight(7f), glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(kbHSpaceDp))
                     KbBackspaceKey(fontFamily, { kbFeedback(); onBackspace() }, Modifier.weight(1.5f).fillMaxHeight(), colors = colors, fontScale = fontScale)
                 }
             }
             1 -> {
                 KbRow(Modifier.weight(1f), KbLayout.symbolsRow1, fontFamily, shifted = false, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
                 KbRow(Modifier.weight(1f), KbLayout.symbolsRow2, fontFamily, shifted = false, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
-                Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 2.dp)) {
+                Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = kbVPadDp)) {
                     KbRowKeys(KbLayout.symbolsRow3, 1f, fontFamily, shifted = false, modifier = Modifier.weight(10f), colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
                 }
             }
@@ -1449,7 +1579,7 @@ fun KeyboardKeysArea(
             }
         }
         // Bottom row on every page.
-        Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 1.dp)) {
+        Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = kbVPadDp)) {
             Box(
                 Modifier.weight(1.4f).fillMaxHeight()
                     .then(kbChrome(page == 1, colors))
@@ -1462,7 +1592,7 @@ fun KeyboardKeysArea(
                     fontSize = (13f * fontScale).sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold
                 )
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(kbHSpaceDp))
             Box(
                 Modifier.weight(1f).fillMaxHeight()
                     .then(kbChrome(page == 2, colors))
@@ -1471,7 +1601,7 @@ fun KeyboardKeysArea(
             ) {
                 Icon(Icons.Filled.EmojiEmotions, contentDescription = "Emoji", tint = if (page == 2) colors.keyTextSel else colors.keyText, modifier = Modifier.size(18.dp))
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(kbHSpaceDp))
             KbKeyView(
                 key = KbKey(" ", bl = ",", br = "."),
                 baseModifier = Modifier.weight(4f).fillMaxHeight(),
@@ -1483,7 +1613,7 @@ fun KeyboardKeysArea(
                 colors = colors,
                 fontScale = fontScale
             ) { t, letter -> typeText(t, letter) }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(kbHSpaceDp))
             Box(
                 Modifier.weight(0.9f).fillMaxHeight()
                     .then(kbChrome(false, colors))
@@ -1492,7 +1622,7 @@ fun KeyboardKeysArea(
             ) {
                 Text("←", color = colors.keyText, fontSize = (15f * fontScale).sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(kbHSpaceDp))
             Box(
                 Modifier.weight(0.9f).fillMaxHeight()
                     .then(kbChrome(false, colors))
@@ -1501,10 +1631,10 @@ fun KeyboardKeysArea(
             ) {
                 Text("→", color = colors.keyText, fontSize = (15f * fontScale).sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(kbHSpaceDp))
             if (page != 0) {
                 KbBackspaceKey(fontFamily, { kbFeedback(); onBackspace() }, Modifier.weight(1.4f).fillMaxHeight(), colors = colors, fontScale = fontScale)
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(kbHSpaceDp))
             }
             Box(
                 Modifier.weight(1.4f).fillMaxHeight()
@@ -1548,7 +1678,9 @@ fun FloatingKeyboard(
     onUndo: (() -> Unit)? = null,
     snippets: List<String> = emptyList(),
     onSnippet: ((String) -> Unit)? = null,
-    onSnippetRemove: ((String) -> Unit)? = null
+    onSnippetRemove: ((String) -> Unit)? = null,
+    glideOn: Boolean = true,
+    onToggleGlide: (() -> Unit)? = null
 ) {
     var offX by remember { mutableStateOf(initialOffX.dp) }
     var offY by remember { mutableStateOf(initialOffY.dp) }
@@ -1558,7 +1690,7 @@ fun FloatingKeyboard(
         val screenW = maxWidth
         val screenH = maxHeight
         val kbH = screenH * heightFraction.coerceIn(0.18f, 0.62f)
-        val colors = kbColorsFor(lightTheme)
+        val colors = kbColorsFor(lightTheme, ctx)
         Box(
             Modifier
                 .align(
@@ -1618,7 +1750,14 @@ fun FloatingKeyboard(
                     offX = (offX + (dx / density).dp).coerceIn(-maxX, maxX)
                     offY = (offY + (dy / density).dp).coerceIn(minY, 0.dp)
                 },
-                onDragEnd = { onMoved(offX.value, offY.value) }
+                onDragEnd = { onMoved(offX.value, offY.value) },
+                glideOn = glideOn,
+                onToggleGlide = onToggleGlide,
+                onNudge = { dir ->
+                    val ny = (offY - (dir * 28).dp).coerceIn(minY, 0.dp)
+                    offY = ny
+                    onMoved(offX.value, ny.value)
+                }
             )
         }
     }
@@ -1635,7 +1774,8 @@ private fun KbRow(
     fontScale: Float = 1f,
     onTyped: (String, Boolean) -> Unit
 ) {
-    Row(modifier.padding(vertical = 1.dp)) {
+    val kbVPad = (LocalContext.current.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getInt("kb_vspace", 2) / 2f).dp
+    Row(modifier.padding(vertical = kbVPad)) {
         KbRowKeys(
             keys, 1f, fontFamily, shifted, Modifier.fillMaxWidth(),
             glideSession = glideSession, colors = colors, fontScale = fontScale
@@ -1655,9 +1795,10 @@ private fun KbRowKeys(
     fontScale: Float = 1f,
     onTyped: (String, Boolean) -> Unit
 ) {
+    val kbHSpaceDp = LocalContext.current.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getInt("kb_hspace", 4).dp
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         keys.forEachIndexed { idx, key ->
-            if (idx > 0) Spacer(Modifier.width(4.dp))
+            if (idx > 0) Spacer(Modifier.width(kbHSpaceDp))
             KbKeyView(
                 key = key,
                 baseModifier = Modifier.weight(keyWeight).fillMaxHeight(),
@@ -1691,6 +1832,9 @@ private fun KbKeyView(
         key.main
     }
     val isLetterMain = key.main.length == 1 && key.main[0].isLetter()
+    val kbSwipeDistPx = with(LocalDensity.current) {
+        LocalContext.current.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getInt("kb_swipe_dist", 26).dp.toPx()
+    }
     var pressed by remember(key, displayMain) { mutableStateOf(false) }
     val typedState = rememberUpdatedState(onTyped)
     val swipeLeftState = rememberUpdatedState(onSwipeLeft)
@@ -1728,7 +1872,7 @@ private fun KbKeyView(
                             typedState.value(displayMain, isLetterMain)
                         } else if (glideSession?.active != true) {
                             // A glide gesture owns this drag: no corner char.
-                            val thr = 26.dp.toPx()
+                            val thr = kbSwipeDistPx
                             val leftSwipe = swipeLeftState.value
                             val rightSwipe = swipeRightState.value
                             when {
@@ -1808,6 +1952,12 @@ private fun KbBackspaceKey(
     colors: KbColors = KbDarkColors,
     fontScale: Float = 1f
 ) {
+    val kbCtx = LocalContext.current
+    val kbPrefs = remember(kbCtx) { kbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE) }
+    val repeatOnState = rememberUpdatedState(kbPrefs.getBoolean("kb_keyrepeat", true))
+    val repeatMsState = rememberUpdatedState(kbPrefs.getInt("kb_repeat_ms", 50).toLong().coerceIn(20L, 200L))
+    val longpressState = rememberUpdatedState(kbPrefs.getInt("kb_longpress_ms", 500).toLong())
+    val backCb = rememberUpdatedState(onBackspace)
     Box(
         modifier
             .then(kbChrome(false, colors))
@@ -1815,14 +1965,20 @@ private fun KbBackspaceKey(
                 awaitPointerEventScope {
                     while (true) {
                         val down = awaitPointerEvent()
-                        val pressed = down.changes.any { it.pressed && !it.previousPressed }
-                        if (!pressed) continue
-                        onBackspace()
+                        val pressedDown = down.changes.any { it.pressed && !it.previousPressed }
+                        if (!pressedDown) continue
+                        backCb.value()
                         val start = System.currentTimeMillis()
+                        val delayMs = (longpressState.value * 0.75).toLong().coerceAtLeast(200L)
+                        var lastRep = start
                         var released = false
                         while (!released) {
-                            val ev = withTimeoutOrNull(50) { awaitPointerEvent() }
-                            if (System.currentTimeMillis() - start > 380) onBackspace()
+                            val ev = withTimeoutOrNull(25) { awaitPointerEvent() }
+                            val nowMs = System.currentTimeMillis()
+                            if (repeatOnState.value && nowMs - start > delayMs && nowMs - lastRep >= repeatMsState.value) {
+                                backCb.value()
+                                lastRep = nowMs
+                            }
                             if (ev != null && ev.changes.any { it.previousPressed && !it.pressed }) released = true
                         }
                     }
