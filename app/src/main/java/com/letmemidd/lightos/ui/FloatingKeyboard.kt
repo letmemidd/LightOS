@@ -504,6 +504,40 @@ object KbSuggest {
         (DICT + " " + DICT2).split(' ').filter { it.isNotEmpty() }.distinct()
     }
 
+    // v1.6.0: companion English dictionary (common words).
+    // English typing gets completions/corrections too, and
+    // valid English words are treated as known so neither the
+    // correction chip nor silent auto-correct rewrites them
+    // into Indonesian near-neighbors.
+    private val DICT_EN: String = """the of and a an to in is you that it he was for on are as with his they i at be this have from or one had by word but not what all were we when your can said there use each which she do how their if will up other about out many then them these so some her would make like him into time has look two more write go see number no way could people my than first water been call who oil its now find long down day did get come made may part over new sound take only little work know place year live me back give most very after thing our just name good sentence man think say great where help through much before line right too mean old any same tell boy follow came want show also around form three small set put end does another well large must big even such because turn here why ask went men read need land different home us move try kind hand picture again change off play spell air away animal house point page letter mother answer found study still learn should world high every near add food between own below country plant last school father keep tree never start city earth eye light thought head under story saw left few while along might close something seem next hard open example begin life always those both paper together got group often run hello hi thanks thank please sorry welcome morning afternoon evening night today tomorrow yesterday soon later sometimes usually happy glad fine nice beautiful sad angry tired hungry ready sure alright okay yes yeah friend friends family love miss hope wish pray god bless amazing awesome perfect wonderful excellent best better pretty sweet dear honey baby darling phone address message messages text email mail internet online website computer keyboard screen download upload file files photo photos video music song game games app apps application password account user users profile camera settings update install language english indonesian money price cost free cheap expensive buy sell pay market shop store bank room kitchen door window table chair bed mobile car bus train road street town village days week month years hour hours minute minutes second seconds early late fast slow quick easy difficult simple important third young short low hot cold warm bad busy full empty heavy strong weak thirsty awake asleep alive dead sick healthy ill doctor hospital medicine bring send receive done seen knew known gone took taken gave given told asked seemed feel felt tried leave called become became meant kept let began helped talk talked turned started showed hear heard played ran moved lived believe believed hold held brought happen happened wrote sit sat stand stood lose lost paid meet met include included continue continued learned changed lead led understand understood watch watched followed stop stopped create created speak spoke allow allowed added spend spent grow grew opened walk walked win won offer offered remember remembered loved consider considered appear appeared bought wait waited serve served sent expect expected build built stay stayed fall fell reach reached remain remained seems appears tries wants needs feels becomes leaves puts means keeps begins helps talks turns starts shows hears plays runs moves lives believes holds brings happens writes sits stands loses pays meets includes sets learns changes leads understands watches follows stops creates speaks reads allows adds spends grows opens walks wins offers remembers loves considers buys waits serves die dies sends expects builds stays falls cut cuts reaches kill kills remains person woman women child children kid kids girl boys girls sister brother book books class teacher student students lesson lessons question questions answers problem problems exam exams homework words stories pictures songs movie movies videos phones computers keyboards screens emails names numbers addresses prices rice coffee tea milk sugar bread fruit fruits meat chicken fish egg eggs vegetable vegetables markets shops stores banks"""
+
+    private val WORDS_EN: List<String> by lazy {
+        DICT_EN.split(Regex("\\s+")).filter { it.isNotEmpty() }.distinct()
+    }
+
+    private val WORDS_EN_SET: Set<String> by lazy { WORDS_EN.toSet() }
+    private val WORDS_SET: Set<String> by lazy { WORDS.toSet() }
+
+    // v1.6.0: is the recent context more English than
+    // Indonesian? Counts the last 5 complete words that are
+    // known exclusively in one dictionary; ties/neutral
+    // context stays Indonesian-first.
+    fun isEnglishContext(textBefore: String): Boolean {
+        val words = textBefore.trim().split(Regex("\\s+"))
+            .map { it.filter { ch -> ch.isLetter() }.lowercase() }
+            .filter { it.length >= 2 }
+            .takeLast(5)
+        var en = 0
+        var id = 0
+        for (w in words) {
+            val inEn = w in WORDS_EN_SET
+            val inId = w in WORDS_SET
+            if (inEn && !inId) en++
+            else if (inId && !inEn) id++
+        }
+        return en > id
+    }
+
     /**
      * Built-in next-word pairs for very common collocations, so
      * prediction works from day one; learned pairs (passed in as
@@ -603,10 +637,44 @@ object KbSuggest {
     private fun capped(w: String, cap: Boolean): String =
         if (cap) w.replaceFirstChar { c -> c.uppercaseChar() } else w
 
+    // v1.6.0: built-in English next-word pairs (ranked below
+    // learned triples/pairs, above the frequent-word filler).
+    private val BUILTIN_NEXT_EN: Map<String, List<String>> = mapOf(
+        "the" to listOf("best", "same", "most", "first", "next", "new", "good"),
+        "i" to listOf("am", "have", "will", "think", "love", "want", "need"),
+        "you" to listOf("are", "have", "will", "can", "want", "need", "should"),
+        "thank" to listOf("you", "god"),
+        "thanks" to listOf("you"),
+        "good" to listOf("morning", "afternoon", "night", "luck", "job", "idea"),
+        "how" to listOf("are", "is", "do", "much", "many", "about"),
+        "what" to listOf("is", "are", "do", "you", "time"),
+        "this" to listOf("is", "isn", "was", "will"),
+        "that" to listOf("is", "was", "will", "would"),
+        "it" to listOf("is", "was", "will", "would", "seems"),
+        "we" to listOf("are", "have", "will", "can", "should"),
+        "they" to listOf("are", "have", "will", "can", "were"),
+        "he" to listOf("is", "was", "has", "will", "can"),
+        "she" to listOf("is", "was", "has", "will", "can"),
+        "my" to listOf("name", "friend", "family", "phone", "house", "school"),
+        "your" to listOf("name", "phone", "friend", "family", "help"),
+        "happy" to listOf("birthday", "to", "with"),
+        "see" to listOf("you", "it", "the"),
+        "let" to listOf("me", "us", "know"),
+        "will" to listOf("be", "have", "do", "come", "go"),
+        "can" to listOf("you", "we", "be", "do"),
+        "do" to listOf("you", "not", "it", "have"),
+        "have" to listOf("to", "a", "been", "good"),
+        "want" to listOf("to", "you", "it", "more"),
+        "need" to listOf("to", "you", "help", "more"),
+        "love" to listOf("you", "it", "to")
+    )
+
     fun isKnown(word: String, learned: List<String> = emptyList()): Boolean {
         val w = word.lowercase()
         if (w.length < 2) return false
         if (w in WORDS) return true
+        // v1.6.0: known English words are never corrected.
+        if (w in WORDS_EN_SET) return true
         return learned.any { it.lowercase() == w }
     }
 
@@ -643,7 +711,14 @@ object KbSuggest {
             // suggestions still appear after unknown words
             // (learned list is count-sorted by KbLearn).
             val frequent = learned.filter { it.length >= 3 }.take(5)
-            val nexts = (tri + bigrams[prev].orEmpty() + BUILTIN_NEXT[prev].orEmpty() + frequent)
+            // v1.6.0: collocations in the context's language
+            // first (English context -> English pairs first).
+            val builtin = if (isEnglishContext(text)) {
+                BUILTIN_NEXT_EN[prev].orEmpty() + BUILTIN_NEXT[prev].orEmpty()
+            } else {
+                BUILTIN_NEXT[prev].orEmpty() + BUILTIN_NEXT_EN[prev].orEmpty()
+            }
+            val nexts = (tri + bigrams[prev].orEmpty() + builtin + frequent)
                 .filter { it.length >= 2 }
                 .distinct()
             return nexts.take(3)
@@ -653,7 +728,13 @@ object KbSuggest {
         val cap = partial.first().isUpperCase()
         val learnedHits = learned
             .filter { it.length > lower.length && it.lowercase().startsWith(lower) }
-        val dictHits = WORDS.filter { it.length > lower.length && it.startsWith(lower) }
+        val idHits = WORDS.filter { it.length > lower.length && it.startsWith(lower) }
+        val enHits = WORDS_EN.filter { it.length > lower.length && it.startsWith(lower) }
+        // v1.6.0: rank dictionary hits by the language of the
+        // words before this partial (e.g. "say" after English
+        // words prefers English hits over Indonesian "saya").
+        val beforePartial = text.dropLast(partial.length)
+        val dictHits = if (isEnglishContext(beforePartial)) enHits + idHits else idHits + enHits
         val wordHits = (learnedHits + dictHits)
             .distinctBy { it.lowercase() }
             .map { capped(it, cap) }
@@ -666,7 +747,7 @@ object KbSuggest {
         if (partial.length >= 3) {
             val maxD = if (partial.length >= 6) 2 else 1
             val wordLower = wordHits.map { it.lowercase() }.toSet()
-            val corr = (learned + WORDS)
+            val corr = (learned + WORDS + WORDS_EN)
                 .filter { cand -> cand.length >= 3 && cand.first() == lower.first() && kotlin.math.abs(cand.length - lower.length) <= maxD }
                 .map { cand -> cand.lowercase() to editDistance(lower, cand.lowercase()) }
                 .filter { it.second in 1..maxD }
@@ -677,11 +758,14 @@ object KbSuggest {
                 .take(2)
             out.addAll(corr)
         }
-        out.addAll(emojiHits.take(2))
         // v1.3.4: the exact word being typed leads the chip row —
         // tapping it completes the word and saves it to the
         // learned dictionary (replaceSuggestion learns on tap).
-        return (listOf(partial) + out).distinctBy { it.lowercase() }.take(6)
+        // v1.6.0: reserve a guaranteed slot for emoji hits —
+        // bilingual completions/corrections otherwise push
+        // emoji out of the returned list entirely (test "sed").
+        val head = (listOf(partial) + out).distinctBy { it.lowercase() }
+        return (head.take(4) + emojiHits).distinctBy { it.lowercase() }.take(6)
     }
 
     private fun editDistance(a: String, b: String): Int {
@@ -720,6 +804,7 @@ object KbSuggest {
         }
         for (cand in learned) consider(cand.lowercase())
         for (cand in WORDS) consider(cand)
+        for (cand in WORDS_EN) consider(cand)
         val found = best ?: return null
         return capped(found, word.firstOrNull()?.isUpperCase() == true)
     }
@@ -749,6 +834,7 @@ object KbSuggest {
         }
         for (cand in learned) consider(cand)
         for (cand in WORDS) consider(cand)
+        for (cand in WORDS_EN) consider(cand)
         val found = best ?: return null
         if (tied) return null
         if (bestD == 2 && w.length < 7) return null
