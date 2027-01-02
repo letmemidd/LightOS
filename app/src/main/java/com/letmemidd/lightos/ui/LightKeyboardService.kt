@@ -283,6 +283,8 @@ class LightKeyboardService : InputMethodService() {
     private var learnedState: List<String> = emptyList()
     private var bigramsState: Map<String, List<String>> = emptyMap()
     private var trigramsState: Map<String, List<String>> = emptyMap()
+    private var phrasesState: Map<String, Int> = emptyMap()
+    private val recentLearnedWords = mutableListOf<String>()
     private var pendingCorr: String? = null
     private var pendingCorrLen = 0
     private var curWord = ""
@@ -346,6 +348,7 @@ class LightKeyboardService : InputMethodService() {
         learnedState = KbLearn.loadWords(this)
         bigramsState = KbLearn.loadBigrams(this)
         trigramsState = KbLearn.loadTrigrams(this)
+        phrasesState = KbLearn.loadPhrases(this)
         snippetsState = KbSnippets.load(this)
         glideOn = prefs.getBoolean("kb_glide", true)
         // v1.2.90: overlay-first migration. Floating (dummy 2dp input
@@ -669,12 +672,14 @@ class LightKeyboardService : InputMethodService() {
         learnedState = KbLearn.loadWords(this)
         bigramsState = KbLearn.loadBigrams(this)
         trigramsState = KbLearn.loadTrigrams(this)
+        phrasesState = KbLearn.loadPhrases(this)
         snippetsState = KbSnippets.load(this)
         pendingCorr = null
         // v1.10.0: clear the local tracker for the new field
         // (resetTracker below preserves it when the host
         // provides no extracted text).
         curWord = ""; prevWord = ""; prevPrevWord = ""
+        recentLearnedWords.clear()
         sentenceStart = true; lastChar = ' '
         refreshPreview()
         resetTracker()
@@ -1328,11 +1333,19 @@ class LightKeyboardService : InputMethodService() {
         if (prevWord.isNotBlank() && prevPrevWord.isNotBlank()) {
             KbLearn.recordTriple(this, prevPrevWord, prevWord, word)
         }
+        // v1.11.0: learn frequent phrases from the word stream.
+        val normWord = word.filter { it.isLetter() }
+        if (normWord.length >= 2) {
+            recentLearnedWords.add(normWord)
+            KbLearn.recordPhrasesEndingAt(this, recentLearnedWords.toList())
+            while (recentLearnedWords.size > 6) recentLearnedWords.removeAt(0)
+        }
         prevPrevWord = prevWord
         prevWord = word
         learnedState = KbLearn.loadWords(this)
         bigramsState = KbLearn.loadBigrams(this)
         trigramsState = KbLearn.loadTrigrams(this)
+        phrasesState = KbLearn.loadPhrases(this)
     }
 
     /** Undo the last captured deletion/correction (v1.2.69). */
@@ -1427,7 +1440,7 @@ class LightKeyboardService : InputMethodService() {
                         // instead of waiting for a chip tap. The
                         // typed word goes on the undo stack (↩ key
                         // restores it); the correction is learned.
-                        if (prefs.getBoolean("kb_autocorrect_auto", false)) {
+                        if (prefs.getBoolean("kb_autocorrect_auto", true)) {
                             autoCorr = KbSuggest.autocorrectAuto(word, learnedState)
                         }
                     }
@@ -1488,6 +1501,40 @@ class LightKeyboardService : InputMethodService() {
                     text[0].isLetter() && text[0].isLowerCase() && sentenceStartAtCursor(currentInputConnection)
                 ) {
                     ins = text.uppercase()
+                }
+                // v1.11.0: silent autocorrect also fires when
+                // punctuation ends the word (previously the
+                // typo was learned as-is and nothing corrected).
+                if (text.length == 1 && text[0] in ".!?,;:" && curWord.length >= 4 &&
+                    prefs.getBoolean("kb_autocorrect", true) &&
+                    prefs.getBoolean("kb_autocorrect_auto", true)) {
+                    val punctAuto = KbSuggest.autocorrectAuto(curWord, learnedState)
+                    if (punctAuto != null) {
+                        val icP = currentInputConnection
+                        var appliedP = false
+                        if (icP != null) {
+                            try {
+                                var outP = punctAuto
+                                if (sentenceStartAtCursor(icP, curWord.length)) {
+                                    outP = outP.replaceFirstChar { c -> if (c.isLowerCase()) c.uppercaseChar() else c }
+                                }
+                                if (icP.deleteSurroundingText(curWord.length, 0)) {
+                                    imeUndoStack.add(ImeUndo(1, curWord, outP.length + 1))
+                                    while (imeUndoStack.size > 20) imeUndoStack.removeAt(0)
+                                    icP.commitText(outP + text, 1)
+                                    appliedP = true
+                                }
+                            } catch (e: Exception) { }
+                        }
+                        if (appliedP) {
+                            learnWord(punctAuto)
+                            curWord = ""
+                            lastChar = text[0]
+                            sentenceStart = text[0] in ".!?"
+                            scheduleRefresh()
+                            return
+                        }
+                    }
                 }
                 if (!ins.all { it.isLetter() } && curWord.isNotEmpty()) learnWord(curWord)
                 commitText(ins)
@@ -2157,7 +2204,7 @@ class LightKeyboardService : InputMethodService() {
             hintText = hintState,
             cursorOffset = cursorState,
             suggestions = if (prefs.getBoolean("kb_suggest", true)) {
-                (listOfNotNull(pendingCorr) + KbSuggest.suggestionsFor(suggestionTextNow(), learnedState, bigramsState, trigramsState)).distinct().take(5)
+                (listOfNotNull(pendingCorr) + KbSuggest.suggestionsFor(suggestionTextNow(), learnedState, bigramsState, trigramsState, phrases = phrasesState)).distinct().take(5)
             } else emptyList(),
             snippets = snippetsState,
             voiceActive = voiceState,
