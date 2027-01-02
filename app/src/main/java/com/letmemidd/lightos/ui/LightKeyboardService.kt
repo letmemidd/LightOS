@@ -53,11 +53,30 @@ class LightKeyboardService : InputMethodService() {
     private var overlayAsked = false
     private var serviceDestroyed = false
     private var imeRequested = false
+    private var finishRestarting = false
+    private var hideReshowAttempts = 0
     private val delayedHide = Runnable {
         if (!imeRequested) {
-            imeLog("delayedHide FIRE")
-            wantFloating = false
-            hideFloating()
+            // v1.2.98 (from the user's lifecycle log): after a
+            // restart-style finish (fin=false) the launcher/IMMS
+            // sometimes never delivers the restarting startInput
+            // again — the IME window stays hidden and the popup
+            // used to die here ("appeared briefly, then gone").
+            // Nudge IMMS to show us again (this also rebinds the
+            // editor connection) a few times before truly hiding.
+            if (finishRestarting && floatView != null && hideReshowAttempts < 3) {
+                hideReshowAttempts++
+                imeLog("delayedHide -> requestShowSelf attempt " + hideReshowAttempts)
+                try {
+                    requestShowSelf(android.view.inputmethod.InputMethod.SHOW_FORCED)
+                } catch (ignored: Exception) { }
+                mainHandler.postDelayed(delayedHide, 1200)
+            } else {
+                imeLog("delayedHide FIRE")
+                wantFloating = false
+                hideReshowAttempts = 0
+                hideFloating()
+            }
         }
     }
     private val floatWatchdog = object : Runnable {
@@ -292,6 +311,8 @@ class LightKeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         imeRequested = true
         mainHandler.removeCallbacks(delayedHide)
+        finishRestarting = false
+        hideReshowAttempts = 0
         imeLog("startInput re=" + restarting + " cls=" + ((info?.inputType ?: 0) and android.view.inputmethod.EditorInfo.TYPE_MASK_CLASS))
         glideOn = prefs.getBoolean("kb_glide", true)
         learnedState = KbLearn.loadWords(this)
@@ -340,6 +361,7 @@ class LightKeyboardService : InputMethodService() {
         // made the keyboard flash and vanish when apps restart input
         // right after the first show; onWindowShown re-shows it if
         // the system hid the IME window in between.
+        finishRestarting = !finishingInput
         if (finishingInput) {
             // v1.2.95: bridge restart churn — many launchers fire
             // finish(true) right around a restart; hiding instantly
@@ -349,6 +371,14 @@ class LightKeyboardService : InputMethodService() {
             imeRequested = false
             mainHandler.removeCallbacks(delayedHide)
             mainHandler.postDelayed(delayedHide, 1200)
+        } else {
+            // v1.2.98: a restart is expected within milliseconds;
+            // if it does not arrive (user's log: it never arrived),
+            // the bridge nudges IMMS via requestShowSelf instead
+            // of hiding the popup. Short first delay = fast heal.
+            imeRequested = false
+            mainHandler.removeCallbacks(delayedHide)
+            mainHandler.postDelayed(delayedHide, 350)
         }
         imeLog("finishInput fin=" + finishingInput)
         super.onFinishInputView(finishingInput)
@@ -358,6 +388,8 @@ class LightKeyboardService : InputMethodService() {
         super.onWindowShown()
         imeRequested = true
         mainHandler.removeCallbacks(delayedHide)
+        finishRestarting = false
+        hideReshowAttempts = 0
         imeLog("windowShown")
         wantFloating = useFloating()
         ensureInputRoot()
@@ -372,7 +404,7 @@ class LightKeyboardService : InputMethodService() {
         imeRequested = false
         imeLog("windowHidden")
         mainHandler.removeCallbacks(delayedHide)
-        mainHandler.postDelayed(delayedHide, 1200)
+        mainHandler.postDelayed(delayedHide, if (finishRestarting) 350 else 1200)
         super.onWindowHidden()
     }
 
