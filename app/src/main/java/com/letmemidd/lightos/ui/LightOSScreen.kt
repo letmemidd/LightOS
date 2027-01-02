@@ -1149,6 +1149,7 @@ fun LightOSScreen() {
     var kbAutocorrect by remember { mutableStateOf(loadAsBool(ctx, "kb_autocorrect", true)) }
     var kbAutocorrectAuto by remember { mutableStateOf(loadAsBool(ctx, "kb_autocorrect_auto", true)) }
     var kbVoiceContinuous by remember { mutableStateOf(loadAsBool(ctx, "kb_voice_continuous", true)) }
+    var kbKeyPreview by remember { mutableStateOf(loadAsBool(ctx, "kb_key_preview", false)) }
     var kbGlide by remember { mutableStateOf(loadAsBool(ctx, "kb_glide", true)) }
     var kbSwipeDist by remember { mutableStateOf(loadAsInt(ctx, "kb_swipe_dist", 26)) }
     var kbSpaceSens by remember { mutableStateOf(loadAsInt(ctx, "kb_space_sens", 32)) }
@@ -4736,6 +4737,13 @@ fun LightOSScreen() {
                                                 kbVoiceContinuous = !kbVoiceContinuous
                                                 saveAsBool(ctx, "kb_voice_continuous", kbVoiceContinuous)
                                                 setStrip(if (kbVoiceContinuous) "Mic keyboard menyala lagi otomatis setelah tiap kalimat — bicara terus tanpa tap mic (tap mic untuk berhenti)" else "Diktasi sekali ucap seperti sebelumnya")
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Preview Tombol", if (kbKeyPreview) "Aktif" else "Mati", kbKeyPreview, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbKeyPreview = !kbKeyPreview
+                                                saveAsBool(ctx, "kb_key_preview", kbKeyPreview)
+                                                setStrip(if (kbKeyPreview) "Huruf tombol muncul besar di atas tombol selama ditekan (ketukan saja, bukan glide)" else "Preview tombol mati")
                                             }
                                         }
                                         item {
