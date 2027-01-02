@@ -55,6 +55,8 @@ class LightKeyboardService : InputMethodService() {
     private var imeRequested = false
     private var finishRestarting = false
     private var hideReshowAttempts = 0
+    private var lastHealAtMs = 0L
+    private var healChainCount = 0
     private val delayedHide: Runnable = Runnable {
         if (!imeRequested) {
             // v1.2.98 (from the user's lifecycle log): after a
@@ -64,13 +66,27 @@ class LightKeyboardService : InputMethodService() {
             // used to die here ("appeared briefly, then gone").
             // Nudge IMMS to show us again (this also rebinds the
             // editor connection) a few times before truly hiding.
-            if (finishRestarting && floatView != null && hideReshowAttempts < 3) {
+            val nowMs = SystemClock.elapsedRealtime()
+            val cooldownOk = nowMs - lastHealAtMs >= 4000L
+            if (finishRestarting && floatView != null && hideReshowAttempts < 3 && healChainCount < 6 && cooldownOk) {
                 hideReshowAttempts++
-                imeLog("delayedHide -> requestShowSelf attempt " + hideReshowAttempts)
+                healChainCount++
+                lastHealAtMs = nowMs
+                imeLog("delayedHide -> requestShowSelf attempt " + hideReshowAttempts + " chain=" + healChainCount)
                 try {
                     requestShowSelf(android.view.inputmethod.InputMethod.SHOW_FORCED)
                 } catch (ignored: Exception) { }
                 mainHandler.postDelayed(delayedHide, 1200)
+            } else if (finishRestarting && floatView != null) {
+                // v1.3.0: heal cooldown / attempts spent — keep the
+                // popup up silently. Churning window show/hide
+                // every ~0.5s (each requestShowSelf triggers
+                // another launcher restart) strobed the whole
+                // screen black on the user's device (their
+                // screen recording). Silent waits re-check after
+                // the cooldown; a real dismiss (fin=true) still
+                // reaches the FIRE branch below.
+                mainHandler.postDelayed(delayedHide, 1000)
             } else {
                 imeLog("delayedHide FIRE")
                 wantFloating = false
@@ -137,8 +153,11 @@ class LightKeyboardService : InputMethodService() {
             val lpNow = floatLp
             val fvNow = floatView
             if (lpNow != null && fvNow != null) {
-                lpNow.height = (resources.displayMetrics.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
-                wm?.updateViewLayout(fvNow, lpNow)
+                val newH = (resources.displayMetrics.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
+                if (lpNow.height != newH) {
+                    lpNow.height = newH
+                    wm?.updateViewLayout(fvNow, lpNow)
+                }
             }
         } catch (ignored: Exception) { }
     }
@@ -313,6 +332,10 @@ class LightKeyboardService : InputMethodService() {
         mainHandler.removeCallbacks(delayedHide)
         finishRestarting = false
         hideReshowAttempts = 0
+        if (!restarting) {
+            healChainCount = 0
+            lastHealAtMs = 0L
+        }
         imeLog("startInput re=" + restarting + " cls=" + ((info?.inputType ?: 0) and android.view.inputmethod.EditorInfo.TYPE_MASK_CLASS))
         glideOn = prefs.getBoolean("kb_glide", true)
         learnedState = KbLearn.loadWords(this)
@@ -342,8 +365,11 @@ class LightKeyboardService : InputMethodService() {
             val lpNow = floatLp
             val fvNow = floatView
             if (lpNow != null && fvNow != null) {
-                lpNow.height = (resources.displayMetrics.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
-                wm?.updateViewLayout(fvNow, lpNow)
+                val newH = (resources.displayMetrics.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
+                if (lpNow.height != newH) {
+                    lpNow.height = newH
+                    wm?.updateViewLayout(fvNow, lpNow)
+                }
             }
         } catch (ignored: Exception) { }
         wantFloating = useFloating()
@@ -1101,6 +1127,15 @@ class LightKeyboardService : InputMethodService() {
                 pushPadState()
             }
             override fun onToggleFloatMode() = toggleFloatMode()
+            override fun onHideKeyboard() {
+                imeLog("handleDoubleTap -> hide")
+                imeRequested = false
+                wantFloating = false
+                finishRestarting = false
+                mainHandler.removeCallbacks(delayedHide)
+                hideFloating()
+                try { requestHideSelf(0) } catch (ignored: Exception) { }
+            }
             override fun onDragFloat(dxPx: Float, dyPx: Float) {
                 if (floatView != null) {
                     moveFloatBy(dxPx, dyPx)
