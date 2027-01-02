@@ -68,7 +68,7 @@ class LightKeyboardService : InputMethodService() {
             // editor connection) a few times before truly hiding.
             val nowMs = SystemClock.elapsedRealtime()
             val cooldownOk = nowMs - lastHealAtMs >= 4000L
-            if (finishRestarting && floatView != null && hideReshowAttempts < 3 && healChainCount < 6 && cooldownOk) {
+            if (finishRestarting && hideReshowAttempts < 3 && healChainCount < 6 && cooldownOk) {
                 hideReshowAttempts++
                 healChainCount++
                 lastHealAtMs = nowMs
@@ -77,7 +77,7 @@ class LightKeyboardService : InputMethodService() {
                     requestShowSelf(android.view.inputmethod.InputMethod.SHOW_FORCED)
                 } catch (ignored: Exception) { }
                 mainHandler.postDelayed(delayedHide, 1200)
-            } else if (finishRestarting && floatView != null) {
+            } else if (finishRestarting) {
                 // v1.3.0: heal cooldown / attempts spent — keep the
                 // popup up silently. Churning window show/hide
                 // every ~0.5s (each requestShowSelf triggers
@@ -99,7 +99,7 @@ class LightKeyboardService : InputMethodService() {
         override fun run() {
             if (!wantFloating || serviceDestroyed) return
             val fv = floatView
-            if (fv != null && !fv.isAttachedToWindow) {
+            if (fv != null && !fv.isAttachedToWindow && !finishRestarting) {
                 imeLog("watchdog readd (detached)")
                 // Stale window (system/OEM removed it without a
                 // detach callback reaching us): clear and re-add.
@@ -107,6 +107,15 @@ class LightKeyboardService : InputMethodService() {
                 floatPad = null
                 floatLp = null
                 showFloating()
+            } else if (fv != null && !fv.isAttachedToWindow) {
+                // v1.3.1: same suppression as the detach listener —
+                // clear the stale ref and wait for windowShown
+                // instead of re-adding into a hidden IME window
+                // (the remove/re-add strobe).
+                imeLog("watchdog suppressed (restarting)")
+                floatView = null
+                floatPad = null
+                floatLp = null
             }
             mainHandler.removeCallbacks(this)
             mainHandler.postDelayed(this, 800)
@@ -534,11 +543,23 @@ class LightKeyboardService : InputMethodService() {
                 override fun onViewAttachedToWindow(v: View) { }
                 override fun onViewDetachedFromWindow(v: View) {
                     if (!serviceDestroyed && wantFloating && floatView === v) {
-                        imeLog("detachListener readd")
                         floatView = null
                         floatPad = null
                         floatLp = null
-                        scheduleFloatRetry()
+                        if (finishRestarting) {
+                            // v1.3.1: the IME window is hidden by a
+                            // restart cycle and the system/OEM
+                            // removed our overlay surface. Do NOT
+                            // re-add now — fighting the removal
+                            // every ~100ms strobed the whole screen
+                            // black in every app (user recordings).
+                            // The popup returns via showFloating on
+                            // the next windowShown/startInput.
+                            imeLog("detachListener suppressed (restarting)")
+                        } else {
+                            imeLog("detachListener readd")
+                            scheduleFloatRetry()
+                        }
                     }
                 }
             })
