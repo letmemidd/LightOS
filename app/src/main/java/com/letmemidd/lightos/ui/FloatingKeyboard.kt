@@ -1302,10 +1302,20 @@ fun KeyboardPad(
     val flatPreview = previewText.replace("\n", " ").trim()
     val shownBase = when {
         flatPreview.isEmpty() -> ""
-        // v1.3.5: shorter tail window + Start overflow below, so
-        // the last word always stays inside the preview box.
-        flatPreview.length > 48 -> "…" + flatPreview.takeLast(48)
-        else -> flatPreview
+        flatPreview.length <= 30 -> flatPreview
+        else -> {
+            // v1.3.5: show whole trailing words (last word always
+            // complete) within ~30 chars so the preview box
+            // always contains the last word.
+            val words = flatPreview.split(" ")
+            var tail = words.last()
+            var i = words.size - 2
+            while (i >= 0 && tail.length + 1 + words[i].length <= 30) {
+                tail = words[i] + " " + tail
+                i--
+            }
+            "…" + if (tail.length > 30) tail.takeLast(30) else tail
+        }
     }
     // v1.2.85 diagnostic: incoming-touch counter in the preview
     // (touches reaching this pad), mirrors the IME pad meter.
@@ -1421,7 +1431,7 @@ fun KeyboardPad(
                     if (shown.isEmpty()) {
                         Text("ketikan muncul di sini", color = colors.placeholderText, fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1)
                     } else {
-                        Text(shown, color = colors.previewText, fontSize = 12.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Start)
+                        Text(shown, color = colors.previewText, fontSize = 12.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Spacer(Modifier.width(6.dp))
