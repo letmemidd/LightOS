@@ -270,6 +270,11 @@ class LightKeyboardService : InputMethodService() {
     // pushed into it via pushPadState instead of Compose state).
     private var previewState = ""
     private var voiceState = false
+    // v1.8.0: continuous dictation — the user asked for the
+    // mic; keep re-listening after each segment until they
+    // tap it off (or input finishes / recognizer dies).
+    private var voiceContinuousWanted = false
+    private var voiceRetryCount = 0
     private var snippetsState: List<String> = emptyList()
     private val imeUndoStack = mutableListOf<ImeUndo>()
     private var learnedState: List<String> = emptyList()
@@ -1421,13 +1426,17 @@ class LightKeyboardService : InputMethodService() {
 
     private fun releaseRecognizer() {
         voiceState = false
+        voiceContinuousWanted = false
         try { recognizer?.stopListening() } catch (e: Exception) { }
         try { recognizer?.destroy() } catch (e: Exception) { }
         recognizer = null
     }
 
     private fun toggleVoice() {
-        if (voiceState) {
+        if (voiceState || voiceContinuousWanted) {
+            // v1.8.0: tapping the mic while continuous mode is
+            // between segments also stops it.
+            voiceContinuousWanted = false
             releaseRecognizer()
             scheduleRefresh()
             return
@@ -1438,6 +1447,12 @@ class LightKeyboardService : InputMethodService() {
             } catch (e: Exception) { }
             return
         }
+        voiceContinuousWanted = prefs.getBoolean("kb_voice_continuous", true)
+        voiceRetryCount = 0
+        startListeningOnce()
+    }
+
+    private fun startListeningOnce() {
         try {
             val rec = recognizer ?: SpeechRecognizer.createSpeechRecognizer(this).also { recognizer = it }
             rec.setRecognitionListener(object : RecognitionListener {
@@ -1450,12 +1465,38 @@ class LightKeyboardService : InputMethodService() {
                     voiceState = false
                     try { currentInputConnection?.finishComposingText() } catch (e: Exception) { }
                     scheduleRefresh()
+                    // v1.8.0: continuous dictation retries
+                    // transient errors (pause timeouts etc.) a
+                    // few times instead of stopping outright.
+                    val retryable = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                        error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                        error == SpeechRecognizer.ERROR_AUDIO ||
+                        error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
+                        error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                    if (voiceContinuousWanted &&
+                        prefs.getBoolean("kb_voice_continuous", true) &&
+                        retryable && voiceRetryCount < 5 && !serviceDestroyed) {
+                        voiceRetryCount++
+                        mainHandler.postDelayed({
+                            if (voiceContinuousWanted && !voiceState) startListeningOnce()
+                        }, 600)
+                    } else {
+                        voiceContinuousWanted = false
+                    }
                 }
                 override fun onResults(results: Bundle?) {
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                     voiceState = false
-                    if (text.isNotBlank()) typeInsert(KbSuggest.applySpokenPunctuation(text) + " ")
+                    if (text.isNotBlank()) {
+                        // v1.8.0: whole-segment spoken commands
+                        // ("hapus kata terakhir", "kirim", ...)
+                        // act instead of being inserted as text.
+                        if (!execVoiceCommand(text)) {
+                            typeInsert(KbSuggest.applySpokenPunctuation(text) + " ")
+                        }
+                    }
                     scheduleRefresh()
+                    maybeRestartContinuous()
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
                     val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
@@ -1477,6 +1518,76 @@ class LightKeyboardService : InputMethodService() {
             voiceState = false
             releaseRecognizer()
         }
+    }
+
+    // v1.8.0: after each dictated segment, listen again when
+    // continuous dictation is on — the user keeps speaking
+    // after a pause without tapping the mic again.
+    private fun maybeRestartContinuous() {
+        if (!voiceContinuousWanted || serviceDestroyed) return
+        if (!prefs.getBoolean("kb_voice_continuous", true)) return
+        if (currentInputConnection == null) return
+        voiceRetryCount = 0
+        mainHandler.postDelayed({
+            if (voiceContinuousWanted && !voiceState && !serviceDestroyed) {
+                startListeningOnce()
+            }
+        }, 300)
+    }
+
+    // v1.8.0: whole-segment voice commands. Returns true when
+    // the segment was a command (executed, not inserted).
+    private fun execVoiceCommand(raw: String): Boolean {
+        val cmd = raw.trim().lowercase().trimEnd('.', '!', '?', ',').trim()
+        val ic = currentInputConnection ?: return false
+        return when (cmd) {
+            "hapus kata terakhir", "hapus kata sebelumnya", "hapus kata",
+            "delete last word", "delete previous word" -> {
+                deleteBeforeCursorVoice(ic, lineOnly = false)
+            }
+            "hapus baris", "delete line" -> {
+                deleteBeforeCursorVoice(ic, lineOnly = true)
+            }
+            "kirim", "kirim pesan", "send", "send message" -> {
+                sendEnterExplicit()
+                true
+            }
+            else -> false
+        }
+    }
+
+    // Deletes the word (or current-line start) before the host
+    // cursor, from the extracted text; the deleted text goes
+    // on the undo stack so the undo key can restore it.
+    private fun deleteBeforeCursorVoice(
+        ic: android.view.inputmethod.InputConnection,
+        lineOnly: Boolean
+    ): Boolean {
+        var deleted = ""
+        try {
+            val req = ExtractedTextRequest().apply { token = (SystemClock.uptimeMillis() % 100000).toInt() }
+            val et = ic.getExtractedText(req, 0) ?: return false
+            val text = et.text ?: return false
+            val end = et.selectionStart.coerceIn(0, text.length)
+            var i = end
+            if (lineOnly) {
+                while (i > 0 && text[i - 1] != '\n') i--
+            } else {
+                while (i > 0 && text[i - 1] == ' ') i--
+                while (i > 0 && text[i - 1].isLetterOrDigit()) i--
+            }
+            if (i >= end) return true
+            deleted = text.substring(i, end)
+            if (!ic.deleteSurroundingText(end - i, 0)) return false
+        } catch (e: Exception) { return false }
+        if (deleted.isNotEmpty()) {
+            imeUndoStack.add(ImeUndo(0, deleted, 0))
+            while (imeUndoStack.size > 20) imeUndoStack.removeAt(0)
+        }
+        refreshPreview()
+        mainHandler.postDelayed({ resetTracker() }, 80)
+        scheduleRefresh()
+        return true
     }
 
     // ---- input actions ----
