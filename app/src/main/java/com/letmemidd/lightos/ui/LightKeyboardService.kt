@@ -404,7 +404,7 @@ class LightKeyboardService : InputMethodService() {
         imeRequested = false
         imeLog("windowHidden")
         mainHandler.removeCallbacks(delayedHide)
-        mainHandler.postDelayed(delayedHide, if (finishRestarting) 350 else 1200)
+        mainHandler.postDelayed(delayedHide, if (finishRestarting) 350L else 1200L)
         super.onWindowHidden()
     }
 
