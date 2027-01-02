@@ -108,6 +108,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.Slider
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -1145,6 +1147,7 @@ fun LightOSScreen() {
     var kbSysFloating by remember { mutableStateOf(loadAsBool(ctx, "kb_sys_floating", true)) }
     var kbPreview by remember { mutableStateOf(loadAsBool(ctx, "kb_preview", true)) }
     var kbAutocorrect by remember { mutableStateOf(loadAsBool(ctx, "kb_autocorrect", true)) }
+    var kbAutocorrectAuto by remember { mutableStateOf(loadAsBool(ctx, "kb_autocorrect_auto", false)) }
     var kbGlide by remember { mutableStateOf(loadAsBool(ctx, "kb_glide", true)) }
     var kbSwipeDist by remember { mutableStateOf(loadAsInt(ctx, "kb_swipe_dist", 26)) }
     var kbSpaceSens by remember { mutableStateOf(loadAsInt(ctx, "kb_space_sens", 32)) }
@@ -1173,6 +1176,13 @@ fun LightOSScreen() {
     var kbBorder by remember { mutableStateOf(loadAsFloat(ctx, "kb_border", 0.5f)) }
     var kbClipTtl by remember { mutableStateOf(loadAsInt(ctx, "kb_clip_ttl", 0)) }
     var kbLearnedWords by remember { mutableStateOf(KbLearn.loadWords(ctx)) }
+    // v1.5.0: learned-dictionary manager dialog state.
+    var kbDictOpen by remember { mutableStateOf(false) }
+    var kbDictQuery by remember { mutableStateOf("") }
+    var kbDictSortFreq by remember { mutableStateOf(true) }
+    var kbDictNewWord by remember { mutableStateOf("") }
+    var kbDictWords by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var kbDictClearArmed by remember { mutableStateOf(false) }
     var kbBigrams by remember { mutableStateOf(KbLearn.loadBigrams(ctx)) }
     var kbCurWord by remember { mutableStateOf("") }
     var kbPrevWord by remember { mutableStateOf("") }
@@ -4673,6 +4683,13 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
+                                            SettingsToggleRow("Koreksi Senyap", if (kbAutocorrectAuto) "Aktif" else "Mati", kbAutocorrectAuto, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbAutocorrectAuto = !kbAutocorrectAuto
+                                                saveAsBool(ctx, "kb_autocorrect_auto", kbAutocorrectAuto)
+                                                setStrip(if (kbAutocorrectAuto) "Kata salah yang yakin langsung dibetulkan saat spasi (urungkan dengan tombol undo ↩)" else "Koreksi senyap mati — koreksi hanya lewat chip")
+                                            }
+                                        }
+                                        item {
                                             SettingsToggleRow("Huruf Besar Otomatis", if (kbAutocap) "Aktif" else "Mati", kbAutocap, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 kbAutocap = !kbAutocap
                                                 saveAsBool(ctx, "kb_autocap", kbAutocap)
@@ -4998,6 +5015,101 @@ fun LightOSScreen() {
                                                 "Frasa cepat: " + kbSnippets.joinToString(" · ").ifEmpty { "(belum ada — tambahkan frasa lewat baris di atas; muncul sebagai chip di keyboard, tekan lama chip untuk menghapusnya)" },
                                                 settingsSp, appFont, pageW
                                             )
+                                        }
+                                        item {
+                                            SettingsToggleRow("Kelola Kata Terpelajar", "${kbLearnedWords.size} kata", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbDictWords = KbLearn.loadWordCounts(ctx)
+                                                kbDictClearArmed = false
+                                                kbDictOpen = true
+                                            }
+                                            if (kbDictOpen) {
+                                                val dictQ = kbDictQuery.trim().lowercase()
+                                                val dictFiltered = kbDictWords.entries.filter { dictQ.isEmpty() || it.key.contains(dictQ) }
+                                                val dictSorted = if (kbDictSortFreq) dictFiltered.sortedByDescending { it.value } else dictFiltered.sortedBy { it.key }
+                                                Dialog(onDismissRequest = { kbDictOpen = false }) {
+                                                    Card(Modifier.fillMaxWidth()) {
+                                                        Column(Modifier.padding(16.dp).height(560.dp)) {
+                                                            Text("Kelola Kata Terpelajar", fontSize = 17.sp, fontFamily = appFont, fontWeight = FontWeight.Bold)
+                                                            Spacer(Modifier.height(4.dp))
+                                                            Text("${kbDictWords.size} kata tersimpan — dihapus dari sini tidak akan muncul sebagai saran lagi.", fontSize = 12.sp, fontFamily = appFont)
+                                                            Spacer(Modifier.height(8.dp))
+                                                            OutlinedTextField(
+                                                                value = kbDictQuery,
+                                                                onValueChange = { kbDictQuery = it },
+                                                                label = { Text("Cari kata") },
+                                                                singleLine = true,
+                                                                modifier = Modifier.fillMaxWidth()
+                                                            )
+                                                            Spacer(Modifier.height(6.dp))
+                                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                                Text("${dictSorted.size} kata", fontSize = 12.sp, fontFamily = appFont, modifier = Modifier.weight(1f))
+                                                                TextButton(onClick = { kbDictSortFreq = !kbDictSortFreq }) {
+                                                                    Text(if (kbDictSortFreq) "Urut: Paling sering" else "Urut: A-Z", fontSize = 12.sp)
+                                                                }
+                                                            }
+                                                            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                                                                items(dictSorted.take(400)) { (word, count) ->
+                                                                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                                        Text(word, fontSize = 14.sp, fontFamily = appFont, modifier = Modifier.weight(1f))
+                                                                        Text("x$count", fontSize = 11.sp, fontFamily = appFont)
+                                                                        TextButton(onClick = {
+                                                                            KbLearn.removeWord(ctx, word)
+                                                                            kbDictWords = KbLearn.loadWordCounts(ctx)
+                                                                            kbLearnedWords = KbLearn.loadWords(ctx)
+                                                                        }) { Text("Hapus", fontSize = 12.sp) }
+                                                                    }
+                                                                }
+                                                            }
+                                                            if (dictSorted.size > 400) {
+                                                                Text("Menampilkan 400 pertama — persempit dengan pencarian.", fontSize = 11.sp, fontFamily = appFont)
+                                                            }
+                                                            Spacer(Modifier.height(6.dp))
+                                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                                OutlinedTextField(
+                                                                    value = kbDictNewWord,
+                                                                    onValueChange = { kbDictNewWord = it },
+                                                                    label = { Text("Kata baru") },
+                                                                    singleLine = true,
+                                                                    modifier = Modifier.weight(1f)
+                                                                )
+                                                                Spacer(Modifier.width(8.dp))
+                                                                Button(onClick = {
+                                                                    val nw = kbDictNewWord.trim().lowercase().filter { it.isLetter() }
+                                                                    if (nw.length >= 2) {
+                                                                        KbLearn.recordWord(ctx, nw)
+                                                                        kbDictNewWord = ""
+                                                                        kbDictWords = KbLearn.loadWordCounts(ctx)
+                                                                        kbLearnedWords = KbLearn.loadWords(ctx)
+                                                                        setStrip("Kata '$nw' ditambahkan ke kamus terpelajar")
+                                                                    } else {
+                                                                        setStrip("Kata minimal 2 huruf")
+                                                                    }
+                                                                }) { Text("Tambah") }
+                                                            }
+                                                            Spacer(Modifier.height(6.dp))
+                                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                                TextButton(onClick = {
+                                                                    if (!kbDictClearArmed) {
+                                                                        kbDictClearArmed = true
+                                                                    } else {
+                                                                        KbLearn.clearAll(ctx)
+                                                                        kbDictWords = emptyMap()
+                                                                        kbLearnedWords = emptyList()
+                                                                        kbBigrams = emptyMap()
+                                                                        kbTrigrams = emptyMap()
+                                                                        kbPrevWord = ""
+                                                                        kbDictClearArmed = false
+                                                                        kbDictOpen = false
+                                                                        setStrip("Semua kata terpelajar dihapus")
+                                                                    }
+                                                                }) { Text(if (kbDictClearArmed) "Tap lagi untuk yakin" else "Bersihkan Semua", fontSize = 12.sp) }
+                                                                Spacer(Modifier.weight(1f))
+                                                                TextButton(onClick = { kbDictOpen = false }) { Text("Tutup") }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                         item {
                                             SettingsToggleRow(

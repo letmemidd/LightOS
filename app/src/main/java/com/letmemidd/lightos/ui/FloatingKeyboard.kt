@@ -638,7 +638,12 @@ object KbSuggest {
             if (prev.length < 2) return emptyList()
             val prev2 = words.getOrNull(words.size - 2).orEmpty()
             val tri = if (prev2.length >= 2) trigrams["$prev2 $prev"].orEmpty() else emptyList()
-            val nexts = (tri + bigrams[prev].orEmpty() + BUILTIN_NEXT[prev].orEmpty())
+            // v1.5.0: when context gives few predictions, fill
+            // with the user's most frequent learned words so
+            // suggestions still appear after unknown words
+            // (learned list is count-sorted by KbLearn).
+            val frequent = learned.filter { it.length >= 3 }.take(5)
+            val nexts = (tri + bigrams[prev].orEmpty() + BUILTIN_NEXT[prev].orEmpty() + frequent)
                 .filter { it.length >= 2 }
                 .distinct()
             return nexts.take(3)
@@ -716,6 +721,37 @@ object KbSuggest {
         for (cand in learned) consider(cand.lowercase())
         for (cand in WORDS) consider(cand)
         val found = best ?: return null
+        return capped(found, word.firstOrNull()?.isUpperCase() == true)
+    }
+
+    /**
+     * v1.5.0: confident correction for silent auto-apply —
+     * stricter than the suggestion chip (autocorrect): same
+     * first letter, a UNIQUE candidate at the best distance,
+     * and distance 2 only for words of 7+ letters. Returns
+     * null when anything is ambiguous.
+     */
+    fun autocorrectAuto(word: String, learned: List<String> = emptyList()): String? {
+        val w = word.lowercase().filter { it.isLetter() }
+        if (w.length < 4 || isKnown(w, learned)) return null
+        val maxD = if (w.length >= 6) 2 else 1
+        var best: String? = null
+        var bestD = maxD + 1
+        var tied = false
+        fun consider(cand: String) {
+            val c = cand.lowercase()
+            if (c.length < 3 || c.firstOrNull() != w.firstOrNull()) return
+            if (kotlin.math.abs(c.length - w.length) > maxD) return
+            val d = editDistance(w, c)
+            if (d !in 1..maxD) return
+            if (d < bestD) { bestD = d; best = c; tied = false }
+            else if (d == bestD && best != c) tied = true
+        }
+        for (cand in learned) consider(cand)
+        for (cand in WORDS) consider(cand)
+        val found = best ?: return null
+        if (tied) return null
+        if (bestD == 2 && w.length < 7) return null
         return capped(found, word.firstOrNull()?.isUpperCase() == true)
     }
 
@@ -834,6 +870,24 @@ object KbLearn {
 
     fun loadWords(ctx: Context): List<String> =
         words(ctx).entries.sortedByDescending { it.value }.map { it.key }
+
+    // v1.5.0: word -> times-learned map for the dictionary
+    // manager UI in settings.
+    fun loadWordCounts(ctx: Context): Map<String, Int> = words(ctx).toMap()
+
+    // v1.5.0: forget one learned word (dictionary manager UI).
+    fun removeWord(ctx: Context, word: String): Boolean {
+        val w = norm(word)
+        val m = words(ctx)
+        if (m.remove(w) == null) return false
+        try {
+            val text = m.entries.sortedByDescending { it.value }
+                .joinToString("\n") { "${it.key}:${it.value}" }
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_WORDS, text).apply()
+        } catch (e: Exception) { }
+        return true
+    }
 
     fun recordWord(ctx: Context, word: String) {
         val w = norm(word)
