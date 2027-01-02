@@ -1148,6 +1148,7 @@ fun LightOSScreen() {
     var kbPreview by remember { mutableStateOf(loadAsBool(ctx, "kb_preview", true)) }
     var kbAutocorrect by remember { mutableStateOf(loadAsBool(ctx, "kb_autocorrect", true)) }
     var kbAutocorrectAuto by remember { mutableStateOf(loadAsBool(ctx, "kb_autocorrect_auto", true)) }
+    var kbVoiceContinuous by remember { mutableStateOf(loadAsBool(ctx, "kb_voice_continuous", true)) }
     var kbGlide by remember { mutableStateOf(loadAsBool(ctx, "kb_glide", true)) }
     var kbSwipeDist by remember { mutableStateOf(loadAsInt(ctx, "kb_swipe_dist", 26)) }
     var kbSpaceSens by remember { mutableStateOf(loadAsInt(ctx, "kb_space_sens", 32)) }
@@ -4690,6 +4691,13 @@ fun LightOSScreen() {
                                                 kbAutocorrectAuto = !kbAutocorrectAuto
                                                 saveAsBool(ctx, "kb_autocorrect_auto", kbAutocorrectAuto)
                                                 setStrip(if (kbAutocorrectAuto) "Kata salah yang yakin langsung dibetulkan saat spasi (urungkan dengan tombol undo ↩)" else "Koreksi senyap mati — koreksi hanya lewat chip")
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Diktasi Berkelanjutan", if (kbVoiceContinuous) "Aktif" else "Mati", kbVoiceContinuous, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbVoiceContinuous = !kbVoiceContinuous
+                                                saveAsBool(ctx, "kb_voice_continuous", kbVoiceContinuous)
+                                                setStrip(if (kbVoiceContinuous) "Mic keyboard menyala lagi otomatis setelah tiap kalimat — bicara terus tanpa tap mic (tap mic untuk berhenti)" else "Diktasi sekali ucap seperti sebelumnya")
                                             }
                                         }
                                         item {
