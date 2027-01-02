@@ -1199,6 +1199,8 @@ fun LightOSScreen() {
     var kbAutocap by remember { mutableStateOf(loadAsBool(ctx, "kb_autocap", true)) }
     var kbOneHand by remember { mutableStateOf(loadAsInt(ctx, "kb_onehand", 0)) }
     var kbTrigrams by remember { mutableStateOf(KbLearn.loadTrigrams(ctx)) }
+    var kbPhrases by remember { mutableStateOf(KbLearn.loadPhrases(ctx)) }
+    var kbRecentWords by remember { mutableStateOf<List<String>>(emptyList()) }
     var kbPendingCorr by remember { mutableStateOf<String?>(null) }
     var kbPendingCorrLen by remember { mutableStateOf(0) }
     var kbPrevPrevWord by remember { mutableStateOf("") }
@@ -1401,11 +1403,18 @@ fun LightOSScreen() {
         if (kbPrevWord.isNotBlank() && kbPrevPrevWord.isNotBlank()) {
             KbLearn.recordTriple(ctx, kbPrevPrevWord, kbPrevWord, w)
         }
+        val normW = w.filter { it.isLetter() }
+        if (normW.length >= 2) {
+            val rec = (kbRecentWords + normW).takeLast(6)
+            kbRecentWords = rec
+            KbLearn.recordPhrasesEndingAt(ctx, rec)
+        }
         kbPrevPrevWord = kbPrevWord
         kbPrevWord = w
         kbLearnedWords = KbLearn.loadWords(ctx)
         kbBigrams = KbLearn.loadBigrams(ctx)
         kbTrigrams = KbLearn.loadTrigrams(ctx)
+        kbPhrases = KbLearn.loadPhrases(ctx)
     }
 
     fun kbTypeInsert(t: String) {
@@ -1421,21 +1430,42 @@ fun LightOSScreen() {
                 // Safe autocorrect: offer as a chip, never rewrite silently.
                 kbPendingCorr = null
                 val word = kbCurWord
-                if (word.isNotEmpty()) {
-                    if (kbAutocorrect && word.length >= 4) {
-                        val corr = KbSuggest.autocorrect(word, kbLearnedWords)
-                        if (corr != null) {
-                            kbPendingCorr = corr
-                            kbPendingCorrLen = word.length
-                        }
-                    }
-                    kbLearnWord(word)
+                // v1.11.0: silent autocorrect parity with the
+                // IME pad (the Koreksi Senyap toggle previously
+                // did nothing in the in-app pad).
+                var silentCorr: String? = null
+                if (word.isNotEmpty() && kbAutocorrectAuto && word.length >= 4) {
+                    silentCorr = KbSuggest.autocorrectAuto(word, kbLearnedWords)
                 }
-                kbSentenceStart = kbLastChar in ".!?"
-                val nb = before + " "
-                kbSetText(nb + after, nb.length)
-                kbLastChar = ' '
-                kbCurWord = ""
+                if (silentCorr != null) {
+                    kbPushUndo()
+                    var outCorr = silentCorr
+                    if (KbSuggest.isSentenceStart(before.dropLast(word.length))) {
+                        outCorr = outCorr.replaceFirstChar { c -> if (c.isLowerCase()) c.uppercaseChar() else c }
+                    }
+                    val nb = before.dropLast(word.length) + outCorr + " "
+                    kbSetText(nb + after, nb.length)
+                    kbLearnWord(outCorr)
+                    kbSentenceStart = false
+                    kbLastChar = ' '
+                    kbCurWord = ""
+                } else {
+                    if (word.isNotEmpty()) {
+                        if (kbAutocorrect && word.length >= 4) {
+                            val corr = KbSuggest.autocorrect(word, kbLearnedWords)
+                            if (corr != null) {
+                                kbPendingCorr = corr
+                                kbPendingCorrLen = word.length
+                            }
+                        }
+                        kbLearnWord(word)
+                    }
+                    kbSentenceStart = kbLastChar in ".!?"
+                    val nb = before + " "
+                    kbSetText(nb + after, nb.length)
+                    kbLastChar = ' '
+                    kbCurWord = ""
+                }
             }
             t.contains(" ") -> {
                 kbPendingCorr = null
@@ -6379,7 +6409,7 @@ fun LightOSScreen() {
                 )
                 val kbPrefixNow = aiInput.text.substring(0, aiInput.selection.min)
                 val kbSuggestionsNow = (listOfNotNull(kbPendingCorr) +
-                    KbSuggest.suggestionsFor(kbPrefixNow, kbLearnedWords, kbBigrams, kbTrigrams))
+                    KbSuggest.suggestionsFor(kbPrefixNow, kbLearnedWords, kbBigrams, kbTrigrams, phrases = kbPhrases))
                     .distinct().take(5)
                 if (kbVisible && (view == LpView.AiFull || view == LpView.Agent)) {
                     FloatingKeyboard(

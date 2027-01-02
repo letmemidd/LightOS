@@ -2,7 +2,9 @@ package com.letmemidd.lightos.ui
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -15,6 +17,7 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.text.TextUtils
+import android.text.style.ReplacementSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -30,6 +33,47 @@ import androidx.compose.ui.graphics.toArgb
 import com.letmemidd.lightos.R
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/**
+ * v1.11.0: blinking preview cursor drawn at the insertion
+ * point with ZERO advance width, at the preview font size.
+ * The old glyph span occupied width, so every blink shifted
+ * the following text right/left — it read as a space appearing
+ * and disappearing after the cursor. Here the text layout is
+ * identical in both blink phases; only the bar is drawn.
+ */
+private class ZeroWidthCursorSpan(
+    private val color: Int,
+    private val textSizePx: Float
+) : ReplacementSpan() {
+    override fun getSize(
+        paint: Paint, text: CharSequence, start: Int, end: Int,
+        fm: Paint.FontMetricsInt?
+    ): Int {
+        if (fm != null) {
+            val m = paint.fontMetrics
+            fm.top = m.top.toInt()
+            fm.ascent = m.ascent.toInt()
+            fm.descent = m.descent.toInt()
+            fm.bottom = m.bottom.toInt()
+            fm.leading = m.leading.toInt()
+        }
+        return 0
+    }
+
+    override fun draw(
+        canvas: Canvas, text: CharSequence, start: Int, end: Int,
+        x: Float, top: Int, y: Int, bottom: Int, paint: Paint
+    ) {
+        val oldColor = paint.color
+        val oldSize = paint.textSize
+        paint.color = color
+        paint.textSize = textSizePx
+        canvas.drawText(text, start, end, x, y.toFloat(), paint)
+        paint.color = oldColor
+        paint.textSize = oldSize
+    }
+}
 
 /**
  * Host callbacks for the system-IME keyboard (v1.2.81). All input
@@ -831,17 +875,14 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             // boundary (a lone "…" line read as an empty box).
             if (winStart > 0 && !multiline && shownRaw.isNotEmpty()) sb.append("…")
             sb.append(shownRaw.substring(0, at))
-            // v1.7.1: blink by showing/hiding the glyph itself.
-            // A transparent glyph left a blank gap right after
-            // the cursor (looked like a space); removed, there
-            // is never anything after the cursor but the text.
+            // v1.11.0: zero-width cursor at full font size —
+            // blinking toggles only the drawn bar, never the
+            // text layout, so no phantom "space" appears or
+            // vanishes after the cursor in either phase.
             if (cursorVisible) {
                 sb.append(
                     "▏",
-                    arrayOf<Any>(
-                        android.text.style.ForegroundColorSpan(cPrevText),
-                        android.text.style.RelativeSizeSpan(0.8f)
-                    ),
+                    ZeroWidthCursorSpan(cPrevText, previewTv.textSize),
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                 )
             }

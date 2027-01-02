@@ -706,7 +706,8 @@ object KbSuggest {
         learned: List<String> = emptyList(),
         bigrams: Map<String, List<String>> = emptyMap(),
         trigrams: Map<String, List<String>> = emptyMap(),
-        cursor: Int = -1
+        cursor: Int = -1,
+        phrases: Map<String, Int> = emptyMap()
     ): List<String> {
         val effectiveText = textBeforeCursor(text, cursor)
         val partial = currentPartial(effectiveText)
@@ -734,7 +735,10 @@ object KbSuggest {
             } else {
                 BUILTIN_NEXT[prev].orEmpty() + BUILTIN_NEXT_EN[prev].orEmpty()
             }
-            val nexts = (tri + bigrams[prev].orEmpty() + builtin + frequent)
+            // v1.11.0: frequent-phrase continuations lead
+            // (multi-word remainders from learned phrases).
+            val phraseNexts = phraseContinuations(words, phrases)
+            val nexts = (phraseNexts + tri + bigrams[prev].orEmpty() + builtin + frequent)
                 .filter { it.length >= 2 }
                 .distinct()
             return nexts.take(3)
@@ -751,7 +755,21 @@ object KbSuggest {
         // words prefers English hits over Indonesian "saya").
         val beforePartial = effectiveText.dropLast(partial.length)
         val dictHits = if (isEnglishContext(beforePartial)) enHits + idHits else idHits + enHits
-        val wordHits = (learnedHits + dictHits)
+        // v1.11.0: context-aware completions first — candidates
+        // that follow the previous word(s) in learned pairs/
+        // triples, and frequent-phrase completions, outrank
+        // generic dictionary prefix hits.
+        val contextWords = beforePartial.lowercase().split(Regex("\\s+"))
+            .map { it.filter { ch -> ch.isLetter() } }
+            .filter { it.isNotEmpty() }
+        val prevForPartial = contextWords.lastOrNull().orEmpty()
+        val prev2ForPartial = contextWords.getOrNull(contextWords.size - 2).orEmpty()
+        val triHits = if (prev2ForPartial.length >= 2) trigrams["$prev2ForPartial $prevForPartial"].orEmpty() else emptyList()
+        val contextHits = (triHits + bigrams[prevForPartial].orEmpty())
+            .filter { it.length >= lower.length && it.lowercase().startsWith(lower) }
+            .map { capped(it.lowercase(), cap) }
+        val phraseHits = phraseCompletions(contextWords, lower, phrases).map { capped(it, cap) }
+        val wordHits = (phraseHits + contextHits + learnedHits + dictHits)
             .distinctBy { it.lowercase() }
             .map { capped(it, cap) }
         val emojiHits = emojiFor(lower)
@@ -784,6 +802,67 @@ object KbSuggest {
         return (head.take(4) + emojiHits).distinctBy { it.lowercase() }.take(6)
     }
 
+    // v1.11.0: multi-word remainders of frequent learned
+    // phrases. Continuations: phrases whose first k words
+    // equal the last k context words -> the rest of the
+    // phrase. Completions: phrases continuing the context
+    // whose next word starts with the partial -> that word
+    // plus any following phrase words.
+    private fun phraseContinuations(
+        contextWords: List<String>,
+        phrases: Map<String, Int>,
+        limit: Int = 3
+    ): List<String> {
+        if (phrases.isEmpty() || contextWords.isEmpty()) return emptyList()
+        val out = mutableListOf<String>()
+        for (k in minOf(4, contextWords.size) downTo 1) {
+            val prefix = contextWords.takeLast(k)
+            val cands = phrases.entries.mapNotNull { (phrase, count) ->
+                val pw = phrase.split(' ')
+                if (pw.size > k && pw.subList(0, k) == prefix) {
+                    pw.drop(k).joinToString(" ") to count
+                } else null
+            }.sortedWith(
+                compareByDescending<Pair<String, Int>> { it.second }
+                    .thenBy { it.first.split(' ').size }
+                    .thenBy { it.first }
+            )
+            for ((rem, _) in cands) {
+                if (rem.isNotBlank() && rem !in out) out.add(rem)
+                if (out.size >= limit) return out
+            }
+        }
+        return out
+    }
+
+    private fun phraseCompletions(
+        contextWords: List<String>,
+        partialLower: String,
+        phrases: Map<String, Int>,
+        limit: Int = 2
+    ): List<String> {
+        if (phrases.isEmpty()) return emptyList()
+        val out = mutableListOf<String>()
+        for (k in minOf(3, contextWords.size) downTo 0) {
+            val suffix = if (k == 0) emptyList() else contextWords.takeLast(k)
+            val cands = phrases.entries.mapNotNull { (phrase, count) ->
+                val pw = phrase.split(' ')
+                if (pw.size > k && pw.subList(0, k) == suffix && pw[k].startsWith(partialLower)) {
+                    pw.drop(k).joinToString(" ") to count
+                } else null
+            }.sortedWith(
+                compareByDescending<Pair<String, Int>> { it.second }
+                    .thenBy { it.first.split(' ').size }
+                    .thenBy { it.first }
+            )
+            for ((rem, _) in cands) {
+                if (rem.isNotBlank() && rem !in out) out.add(rem)
+                if (out.size >= limit) return out
+            }
+        }
+        return out
+    }
+
     private fun editDistance(a: String, b: String): Int {
         if (a == b) return 0
         var prevRow = IntArray(b.length + 1) { it }
@@ -812,15 +891,25 @@ object KbSuggest {
         val maxD = if (w.length >= 6) 2 else 1
         var best: String? = null
         var bestD = maxD + 1
-        fun consider(cand: String) {
-            if (cand.length < 3) return
-            if (kotlin.math.abs(cand.length - w.length) > maxD) return
-            val d = editDistance(w, cand)
-            if (d in 1..maxD && d < bestD) { bestD = d; best = cand }
+        fun consider(cand: String, sameFirstOnly: Boolean) {
+            val c = cand.lowercase()
+            if (c.length < 3) return
+            if (sameFirstOnly && c.firstOrNull() != w.firstOrNull()) return
+            if (kotlin.math.abs(c.length - w.length) > maxD) return
+            val d = editDistance(w, c)
+            if (d in 1..maxD && d < bestD) { bestD = d; best = c }
         }
-        for (cand in learned) consider(cand.lowercase())
-        for (cand in WORDS) consider(cand)
-        for (cand in WORDS_EN) consider(cand)
+        // v1.11.0: same-first-letter candidates win ties over
+        // dictionary order (learned words still considered
+        // first); any-first-letter is only a fallback pass.
+        for (cand in learned) consider(cand, true)
+        for (cand in WORDS) consider(cand, true)
+        for (cand in WORDS_EN) consider(cand, true)
+        if (best == null) {
+            for (cand in learned) consider(cand, false)
+            for (cand in WORDS) consider(cand, false)
+            for (cand in WORDS_EN) consider(cand, false)
+        }
         val found = best ?: return null
         return capped(found, word.firstOrNull()?.isUpperCase() == true)
     }
@@ -969,13 +1058,16 @@ object KbLearn {
     private const val KEY_WORDS = "kb_words_v1"
     private const val KEY_PAIRS = "kb_pairs_v1"
     private const val KEY_TRIPLES = "kb_triples_v1"
+    private const val KEY_PHRASES = "kb_phrases_v1"
     private const val MAX_WORDS = 3000
     private const val MAX_PAIRS = 4000
     private const val MAX_TRIPLES = 4000
+    private const val MAX_PHRASES = 2000
 
     private var wordsCache: MutableMap<String, Int>? = null
     private var pairsCache: MutableMap<String, Int>? = null
     private var triplesCache: MutableMap<String, Int>? = null
+    private var phrasesCache: MutableMap<String, Int>? = null
 
     private fun norm(s: String): String = s.lowercase().filter { it.isLetter() }
 
@@ -1062,15 +1154,17 @@ object KbLearn {
         wordsCache = null
         pairsCache = null
         triplesCache = null
+        phrasesCache = null
     }
 
     fun clearAll(ctx: Context) {
         wordsCache = mutableMapOf()
         pairsCache = mutableMapOf()
         triplesCache = mutableMapOf()
+        phrasesCache = mutableMapOf()
         try {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .remove(KEY_WORDS).remove(KEY_PAIRS).remove(KEY_TRIPLES).apply()
+                .remove(KEY_WORDS).remove(KEY_PAIRS).remove(KEY_TRIPLES).remove(KEY_PHRASES).apply()
         } catch (e: Exception) { }
     }
 
@@ -1124,6 +1218,57 @@ object KbLearn {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString(KEY_TRIPLES, text).apply()
             if (m.size > MAX_TRIPLES) {
+                val keep = top.map { it.key }.toSet()
+                m.keys.retainAll(keep)
+            }
+        } catch (e: Exception) { }
+    }
+
+    // v1.11.0: frequent phrases (2-4 word sequences the user
+    // actually typed, counted). Stored as "w1 w2 ...:count"
+    // lines; offered by KbSuggest as completions/continuations.
+    private fun phrases(ctx: Context): MutableMap<String, Int> {
+        phrasesCache?.let { return it }
+        val m = mutableMapOf<String, Int>()
+        try {
+            val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_PHRASES, "") ?: ""
+            for (line in raw.split('\n')) {
+                val idx = line.lastIndexOf(':')
+                if (idx > 0) {
+                    val phrase = line.substring(0, idx).trim()
+                    val c = line.substring(idx + 1).toIntOrNull() ?: 1
+                    if (phrase.isNotBlank()) m[phrase] = c
+                }
+            }
+        } catch (e: Exception) { }
+        phrasesCache = m
+        return m
+    }
+
+    fun loadPhrases(ctx: Context): Map<String, Int> = phrases(ctx).toMap()
+
+    /** Count every 2-4 gram ENDING at the last word of [recent]. */
+    fun recordPhrasesEndingAt(ctx: Context, recent: List<String>) {
+        val words = recent.map { norm(it) }.filter { it.length >= 2 }
+        if (words.size < 2) return
+        val m = phrases(ctx)
+        var changed = false
+        val maxN = if (words.size < 4) words.size else 4
+        for (n in 2..maxN) {
+            val gram = words.takeLast(n)
+            if (gram.distinct().size < 2) continue
+            val key = gram.joinToString(" ")
+            m[key] = (m[key] ?: 0) + 1
+            changed = true
+        }
+        if (!changed) return
+        try {
+            val top = m.entries.sortedByDescending { it.value }.take(MAX_PHRASES)
+            val text = top.joinToString("\n") { "${it.key}:${it.value}" }
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_PHRASES, text).apply()
+            if (m.size > MAX_PHRASES) {
                 val keep = top.map { it.key }.toSet()
                 m.keys.retainAll(keep)
             }
@@ -1680,7 +1825,7 @@ fun KeyboardPad(
     }
     val shownWithCursor = buildAnnotatedString {
         append(shown)
-        if (cursorBlinkOn) withStyle(SpanStyle(color = colors.previewText, fontSize = 10.sp)) { append("▏") }
+        if (cursorBlinkOn) withStyle(SpanStyle(color = colors.previewText, fontSize = 12.sp)) { append("▏") }
     }
     Box(modifier.then(Modifier.pointerInput(Unit) {
         awaitPointerEventScope {
