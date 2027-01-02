@@ -69,6 +69,13 @@ class LightKeyboardService : InputMethodService() {
     private var miniView: View? = null
     private var miniLp: WindowManager.LayoutParams? = null
     private var minimized = false
+    // v1.3.7: signature of the field the keyboard was last
+    // shown for (package|fieldId|fieldName|inputType). While
+    // minimized, arriving input for a DIFFERENT field means
+    // the user went to type somewhere else -> auto-restore.
+    // A same-field restart (the MIUI churn seen in logs)
+    // keeps the same signature and stays minimized.
+    private var lastEditorKey = ""
     private var miniDetaches = 0
     private var cursorState = -1
     private val delayedHide: Runnable = Runnable {
@@ -470,10 +477,27 @@ class LightKeyboardService : InputMethodService() {
         hintState = info?.hintText?.toString().orEmpty()
     }
 
+    private fun editorKeyOf(info: android.view.inputmethod.EditorInfo?): String {
+        if (info == null) return ""
+        return info.packageName.orEmpty() + "|" + info.fieldId + "|" +
+            info.fieldName.orEmpty() + "|" + info.inputType
+    }
+
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         imeRequested = true
         mainHandler.removeCallbacks(delayedHide)
+        // v1.3.7: while minimized, input arriving for a NEW
+        // field (the user tapped another text box / switched
+        // app to type) brings the keyboard back on its own —
+        // no need to hunt for the mini button. Same-field
+        // restarts compare equal and stay minimized.
+        val editorKeyNow = editorKeyOf(info)
+        if (minimized && editorKeyNow.isNotEmpty() && editorKeyNow != lastEditorKey) {
+            imeLog("auto-restore mini (new field)")
+            restoreFromMini()
+        }
+        if (editorKeyNow.isNotEmpty()) lastEditorKey = editorKeyNow
         // v1.3.2: a heal-caused fresh start (re=false right after
         // our requestShowSelf, attempts>0) must NOT reset the heal
         // chain — that reset defeated the cooldown (user log:
@@ -786,15 +810,17 @@ class LightKeyboardService : InputMethodService() {
         if (!Settings.canDrawOverlays(this)) return
         try {
             val dm = resources.displayMetrics
-            val sizePx = (40 * dm.density).toInt().coerceAtLeast(1)
+            // v1.3.7: 36dp — the same size as the floating
+            // agent bubble (FloatingAiService), as requested.
+            val sizePx = (36 * dm.density).toInt().coerceAtLeast(1)
             val tv = android.widget.TextView(this).apply {
                 text = "⌨"
-                textSize = 20f
+                textSize = 18f
                 gravity = Gravity.CENTER
                 setTextColor(android.graphics.Color.WHITE)
                 background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                    cornerRadius = sizePx / 3f
+                    cornerRadius = sizePx / 2f
                     setColor(android.graphics.Color.argb(225, 0, 0, 0))
                     setStroke((1.5f * dm.density).toInt().coerceAtLeast(1), android.graphics.Color.argb(160, 255, 255, 255))
                 }
