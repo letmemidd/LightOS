@@ -808,7 +808,7 @@ class LightKeyboardService : InputMethodService() {
                 x = (prefs.getFloat("kb_ime_off_x", 0f) * dm.density).toInt()
                 y = (prefs.getFloat("kb_ime_off_y", 0f) * dm.density).toInt()
             }
-            tv.setOnTouchListener(object : android.view.OnTouchListener {
+            tv.setOnTouchListener(object : View.OnTouchListener {
                 private var downRawX = 0f
                 private var downRawY = 0f
                 private var lastRawX = 0f
