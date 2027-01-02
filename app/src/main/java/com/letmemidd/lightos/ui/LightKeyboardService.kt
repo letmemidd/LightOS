@@ -51,6 +51,7 @@ class LightKeyboardService : InputMethodService() {
     private var wantFloating = false
     private var pendingInitialPage = 0
     private var overlayAsked = false
+    private var serviceDestroyed = false
     private val floatRetry = Runnable {
         if (wantFloating && floatView == null && useFloating()) showFloating()
     }
@@ -140,7 +141,12 @@ class LightKeyboardService : InputMethodService() {
     private fun density(): Float = resources.displayMetrics.density
 
     override fun onCreateInputView(): View {
-        val view: View = if (useFloating()) {
+        // v1.2.94: use the dummy root only when the overlay popup
+        // can actually be shown. Otherwise start with the docked
+        // root directly — swapping dummy<->docked on every
+        // activation (old ensureInputRoot + fallback combo) made
+        // the keyboard flash, vanish and shift the screen behind.
+        val view: View = if (useFloating() && Settings.canDrawOverlays(this)) {
             rootIsDummy = true
             dummyView()
         } else {
@@ -171,12 +177,18 @@ class LightKeyboardService : InputMethodService() {
     private fun ensureInputRoot() {
         val floating = useFloating()
         if (floating && !rootIsDummy) {
-            try {
-                val d = dummyView()
-                createdInputView = d
-                setInputView(d)
-                rootIsDummy = true
-            } catch (ignored: Exception) { }
+            // v1.2.94: swap to the dummy root only once the overlay
+            // popup is permitted. While permission is missing, keep
+            // the docked root stable instead of toggling roots on
+            // every activation (the flash/vanish/shift cycle).
+            if (Settings.canDrawOverlays(this)) {
+                try {
+                    val d = dummyView()
+                    createdInputView = d
+                    setInputView(d)
+                    rootIsDummy = true
+                } catch (ignored: Exception) { }
+            }
         } else if (!floating && rootIsDummy) {
             try { setInputView(makeDockedRoot()) } catch (ignored: Exception) { }
         }
@@ -218,6 +230,7 @@ class LightKeyboardService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        serviceDestroyed = true
         hideFloating()
         super.onDestroy()
     }
@@ -337,9 +350,11 @@ class LightKeyboardService : InputMethodService() {
                 scheduleFloatRetry()
             } else {
                 // Asked before and still denied: keep typing usable
-                // this session via the docked input view. Next
-                // activation retries the overlay first
-                // (ensureInputRoot swaps back to the dummy root).
+                // via the docked input view, kept stable while
+                // permission is missing (v1.2.94 — no dummy/docked
+                // root swapping per activation). Once permission is
+                // granted, ensureInputRoot swaps to the dummy root
+                // and the overlay popup takes over.
                 dockedSessionFallback()
             }
             return
@@ -370,6 +385,24 @@ class LightKeyboardService : InputMethodService() {
             floatView = view
             floatPad = view
             floatLp = lp
+            // v1.2.94: if the system/OEM removes the overlay window
+            // underneath us, notice and re-add it instead of leaving
+            // a stale floatView that blocks every future show
+            // ("appeared, then gone for good"). Intentional hides
+            // null floatView before removeView (and clear
+            // wantFloating / set serviceDestroyed), so they never
+            // trigger a resurrect.
+            view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) { }
+                override fun onViewDetachedFromWindow(v: View) {
+                    if (!serviceDestroyed && wantFloating && floatView === v) {
+                        floatView = null
+                        floatPad = null
+                        floatLp = null
+                        scheduleFloatRetry()
+                    }
+                }
+            })
             view.setFloatingChrome(true)
             try { view.resetForInput(pendingInitialPage) } catch (ignored: Exception) { }
             floatAttempts = 0
@@ -882,6 +915,9 @@ class LightKeyboardService : InputMethodService() {
 
     private fun detachDockedToFloat(accDy: Float) {
         try {
+            // v1.2.94: without overlay permission the popup cannot
+            // detach; stay docked instead of swapping roots mid-drag.
+            if (!Settings.canDrawOverlays(this)) return
             prefs.edit().putBoolean("kb_sys_floating", true).commit()
             if (!rootIsDummy) {
                 try {
