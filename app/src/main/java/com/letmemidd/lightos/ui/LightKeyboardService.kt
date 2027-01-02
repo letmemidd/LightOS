@@ -70,6 +70,11 @@ class LightKeyboardService : InputMethodService() {
     private var floatMoveQueued = false
     private var miniView: View? = null
     private var miniLp: WindowManager.LayoutParams? = null
+    // v1.11.1: idle-shrunk state of the mini button + timer.
+    private var miniIdleShrunk = false
+    private val miniIdleRunnable = Runnable {
+        if (minimized && miniView != null) applyMiniSize(false)
+    }
     private var minimized = false
     private var minimizedAtMs = 0L
     // v1.3.7: signature of the field the keyboard was last
@@ -996,18 +1001,52 @@ class LightKeyboardService : InputMethodService() {
     // floating keyboard-glyph button (tap restores, drag moves
     // it). The 2dp dummy IME window stays shown throughout, so
     // the input connection survives minimizing.
+    // v1.11.1: mini button sizes — normal 28dp (smaller than
+    // the old 36dp), idle 20dp after 4s without touching it.
+    // Touching it (down) restores the normal size at once.
+    private fun applyMiniSize(normal: Boolean) {
+        val v = miniView as? android.widget.TextView ?: return
+        val lp = miniLp ?: return
+        if (normal && !miniIdleShrunk) return
+        if (!normal && miniIdleShrunk) return
+        val sz = ((if (normal) 28 else 20) * density()).toInt().coerceAtLeast(1)
+        lp.width = sz
+        lp.height = sz
+        v.textSize = if (normal) 14f else 10f
+        v.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = sz / 2f
+            setColor(android.graphics.Color.argb(if (normal) 225 else 165, 0, 0, 0))
+            setStroke(
+                ((if (normal) 1.5f else 1f) * density()).toInt().coerceAtLeast(1),
+                android.graphics.Color.argb(160, 255, 255, 255)
+            )
+        }
+        miniIdleShrunk = !normal
+        try { wm?.updateViewLayout(v, lp) } catch (e: Exception) { }
+    }
+
+    private fun scheduleMiniIdle() {
+        mainHandler.removeCallbacks(miniIdleRunnable)
+        mainHandler.postDelayed(miniIdleRunnable, 4000L)
+    }
+
+    private fun cancelMiniIdle() {
+        mainHandler.removeCallbacks(miniIdleRunnable)
+    }
+
     private fun showMiniOverlay() {
         if (miniView != null || !minimized) return
         val manager = wm ?: return
         if (!Settings.canDrawOverlays(this)) return
         try {
             val dm = resources.displayMetrics
-            // v1.3.7: 36dp — the same size as the floating
-            // agent bubble (FloatingAiService), as requested.
-            val sizePx = (36 * dm.density).toInt().coerceAtLeast(1)
+            // v1.3.7: 36dp (agent-bubble size). v1.11.1:
+            // smaller — 28dp normal, shrinking to 20dp idle.
+            val sizePx = (28 * dm.density).toInt().coerceAtLeast(1)
             val tv = android.widget.TextView(this).apply {
                 text = "⌨"
-                textSize = 18f
+                textSize = 14f
                 gravity = Gravity.CENTER
                 setTextColor(android.graphics.Color.WHITE)
                 background = android.graphics.drawable.GradientDrawable().apply {
@@ -1028,7 +1067,7 @@ class LightKeyboardService : InputMethodService() {
                 // right side of the screen (a stored 0 offset
                 // means it was never dragged from center).
                 x = if (prefs.getFloat("kb_ime_off_x", 0f) == 0f) {
-                    (dm.widthPixels * 0.38f).toInt()
+                    (dm.widthPixels * 0.40f).toInt()
                 } else {
                     (prefs.getFloat("kb_ime_off_x", 0f) * dm.density).toInt()
                 }
@@ -1050,6 +1089,10 @@ class LightKeyboardService : InputMethodService() {
                             downRawX = ev.rawX; downRawY = ev.rawY
                             lastRawX = ev.rawX; lastRawY = ev.rawY
                             draggingMini = false
+                            // v1.11.1: touching an idle-shrunk
+                            // mini button expands it immediately.
+                            cancelMiniIdle()
+                            if (miniIdleShrunk) applyMiniSize(true)
                             true
                         }
                         android.view.MotionEvent.ACTION_MOVE -> {
@@ -1059,7 +1102,12 @@ class LightKeyboardService : InputMethodService() {
                             true
                         }
                         android.view.MotionEvent.ACTION_UP -> {
-                            if (draggingMini) persistMiniOffset() else restoreFromMini()
+                            if (draggingMini) {
+                                persistMiniOffset()
+                                // v1.11.1: idle clock restarts
+                                // after a drag ends.
+                                scheduleMiniIdle()
+                            } else restoreFromMini()
                             true
                         }
                         else -> true
@@ -1072,6 +1120,8 @@ class LightKeyboardService : InputMethodService() {
                     if (!serviceDestroyed && minimized && miniView === v) {
                         miniView = null
                         miniLp = null
+                        cancelMiniIdle()
+                        miniIdleShrunk = false
                         miniDetaches++
                         imeLog("mini detached x" + miniDetaches)
                         if (miniDetaches <= 3 && imeRequested && !finishRestarting) {
@@ -1091,6 +1141,8 @@ class LightKeyboardService : InputMethodService() {
             manager.addView(tv, lp)
             miniView = tv
             miniLp = lp
+            miniIdleShrunk = false
+            scheduleMiniIdle()
             imeLog("mini shown")
         } catch (e: Exception) {
             imeLog("mini EX " + e.javaClass.simpleName)
@@ -1102,6 +1154,8 @@ class LightKeyboardService : InputMethodService() {
         val v = miniView ?: return
         miniView = null
         miniLp = null
+        cancelMiniIdle()
+        miniIdleShrunk = false
         miniTargetReady = false
         try { wm?.removeView(v) } catch (e: Exception) { }
     }
