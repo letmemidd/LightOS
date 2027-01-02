@@ -1302,7 +1302,9 @@ fun KeyboardPad(
     val flatPreview = previewText.replace("\n", " ").trim()
     val shownBase = when {
         flatPreview.isEmpty() -> ""
-        flatPreview.length > 64 -> "…" + flatPreview.takeLast(64)
+        // v1.3.5: shorter tail window + Start overflow below, so
+        // the last word always stays inside the preview box.
+        flatPreview.length > 48 -> "…" + flatPreview.takeLast(48)
         else -> flatPreview
     }
     // v1.2.85 diagnostic: incoming-touch counter in the preview
@@ -1419,7 +1421,7 @@ fun KeyboardPad(
                     if (shown.isEmpty()) {
                         Text("ketikan muncul di sini", color = colors.placeholderText, fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1)
                     } else {
-                        Text(shown, color = colors.previewText, fontSize = 12.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(shown, color = colors.previewText, fontSize = 12.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Start)
                     }
                 }
                 Spacer(Modifier.width(6.dp))

@@ -1167,6 +1167,8 @@ fun LightOSScreen() {
     var kbHMargin by remember { mutableStateOf(loadAsInt(ctx, "kb_hmargin", 0)) }
     var kbVSpace by remember { mutableStateOf(loadAsInt(ctx, "kb_vspace", 2)) }
     var kbHSpace by remember { mutableStateOf(loadAsInt(ctx, "kb_hspace", 4)) }
+    var kbKeyW by remember { mutableStateOf(loadAsFloat(ctx, "kb_key_w", 1f)) }
+    var kbKeyLen by remember { mutableStateOf(loadAsFloat(ctx, "kb_key_len", 1f)) }
     var kbRadius by remember { mutableStateOf(loadAsInt(ctx, "kb_radius", 8)) }
     var kbBorder by remember { mutableStateOf(loadAsFloat(ctx, "kb_border", 0.5f)) }
     var kbClipTtl by remember { mutableStateOf(loadAsInt(ctx, "kb_clip_ttl", 0)) }
@@ -4905,23 +4907,47 @@ fun LightOSScreen() {
                                                 }
                                         }
                                         item {
-                                                val opts = listOf(0 to "0 dp", 2 to "2 dp", 4 to "4 dp", 8 to "8 dp")
-                                                val idx = opts.indexOfFirst { it.first == kbVSpace }.let { if (it < 0) 1 else it }
-                                                SettingsToggleRow("Spasi Vertikal Tombol", opts[idx].second, kbVSpace != 2, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                        val next = opts[(idx + 1) % opts.size]
-                                                        kbVSpace = next.first
-                                                        saveAsInt(ctx, "kb_vspace", next.first)
-                                                        setStrip("Spasi vertikal tombol: " + next.second)
+                                                Column(Modifier.fillMaxWidth().padding(horizontal = settingsPad)) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text("Lebar Tombol", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.weight(1f))
+                                                        Text("${(kbKeyW * 100).toInt()}%", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont)
+                                                    }
+                                                    Slider(
+                                                        value = kbKeyW,
+                                                        onValueChange = { v ->
+                                                            kbKeyW = v.coerceIn(0.5f, 1.5f)
+                                                            saveAsFloat(ctx, "kb_key_w", kbKeyW)
+                                                            kbHSpace = (((1.5f - kbKeyW) * 8f) + 0.5f).toInt().coerceIn(0, 8)
+                                                            saveAsInt(ctx, "kb_hspace", kbHSpace)
+                                                        },
+                                                        onValueChangeFinished = {
+                                                            setStrip("Lebar tombol: ${(kbKeyW * 100).toInt()}% (tombol makin lebar, celah makin sempit)")
+                                                        },
+                                                        valueRange = 0.5f..1.5f,
+                                                        steps = 9
+                                                    )
                                                 }
                                         }
                                         item {
-                                                val opts = listOf(0 to "0 dp", 4 to "4 dp", 8 to "8 dp")
-                                                val idx = opts.indexOfFirst { it.first == kbHSpace }.let { if (it < 0) 1 else it }
-                                                SettingsToggleRow("Spasi Horizontal Tombol", opts[idx].second, kbHSpace != 4, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                        val next = opts[(idx + 1) % opts.size]
-                                                        kbHSpace = next.first
-                                                        saveAsInt(ctx, "kb_hspace", next.first)
-                                                        setStrip("Spasi horizontal tombol: " + next.second)
+                                                Column(Modifier.fillMaxWidth().padding(horizontal = settingsPad)) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text("Panjang Tombol", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.weight(1f))
+                                                        Text("${(kbKeyLen * 100).toInt()}%", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont)
+                                                    }
+                                                    Slider(
+                                                        value = kbKeyLen,
+                                                        onValueChange = { v ->
+                                                            kbKeyLen = v.coerceIn(0.5f, 1.5f)
+                                                            saveAsFloat(ctx, "kb_key_len", kbKeyLen)
+                                                            kbVSpace = (((1.5f - kbKeyLen) * 4f) + 0.5f).toInt().coerceIn(0, 8)
+                                                            saveAsInt(ctx, "kb_vspace", kbVSpace)
+                                                        },
+                                                        onValueChangeFinished = {
+                                                            setStrip("Panjang tombol: ${(kbKeyLen * 100).toInt()}% (tombol makin panjang, celah vertikal makin sempit)")
+                                                        },
+                                                        valueRange = 0.5f..1.5f,
+                                                        steps = 9
+                                                    )
                                                 }
                                         }
                                         item {

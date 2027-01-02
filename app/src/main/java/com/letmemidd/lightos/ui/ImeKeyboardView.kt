@@ -422,6 +422,15 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             } else bottomMarginPx.toInt()
             contentCol.setPadding(hMarginPx.toInt(), dp(2), hMarginPx.toInt(), bottomPadPx)
         }
+        // v1.3.5: key-width slider also drives the side padding
+        // of the keys column (wider keys -> padding shrinks to
+        // 0; narrower -> up to 36dp). At 100% this is the old 3dp.
+        if (::keysCol.isInitialized) {
+            val wScale = p.getFloat("kb_key_w", 1f).coerceIn(0.5f, 1.5f)
+            val sideDp = ((1f - wScale) * 36f + 3f).coerceIn(0f, 36f)
+            val sidePx = (sideDp * density).toInt()
+            keysCol.setPadding(sidePx, 0, sidePx, 0)
+        }
         for (iv in iconViews) iv.setColorFilter(cHandle)
         if (::minimizeGlyph.isInitialized) minimizeGlyph.setTextColor(cHandle)
         if (::previewTv.isInitialized) {
@@ -568,7 +577,10 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             }
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             setSingleLine(true)
-            ellipsize = TextUtils.TruncateAt.END
+            // v1.3.5: clip from the START so the end of the line
+            // (last word / cursor) stays visible instead of
+            // being ellipsized away.
+            ellipsize = TextUtils.TruncateAt.START
             textSize = 12f
             setPadding(dp(8), 0, dp(8), 0)
             background = previewDrawable()
@@ -642,9 +654,16 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private fun refreshPreviewText() {
         if (!::previewTv.isInitialized) return
         val raw = (curState?.previewText ?: "").replace("\n", " ").trim()
-        val shownRaw = if (raw.length > 64) raw.takeLast(64) else raw
-        val shownStart = raw.length - shownRaw.length
-        val shown = if (raw.length > 64) "…" + shownRaw else shownRaw
+        // v1.3.5: the visible window always ENDS at the cursor
+        // (normally the end of the text), so it always contains
+        // the last typed/current word — long fields scroll
+        // instead of hiding the newest word off the right edge.
+        val cursorPos0 = curState?.cursorOffset ?: -1
+        val winEnd = if (cursorPos0 in 0..raw.length && cursorPos0 < raw.length) cursorPos0 else raw.length
+        val winStart = (winEnd - 48).coerceAtLeast(0)
+        val shownRaw = raw.substring(winStart, winEnd)
+        val shownStart = winStart
+        val shown = if (winStart > 0) "…" + shownRaw else shownRaw
         if (shown.isEmpty()) {
             // v1.3.3: while the target field is empty, the
             // preview mirrors that field's own placeholder text
@@ -665,7 +684,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                 val at = (cursorPos - shownStart).coerceIn(0, shownRaw.length)
                 shownRaw.substring(0, at) + "▍" + shownRaw.substring(at)
             } else shownRaw
-            previewTv.text = if (raw.length > 64) "…" + withCursor else withCursor
+            previewTv.text = if (shownStart > 0) "…" + withCursor else withCursor
             previewTv.setTextColor(cPrevText)
         }
     }
