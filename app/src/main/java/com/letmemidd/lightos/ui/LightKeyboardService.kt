@@ -25,12 +25,13 @@ import android.view.WindowManager
  * System keyboard (v1.2.64): LightOS as a regular Android IME, so it
  * can be enabled in system settings and chosen as the default
  * keyboard for every app. Two modes share the app's keyboard settings:
- *  - Floating (optional): the IME's own input view is a 2dp strip and
- *    the real keyboard lives in a TYPE_INPUT_METHOD floating window
- *    anchored at the bottom, draggable via its ✥ handle.
- *  - Docked (default, like a standard Android keyboard): the pad is
- *    the input view itself, pinned to the bottom;
- *    dragging the handle vertically resizes it.
+ *  - Floating (default): the IME's own input view is a 2dp dummy
+ *    strip and the real keyboard lives in a TYPE_INPUT_METHOD
+ *    floating window anchored at the bottom, draggable via its
+ *    ✥ handle. The target screen never shifts or pans.
+ *  - Docked (optional toggle): the pad is the input view itself,
+ *    pinned to the bottom (like a standard Android keyboard);
+ *    dragging the handle detaches it back into floating.
  */
 class LightKeyboardService : InputMethodService() {
 
@@ -45,11 +46,15 @@ class LightKeyboardService : InputMethodService() {
     private var wm: WindowManager? = null
     private var floatView: ImeKeyboardView? = null
     private var floatLp: WindowManager.LayoutParams? = null
-    private var floatRetries = 0
+    private var floatAttempts = 0
+    private var wantFloating = false
+    private var pendingInitialPage = 0
+    private val floatRetry = Runnable {
+        if (wantFloating && floatView == null && useFloating()) showFloating()
+    }
     private var dockPad: ImeKeyboardView? = null
     private var floatPad: ImeKeyboardView? = null
     private var rootIsDummy = false
-    private var floatingFailed = false
     private var dockDragAccum = 0f
     private var createdInputView: View? = null
     private var glideOn = true
@@ -117,7 +122,7 @@ class LightKeyboardService : InputMethodService() {
     // touch counter stays in the pad to verify on device.
     // Docked remains one handle-tap / settings toggle away.
     private fun useFloating(): Boolean =
-        !floatingFailed && prefs.getBoolean("kb_sys_floating", true)
+        prefs.getBoolean("kb_sys_floating", true)
 
     private fun heightFraction(): Float = kbHeightFraction(this)
 
@@ -224,6 +229,7 @@ class LightKeyboardService : InputMethodService() {
             android.view.inputmethod.EditorInfo.TYPE_CLASS_DATETIME -> 1
             else -> 0
         }
+        pendingInitialPage = initialPage
         try { dockPad?.resetForInput(initialPage) } catch (ignored: Exception) { }
         try { floatPad?.resetForInput(initialPage) } catch (ignored: Exception) { }
         // v1.2.83: re-apply the height from prefs on every show.
@@ -239,7 +245,9 @@ class LightKeyboardService : InputMethodService() {
                 wm?.updateViewLayout(fvNow, lpNow)
             }
         } catch (ignored: Exception) { }
-        if (useFloating()) showFloating()
+        wantFloating = useFloating()
+        floatAttempts = 0
+        if (wantFloating) showFloating()
         if (prefs.getBoolean("kb_hide_physical", false) && hasPhysicalKeyboard()) {
             try { requestHideSelf(0) } catch (ignored: Exception) { }
         }
@@ -247,11 +255,28 @@ class LightKeyboardService : InputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        hideFloating()
+        // finishingInput=false means input is restarting for a new
+        // editor: keep the floating pad up (v1.2.92). Hiding it here
+        // made the keyboard flash and vanish when apps restart input
+        // right after the first show; onWindowShown re-shows it if
+        // the system hid the IME window in between.
+        if (finishingInput) {
+            wantFloating = false
+            hideFloating()
+        }
         super.onFinishInputView(finishingInput)
     }
 
+    override fun onWindowShown() {
+        super.onWindowShown()
+        wantFloating = useFloating()
+        ensureInputRoot()
+        if (wantFloating) showFloating()
+        pushPadState()
+    }
+
     override fun onWindowHidden() {
+        wantFloating = false
         hideFloating()
         super.onWindowHidden()
     }
@@ -260,7 +285,6 @@ class LightKeyboardService : InputMethodService() {
     private fun toggleFloatMode() {
         val target = !prefs.getBoolean("kb_sys_floating", true)
         prefs.edit().putBoolean("kb_sys_floating", target).commit()
-        floatingFailed = false
         if (target) {
             if (!rootIsDummy) {
                 try {
@@ -270,8 +294,10 @@ class LightKeyboardService : InputMethodService() {
                     rootIsDummy = true
                 } catch (ignored: Exception) { }
             }
-            if (floatView == null && !floatingFailed) showFloating()
+            wantFloating = true
+            if (floatView == null) showFloating()
         } else {
+            wantFloating = false
             hideFloating()
             try { setInputView(makeDockedRoot()) } catch (ignored: Exception) { }
         }
@@ -282,31 +308,27 @@ class LightKeyboardService : InputMethodService() {
         if (floatView != null) return
         val manager = wm ?: return
         try {
+            // v1.2.80: a TYPE_INPUT_METHOD window without a valid IME
+            // token may render but never receive touches on some OEMs.
+            // v1.2.92: the token only exists once the IME window is
+            // attached (onWindowShown / shortly after first show).
+            // The old code retried 5x120ms from onStartInputView and
+            // then permanently fell back to the docked input view,
+            // which shifts the target screen. Instead, keep retrying
+            // while the IME is wanted visible; the 2dp dummy input
+            // view stays in the IME window the whole time, so the
+            // screen behind never moves.
+            val imeToken = window?.window?.decorView?.windowToken ?: createdInputView?.windowToken
+            if (imeToken == null) {
+                scheduleFloatRetry()
+                return
+            }
             val dm = resources.displayMetrics
             val fullW = (dm.widthPixels - 16 * dm.density).toInt().coerceAtLeast(1)
             val oneHandMode = prefs.getInt("kb_onehand", 0)
             val widthPx = if (oneHandMode != 0) (fullW * 0.72f).toInt().coerceAtLeast(1) else fullW
             val heightPx = (dm.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
             val view = makePad()
-            // v1.2.80: a TYPE_INPUT_METHOD window without a valid IME
-            // token may render but never receive touches on some OEMs
-            // (keyboard visible, keys dead). Require the token and fall
-            // back to docked when it is missing.
-            val imeToken = window?.window?.decorView?.windowToken ?: createdInputView?.windowToken
-            if (imeToken == null) {
-                // The IME window may not be attached yet on first
-                // show; retry briefly before the docked fallback.
-                if (floatRetries < 5 && useFloating()) {
-                    floatRetries++
-                    mainHandler.postDelayed({ if (floatView == null) showFloating() }, 120)
-                    return
-                }
-                floatRetries = 0
-                floatingFailed = true
-                try { setInputView(makeDockedRoot()) } catch (ignored: Exception) { }
-                return
-            }
-            floatRetries = 0
             val lp = WindowManager.LayoutParams(
                 widthPx, heightPx,
                 WindowManager.LayoutParams.TYPE_INPUT_METHOD,
@@ -327,15 +349,27 @@ class LightKeyboardService : InputMethodService() {
             floatPad = view
             floatLp = lp
             view.setFloatingChrome(true)
+            try { view.resetForInput(pendingInitialPage) } catch (ignored: Exception) { }
+            floatAttempts = 0
+            pushPadState()
         } catch (e: Exception) {
-            // Some OEMs reject IME-token windows; fall back to docked.
-            floatingFailed = true
-            try { setInputView(makeDockedRoot()) } catch (ignored: Exception) { }
+            // Stale token / OEM rejection: retry with a fresh token
+            // on the next tick instead of dropping to docked mode.
+            scheduleFloatRetry()
         }
     }
 
+    private fun scheduleFloatRetry() {
+        if (!wantFloating || floatView != null) return
+        if (floatAttempts >= 100) return
+        floatAttempts++
+        mainHandler.removeCallbacks(floatRetry)
+        mainHandler.postDelayed(floatRetry, 100)
+    }
+
     private fun hideFloating() {
-        floatRetries = 0
+        floatAttempts = 0
+        mainHandler.removeCallbacks(floatRetry)
         releaseRecognizer()
         val view = floatView ?: return
         floatView = null
@@ -811,7 +845,6 @@ class LightKeyboardService : InputMethodService() {
     private fun detachDockedToFloat(accDy: Float) {
         try {
             prefs.edit().putBoolean("kb_sys_floating", true).commit()
-            floatingFailed = false
             if (!rootIsDummy) {
                 try {
                     val d = dummyView()
@@ -820,6 +853,7 @@ class LightKeyboardService : InputMethodService() {
                     rootIsDummy = true
                 } catch (ignored: Exception) { }
             }
+            wantFloating = true
             if (floatView == null) showFloating()
             if (floatLp != null && floatView != null) moveFloatBy(0f, accDy)
         } catch (ignored: Exception) { }
