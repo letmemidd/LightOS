@@ -653,8 +653,13 @@ object KbSuggest {
         // v1.3.4: the exact word being typed leads the chip row —
         // tapping it completes the word and saves it to the
         // learned dictionary (replaceSuggestion learns on tap).
-        val combined = (listOf(partial) + out).distinctBy { it.lowercase() }
-        return if (combined.size <= 3) combined else combined.filterIndexed { idx, _ -> idx != 1 }.take(3)
+        val wordSlots = when {
+            emojiHits.isEmpty() -> 2
+            wordHits.isEmpty() -> 0
+            else -> 1
+        }
+        val emojiSlots = (2 - wordSlots).coerceAtLeast(0)
+        return (listOf(partial) + wordHits.take(wordSlots) + emojiHits.take(emojiSlots)).distinctBy { it.lowercase() }
     }
 
     private fun editDistance(a: String, b: String): Int {
