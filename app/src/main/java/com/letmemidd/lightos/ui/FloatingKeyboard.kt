@@ -2849,6 +2849,11 @@ private fun KbKeyView(
         LocalContext.current.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getInt("kb_swipe_dist", 26).dp.toPx()
     }
     var pressed by remember(key, displayMain) { mutableStateOf(false) }
+    // v1.12.0: optional key-press preview bubble while pressed.
+    val keyPreviewOn = with(LocalDensity.current) {
+        LocalContext.current.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getBoolean("kb_key_preview", false)
+    }
+    var previewVisible by remember(key, displayMain) { mutableStateOf(false) }
     val typedState = rememberUpdatedState(onTyped)
     val swipeLeftState = rememberUpdatedState(onSwipeLeft)
     val swipeRightState = rememberUpdatedState(onSwipeRight)
@@ -2857,7 +2862,7 @@ private fun KbKeyView(
     BoxWithConstraints(
         baseModifier
             .then(kbChrome(pressed, colors))
-            .pointerInput(key, displayMain, glideSession) {
+            .pointerInput(key, displayMain, glideSession, keyPreviewOn) {
                 // v1.2.80: ONE manual gesture handler per key (tap +
                 // corner swipe) instead of separate tap/drag detectors,
                 // which could cancel each other out in the IME window so
@@ -2869,6 +2874,7 @@ private fun KbKeyView(
                     val down = downEvent.changes.firstOrNull { it.pressed && !it.previousPressed }
                         ?: return@awaitEachGesture
                     pressed = true
+                    previewVisible = keyPreviewOn && glideSession?.active != true
                     val start = down.position
                     var last = start
                     var up = false
@@ -2876,10 +2882,14 @@ private fun KbKeyView(
                         val ev = awaitPointerEvent(PointerEventPass.Main)
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                         last = ch.position
+                        if (sqrt((last.x - start.x) * (last.x - start.x) + (last.y - start.y) * (last.y - start.y)) > viewConfiguration.touchSlop) {
+                            previewVisible = false
+                        }
                         if (!ch.pressed && ch.previousPressed) up = true
                         ch.consume()
                     }
                     pressed = false
+                    previewVisible = false
                     if (up) {
                         val dx = last.x - start.x
                         val dy = last.y - start.y
@@ -2939,6 +2949,26 @@ private fun KbKeyView(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.align(Alignment.Center)
         )
+        if (previewVisible) {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = (-54).dp)
+                    .size(width = maxWidth.coerceAtLeast(48.dp), height = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.keyBgSel)
+                    .border(0.5.dp, colors.keyBorder, RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    centerLabel ?: displayMain,
+                    color = colors.keyTextSel,
+                    fontSize = (mainSp.value * 1.6f).sp,
+                    fontFamily = fontFamily,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
     }
 }
 

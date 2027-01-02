@@ -165,6 +165,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
 
     // ---- style (re-read in applyStyle) ----
     private var fontScalePref = 1f
+    private var keyPreviewPref = false
     private var swipeDistPx = 26f
     private var longpressMs = 500L
     private var keyRepeatPref = true
@@ -266,6 +267,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private var chipsStampInit = false
     private val chipPool = ArrayDeque<android.widget.TextView>()
     private lateinit var keysCol: LinearLayout
+    private lateinit var keyPreviewTv: TextView
     private lateinit var pasteBtn: FrameLayout
     private lateinit var micBtn: FrameLayout
     private lateinit var micIcon: ImageView
@@ -443,6 +445,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         val p = prefs
         val light = p.getBoolean("kb_theme_light", false)
         fontScalePref = p.getFloat("kb_font_scale", 1f).coerceIn(0.7f, 1.6f)
+        keyPreviewPref = p.getBoolean("kb_key_preview", false)
         swipeDistPx = p.getInt("kb_swipe_dist", 26).coerceIn(8, 80) * density
         longpressMs = p.getInt("kb_longpress_ms", 500).coerceIn(250, 1200).toLong()
         keyRepeatPref = p.getBoolean("kb_keyrepeat", true)
@@ -577,6 +580,17 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         curState?.let { rebuildChips(it.snippets, it.suggestions) }
         if (::micBtn.isInitialized) updateMicTint(curState?.voiceActive ?: false)
         if (::glideBtn.isInitialized) updateGlideBtn()
+        if (::keyPreviewTv.isInitialized) {
+            if (!keyPreviewPref) keyPreviewTv.visibility = View.GONE
+            keyPreviewTv.setTextColor(cKeyTextSel)
+            keyPreviewTv.setTextSize(26f * fontScalePref)
+            keyPreviewTv.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                setColor(cKeyBgSel)
+                setStroke(dp(0.5f).coerceAtLeast(1), cKeyBorder)
+            }
+        }
     }
 
     private fun keyDrawable(selected: Boolean): GradientDrawable {
@@ -697,6 +711,20 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         contentCol.addView(chipsScroll, 0)
 
         addView(holder, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+
+        // v1.12.0: key-press preview bubble (optional,
+        // kb_key_preview). Shown above the pressed key while
+        // the finger is down; never intercepts the gesture.
+        keyPreviewTv = TextView(context).apply {
+            visibility = View.GONE
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        addView(keyPreviewTv, FrameLayout.LayoutParams(dp(48), dp(48)))
 
         applyStyle()
         buildKeys()
@@ -1617,6 +1645,37 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         refreshPreviewText()
     }
 
+    private fun showKeyPreview(holder: KeyHolder) {
+        if (!keyPreviewPref || !::keyPreviewTv.isInitialized) return
+        val label = holder.main.text?.toString().orEmpty()
+        if (label.isBlank()) return
+        val root = holder.root
+        var left = root.left
+        var top = root.top
+        var par = root.parent as? View
+        while (par != null && par !== this) {
+            left += par.left
+            top += par.top
+            par = par.parent as? View
+        }
+        keyPreviewTv.text = label
+        val bw = maxOf(dp(48), root.width)
+        val bh = maxOf(dp(48), root.height)
+        val tx = (left + (root.width - bw) / 2).coerceIn(0, maxOf(0, width - bw))
+        var ty = top - bh - dp(6)
+        if (ty < 0) ty = top + root.height + dp(6)
+        ty = ty.coerceIn(0, maxOf(0, height - bh))
+        keyPreviewTv.layoutParams = FrameLayout.LayoutParams(bw, bh).apply {
+            leftMargin = tx
+            topMargin = ty
+        }
+        keyPreviewTv.visibility = View.VISIBLE
+    }
+
+    private fun hideKeyPreview() {
+        if (::keyPreviewTv.isInitialized) keyPreviewTv.visibility = View.GONE
+    }
+
     private fun onDownTouch(x: Float, y: Float, rawX: Float, rawY: Float): Boolean {
         val zone = hitZone(x, y)
         lastDownHit = zone != null
@@ -1639,6 +1698,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         if (holder != null) {
             pressedHolder = holder
             holder.paint(true)
+            showKeyPreview(holder)
         } else if (zone.kind != Z_TOP_DRAG) {
             setBarPressed(zone.view)
         }
@@ -1713,6 +1773,12 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                 return true
             }
         }
+        // v1.12.0: once the gesture becomes a swipe/glide,
+        // the tap preview gives way to the corner/glide logic.
+        if (pressedHolder != null && zone.kind == Z_KEY &&
+            Math.hypot(dxTotal.toDouble(), dyTotal.toDouble()) > touchSlop * 1.5f) {
+            hideKeyPreview()
+        }
         when (zone.kind) {
             Z_DRAG -> {
                 // v1.3.4 ROOT-CAUSE FIX for drag stutter: use RAW
@@ -1740,6 +1806,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                             glidePath.add(c)
                             if (glidePath.size >= 2) {
                                 glided = true
+                                hideKeyPreview()
                                 glidingNow = true
                                 showGlidePreview()
                             }
@@ -1768,6 +1835,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         pressedHolder?.paint(false)
         pressedHolder = null
         clearBarPressed()
+        hideKeyPreview()
         val zone = downZone
         downZone = null
         if (zone == null) {

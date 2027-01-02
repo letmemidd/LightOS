@@ -4738,6 +4738,7 @@ fun LightOSScreen() {
                                                 setStrip(if (kbVoiceContinuous) "Mic keyboard menyala lagi otomatis setelah tiap kalimat — bicara terus tanpa tap mic (tap mic untuk berhenti)" else "Diktasi sekali ucap seperti sebelumnya")
                                             }
                                         }
+                                        item { KeyPreviewToggleRow(ctx, settingsSp, settingsPad, appFont, pageW) { setStrip(it) } }
                                         item {
                                             SettingsToggleRow("Huruf Besar Otomatis", if (kbAutocap) "Aktif" else "Mati", kbAutocap, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 kbAutocap = !kbAutocap
@@ -7291,6 +7292,25 @@ private fun SettingsMenuRow(label: String, textSp: Int, pad: Dp, fontFamily: Fon
             Text(label, color = Color.White, fontSize = textSp.sp, fontFamily = fontFamily, maxLines = 1)
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = pageW * 0.0474f).height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+    }
+}
+
+// v1.12.0: extracted from the giant settings lambda (JVM
+// method-size limit) — owns its own remembered state.
+@Composable
+private fun KeyPreviewToggleRow(
+    ctx: Context,
+    settingsSp: Int,
+    settingsPad: Dp,
+    appFont: FontFamily,
+    pageW: Dp,
+    setStrip: (String) -> Unit
+) {
+    var on by remember { mutableStateOf(loadAsBool(ctx, "kb_key_preview", false)) }
+    SettingsToggleRow("Preview Tombol", if (on) "Aktif" else "Mati", on, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+        on = !on
+        saveAsBool(ctx, "kb_key_preview", on)
+        setStrip(if (on) "Huruf tombol muncul besar di atas tombol selama ditekan (ketukan saja, bukan glide)" else "Preview tombol mati")
     }
 }
 
