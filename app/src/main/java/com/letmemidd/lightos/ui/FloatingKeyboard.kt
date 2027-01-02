@@ -1549,7 +1549,7 @@ fun KeyboardPad(
     }
     val shownWithCursor = buildAnnotatedString {
         append(shown)
-        withStyle(SpanStyle(color = if (cursorBlinkOn) colors.previewText else Color.Transparent, fontSize = 10.sp)) { append("▏") }
+        if (cursorBlinkOn) withStyle(SpanStyle(color = colors.previewText, fontSize = 10.sp)) { append("▏") }
     }
     Box(modifier.then(Modifier.pointerInput(Unit) {
         awaitPointerEventScope {
