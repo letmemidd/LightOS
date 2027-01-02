@@ -607,6 +607,8 @@ object KbSuggest {
     /** True when [beforeText] ends a sentence (or is empty), so the
      * next letter may be auto-capitalised. */
     fun isSentenceStart(beforeText: String): Boolean {
+        // v1.3.4: capital after a newline too, not only .!?
+        if (beforeText.endsWith("\n")) return true
         val t = beforeText.trimEnd()
         return t.isEmpty() || t.last() in ".!?"
     }
@@ -648,7 +650,10 @@ object KbSuggest {
         val out = mutableListOf<String>()
         out.addAll(wordHits.take(if (emojiHits.isNotEmpty()) 2 else 3))
         out.addAll(emojiHits.take(3 - out.size))
-        return out
+        // v1.3.4: the exact word being typed leads the chip row —
+        // tapping it completes the word and saves it to the
+        // learned dictionary (replaceSuggestion learns on tap).
+        return (listOf(partial) + out).distinctBy { it.lowercase() }.take(3)
     }
 
     private fun editDistance(a: String, b: String): Int {
@@ -676,11 +681,11 @@ object KbSuggest {
         val w = word.lowercase().filter { it.isLetter() }
         if (w.length < 4) return null
         if (isKnown(w, learned)) return null
-        val maxD = if (w.length >= 8) 2 else 1
+        val maxD = if (w.length >= 6) 2 else 1
         var best: String? = null
         var bestD = maxD + 1
         fun consider(cand: String) {
-            if (cand.length < 3 || cand.first() != w.first()) return
+            if (cand.length < 3) return
             if (kotlin.math.abs(cand.length - w.length) > maxD) return
             val d = editDistance(w, cand)
             if (d in 1..maxD && d < bestD) { bestD = d; best = cand }
@@ -1618,7 +1623,7 @@ fun KeyboardKeysArea(
     fun kbFeedback() {
         try {
             val p = fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
-            if (p.getBoolean("kb_vibrate", false)) {
+            if (p.getBoolean("kb_vibrate", true)) {
                 // v1.3.3: same fix as the IME pad — explicit
                 // amplitude + patterns treated as on/off starting
                 // with ON (the raw waveform's first segment is a

@@ -46,6 +46,7 @@ interface ImePadHost {
     fun onGlideWord(word: String)
     fun onToggleGlide(on: Boolean)
     fun onToggleFloatMode()
+    fun onMinimizeKeyboard()
     fun onHideKeyboard()
     fun onDragFloat(dxPx: Float, dyPx: Float)
     fun onDragFloatEnd()
@@ -63,13 +64,14 @@ interface ImePadHost {
     fun onTab()
     fun onSelectAll()
     fun onShowInputMethodPicker()
-    fun onPreviewTap()
+    fun onPreviewTap(fraction: Float)
 }
 
 /** Dynamic state pushed from the service into the pad. */
 data class ImePadState(
     val previewText: String = "",
     val hintText: String = "",
+    val cursorOffset: Int = -1,
     val suggestions: List<String> = emptyList(),
     val snippets: List<String> = emptyList(),
     val voiceActive: Boolean = false,
@@ -183,6 +185,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private lateinit var glideIcon: ImageView
     private lateinit var undoBtn: FrameLayout
     private lateinit var dragBtn: FrameLayout
+    private lateinit var minimizeGlyph: TextView
 
     private val iconViews = mutableListOf<ImageView>()
 
@@ -232,6 +235,10 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private var downY = 0f
     private var lastX = 0f
     private var lastY = 0f
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var lastRawX = 0f
+    private var lastRawY = 0f
     private var spaceBaseX = 0f
     private var dragging = false
     private var lastDragTapUpMs = 0L
@@ -261,6 +268,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         private const val Z_DRAG = 14
         private const val Z_PREVIEW = 15
         private const val Z_GLIDE = 16
+        private const val Z_MINIMIZE = 17
         private const val Z_CHIP_SUG = 20
         private const val Z_CHIP_SNIP = 21
         private const val Z_EMOJI_CAT = 9
@@ -415,6 +423,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             contentCol.setPadding(hMarginPx.toInt(), dp(2), hMarginPx.toInt(), bottomPadPx)
         }
         for (iv in iconViews) iv.setColorFilter(cHandle)
+        if (::minimizeGlyph.isInitialized) minimizeGlyph.setTextColor(cHandle)
         if (::previewTv.isInitialized) {
             previewTv.background = previewDrawable()
             previewTv.visibility = if (prefs.getBoolean("kb_preview", true)) View.VISIBLE else View.GONE
@@ -478,7 +487,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             gravity = Gravity.CENTER_VERTICAL
         }
         toolbar.layoutParams = LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, dp(34)
+            LayoutParams.MATCH_PARENT, dp(52)
         )
         contentCol.addView(toolbar)
         buildToolbarButtons()
@@ -574,7 +583,29 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
 
 
         val (drag, _) = toolbarButton(R.drawable.ic_kb_move, 46f).also { dragBtn = it.first }
-        toolbar.addView(drag)
+        (drag.layoutParams as LinearLayout.LayoutParams).height = dp(30)
+        // v1.3.4: minimize button stacked directly above the
+        // move handle; tapping it collapses the pad to the
+        // floating keyboard-glyph button (service overlay).
+        val rightCluster = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        rightCluster.layoutParams = LinearLayout.LayoutParams(dp(46), dp(52))
+        val minGlyph = TextView(context).apply {
+            text = "▾"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(cHandle)
+            includeFontPadding = false
+        }
+        minimizeGlyph = minGlyph
+        val minBtn = FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(46), dp(20))
+            addView(minGlyph, FrameLayout.LayoutParams(dp(46), dp(20), Gravity.CENTER))
+            setOnTouchListener { v, ev -> feedTouch(v, ev); true }
+        }
+        rightCluster.addView(minBtn)
+        rightCluster.addView(drag)
+        toolbar.addView(rightCluster)
+        zones.add(Zone(minBtn, Z_MINIMIZE))
         zones.add(Zone(drag, Z_DRAG))
     }
 
@@ -600,10 +631,20 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         glideIcon.setColorFilter(withAlpha(cHandle, if (glideOn) 1f else 0.45f))
     }
 
+    private fun previewFraction(x: Float): Float {
+        if (!::previewTv.isInitialized || previewTv.width <= 0) return 0f
+        var leftOff = previewTv.left
+        var par = previewTv.parent as? View
+        while (par != null && par !== this) { leftOff += par.left; par = par.parent as? View }
+        return ((x - leftOff) / previewTv.width.toFloat()).coerceIn(0f, 1f)
+    }
+
     private fun refreshPreviewText() {
         if (!::previewTv.isInitialized) return
         val raw = (curState?.previewText ?: "").replace("\n", " ").trim()
-        val shown = if (raw.length > 64) "…" + raw.takeLast(64) else raw
+        val shownRaw = if (raw.length > 64) raw.takeLast(64) else raw
+        val shownStart = raw.length - shownRaw.length
+        val shown = if (raw.length > 64) "…" + shownRaw else shownRaw
         if (shown.isEmpty()) {
             // v1.3.3: while the target field is empty, the
             // preview mirrors that field's own placeholder text
@@ -617,7 +658,14 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             }
             previewTv.setTextColor(cPlaceholder)
         } else {
-            previewTv.text = shown
+            // v1.3.4: draw the host selection as a block cursor
+            // inside the mirrored text.
+            val cursorPos = curState?.cursorOffset ?: -1
+            val withCursor = if (cursorPos >= 0) {
+                val at = (cursorPos - shownStart).coerceIn(0, shownRaw.length)
+                shownRaw.substring(0, at) + "▍" + shownRaw.substring(at)
+            } else shownRaw
+            previewTv.text = if (raw.length > 64) "…" + withCursor else withCursor
             previewTv.setTextColor(cPrevText)
         }
     }
@@ -1136,7 +1184,11 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private fun feedback() {
         try {
             val p = prefs
-            if (p.getBoolean("kb_vibrate", false)) {
+            if (p.getBoolean("kb_vibrate", true)) {
+                // v1.3.4: system haptic tap first (felt even
+                // where custom vibration effects are throttled),
+                // then the custom waveform below.
+                try { performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP) } catch (e: Exception) { }
                 // v1.3.3: VibratorManager on API31+; explicit
                 // amplitude 255 (DEFAULT_AMPLITUDE was inaudible
                 // on some devices); patterns are on/off segments
@@ -1222,8 +1274,8 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         val x = ev.x + (a[0] - b[0])
         val y = ev.y + (a[1] - b[1])
         when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> onDownTouch(x, y)
-            MotionEvent.ACTION_MOVE -> onMoveTouch(x, y)
+            MotionEvent.ACTION_DOWN -> onDownTouch(x, y, ev.rawX, ev.rawY)
+            MotionEvent.ACTION_MOVE -> onMoveTouch(x, y, ev.rawX, ev.rawY)
             MotionEvent.ACTION_UP -> onUpTouch(x, y, false)
             MotionEvent.ACTION_CANCEL -> onUpTouch(x, y, true)
         }
@@ -1297,7 +1349,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         refreshPreviewText()
     }
 
-    private fun onDownTouch(x: Float, y: Float): Boolean {
+    private fun onDownTouch(x: Float, y: Float, rawX: Float, rawY: Float): Boolean {
         val zone = hitZone(x, y)
         lastDownHit = zone != null
         if ((curState?.previewText ?: "").isEmpty()) refreshPreviewText()
@@ -1305,6 +1357,8 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         downZone = zone
         downX = x; downY = y
         lastX = x; lastY = y
+        downRawX = rawX; downRawY = rawY
+        lastRawX = rawX; lastRawY = rawY
         spaceBaseX = x
         dragging = false
         glided = false
@@ -1368,16 +1422,25 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         return true
     }
 
-    private fun onMoveTouch(x: Float, y: Float): Boolean {
+    private fun onMoveTouch(x: Float, y: Float, rawX: Float, rawY: Float): Boolean {
         val zone = downZone ?: return true
         val dxTotal = x - downX
         val dyTotal = y - downY
         when (zone.kind) {
             Z_DRAG -> {
-                if (!dragging && Math.hypot(dxTotal.toDouble(), dyTotal.toDouble()) > touchSlop) {
+                // v1.3.4 ROOT-CAUSE FIX for drag stutter: use RAW
+                // screen deltas. Pad-relative deltas vanish as the
+                // window follows the finger (relative x stays
+                // constant while the window moves), so the pad
+                // lagged, stalled, then jumped.
+                if (!dragging && Math.hypot((rawX - downRawX).toDouble(), (rawY - downRawY).toDouble()) > touchSlop) {
                     dragging = true
                 }
-                if (dragging) host?.onDragFloat(x - lastX, y - lastY)
+                if (dragging) host?.onDragFloat(rawX - lastRawX, rawY - lastRawY)
+            }
+            Z_PREVIEW -> {
+                // v1.3.4: scrub the host cursor inside preview.
+                host?.onPreviewTap(previewFraction(x))
             }
             Z_KEY -> {
                 val key = zone.key
@@ -1407,6 +1470,8 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         }
         lastX = x
         lastY = y
+        lastRawX = rawX
+        lastRawY = rawY
         return true
     }
 
@@ -1431,6 +1496,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         val dist = Math.hypot(dx.toDouble(), dy.toDouble())
         val key = zone.key
         when (zone.kind) {
+            Z_MINIMIZE -> if (dist < touchSlop) host?.onMinimizeKeyboard()
             Z_DRAG -> {
                 if (dragging) {
                     host?.onDragFloatEnd()
@@ -1455,7 +1521,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                 host?.onToggleGlide(glideOn)
                 updateGlideBtn()
             }
-            Z_PREVIEW -> host?.onPreviewTap()
+            Z_PREVIEW -> host?.onPreviewTap(previewFraction(x))
             Z_EMOJI_CAT -> {
                 if (zone.text == "__search") {
                     emojiSearchActive = !emojiSearchActive
