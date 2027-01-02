@@ -1198,6 +1198,7 @@ fun LightOSScreen() {
     var kbLastChar by remember { mutableStateOf(' ') }
     var kbSentenceStart by remember { mutableStateOf(true) }
     var kbThemeLight by remember { mutableStateOf(loadAsBool(ctx, "kb_theme_light", false)) }
+    var kbThemeDynamic by remember { mutableStateOf(loadAsBool(ctx, "kb_theme_dynamic", false)) }
     var kbFontScale by remember { mutableStateOf(loadAsFloat(ctx, "kb_font_scale", 1f)) }
     var kbSound by remember { mutableStateOf(loadAsBool(ctx, "kb_sound", false)) }
     var kbVibrate by remember {
@@ -4719,10 +4720,17 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
-                                            SettingsToggleRow("Tema Keyboard", if (kbThemeLight) "Terang" else "Gelap", kbThemeLight, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                            SettingsToggleRow("Tema Keyboard", if (kbThemeDynamic) "Material You" else if (kbThemeLight) "Terang" else "Gelap", kbThemeLight, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 kbThemeLight = !kbThemeLight
                                                 saveAsBool(ctx, "kb_theme_light", kbThemeLight)
-                                                setStrip(if (kbThemeLight) "Tema keyboard terang" else "Tema keyboard gelap")
+                                                setStrip(if (kbThemeDynamic) "Tema Gelap/Terang disimpan; Material You masih aktif dan mengikuti wallpaper + mode sistem" else if (kbThemeLight) "Tema keyboard terang" else "Tema keyboard gelap")
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Material You", if (kbThemeDynamic) "Aktif" else "Mati", kbThemeDynamic, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbThemeDynamic = !kbThemeDynamic
+                                                saveAsBool(ctx, "kb_theme_dynamic", kbThemeDynamic)
+                                                setStrip(if (kbThemeDynamic) "Warna keyboard mengikuti wallpaper dan mode terang/gelap sistem (Android 12+; versi lama tetap Gelap/Terang)" else "Material You mati — tema Gelap/Terang dipakai")
                                             }
                                         }
                                         item {

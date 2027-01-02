@@ -3,6 +3,9 @@ package com.letmemidd.lightos.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.Configuration
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -1369,10 +1372,71 @@ private val KbLightColors = KbColors(
     handleText = Color(0xFF111113)
 )
 
+// v1.9.0: Material You palette from the Android 12+ system
+// dynamic colours (wallpaper-derived accent/neutral ramps).
+// Returns null below API 31 so callers fall back to the
+// built-in dark/light palettes.
+internal fun kbDynamicColors(ctx: Context, dark: Boolean): KbColors? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+    return kbDynamicColorsApi31(ctx, dark)
+}
+
+@RequiresApi(Build.VERSION_CODES.S)
+private fun kbDynamicColorsApi31(ctx: Context, dark: Boolean): KbColors {
+    fun sys(id: Int) = Color(ctx.getColor(id))
+    return if (dark) {
+        KbColors(
+            keyBg = sys(android.R.color.system_neutral1_800),
+            keyBgSel = sys(android.R.color.system_accent1_300),
+            keyBorder = sys(android.R.color.system_neutral1_400).copy(alpha = 0.35f),
+            keyText = sys(android.R.color.system_neutral1_50),
+            keyTextSel = sys(android.R.color.system_neutral1_900),
+            cornerText = sys(android.R.color.system_neutral1_200).copy(alpha = 0.65f),
+            labelText = sys(android.R.color.system_neutral1_300).copy(alpha = 0.60f),
+            panelBg = sys(android.R.color.system_neutral1_900).copy(alpha = 0.97f),
+            panelBorder = sys(android.R.color.system_neutral1_300).copy(alpha = 0.35f),
+            previewBg = sys(android.R.color.system_accent1_800).copy(alpha = 0.32f),
+            previewBorder = sys(android.R.color.system_accent1_300).copy(alpha = 0.45f),
+            previewText = sys(android.R.color.system_neutral1_50),
+            placeholderText = sys(android.R.color.system_neutral1_300).copy(alpha = 0.65f),
+            chipBg = sys(android.R.color.system_accent1_500).copy(alpha = 0.38f),
+            chipText = sys(android.R.color.system_neutral1_50),
+            handleText = sys(android.R.color.system_accent1_200)
+        )
+    } else {
+        KbColors(
+            keyBg = sys(android.R.color.system_neutral1_100),
+            keyBgSel = sys(android.R.color.system_accent1_600),
+            keyBorder = sys(android.R.color.system_neutral1_400).copy(alpha = 0.35f),
+            keyText = sys(android.R.color.system_neutral1_900),
+            keyTextSel = sys(android.R.color.system_neutral1_50),
+            cornerText = sys(android.R.color.system_neutral1_600).copy(alpha = 0.65f),
+            labelText = sys(android.R.color.system_accent2_700).copy(alpha = 0.65f),
+            panelBg = sys(android.R.color.system_neutral1_50).copy(alpha = 0.97f),
+            panelBorder = sys(android.R.color.system_neutral1_300).copy(alpha = 0.45f),
+            previewBg = sys(android.R.color.system_accent2_100),
+            previewBorder = sys(android.R.color.system_accent1_500).copy(alpha = 0.45f),
+            previewText = sys(android.R.color.system_neutral1_900),
+            placeholderText = sys(android.R.color.system_neutral1_500).copy(alpha = 0.70f),
+            chipBg = sys(android.R.color.system_accent1_200),
+            chipText = sys(android.R.color.system_neutral1_900),
+            handleText = sys(android.R.color.system_accent1_700)
+        )
+    }
+}
+
 private fun kbColorsFor(light: Boolean, ctx: Context? = null): KbColors {
     var base = if (light) KbLightColors else KbDarkColors
     if (ctx == null) return base
     val p = ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+    // v1.9.0: Material You — when enabled, the palette follows
+    // the wallpaper-derived system colours and the system
+    // light/dark mode (the Gelap/Terang choice is bypassed).
+    if (p.getBoolean("kb_theme_dynamic", false)) {
+        val night = (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        kbDynamicColors(ctx, night)?.let { base = it }
+    }
     val panelA = p.getFloat("kb_panel_alpha", 1f).coerceIn(0.5f, 1f)
     val keyA = p.getFloat("kb_key_alpha", 1f).coerceIn(0.3f, 1f)
     val pressedA = p.getFloat("kb_pressed_alpha", 1f).coerceIn(0.3f, 1f)

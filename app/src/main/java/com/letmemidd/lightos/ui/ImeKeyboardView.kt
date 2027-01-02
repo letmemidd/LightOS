@@ -1,6 +1,7 @@
 package com.letmemidd.lightos.ui
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Typeface
@@ -25,6 +26,7 @@ import android.widget.LinearLayout
 import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.compose.ui.graphics.toArgb
 import com.letmemidd.lightos.R
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -458,6 +460,32 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             cChipBg = Color.argb(0x1A, 0xFF, 0xFF, 0xFF)
             cChipText = Color.WHITE
             cHandle = Color.WHITE
+        }
+        // v1.9.0: Material You — same palette as the Compose
+        // pad (FloatingKeyboard.kbDynamicColors), following
+        // the wallpaper colours + system light/dark mode.
+        if (p.getBoolean("kb_theme_dynamic", false)) {
+            val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+            kbDynamicColors(context, night)?.let { dyn ->
+                panelBase = dyn.panelBg.toArgb()
+                cPanelBorder = dyn.panelBorder.toArgb()
+                keyBgBase = dyn.keyBg.toArgb()
+                keyBgSelBase = dyn.keyBgSel.toArgb()
+                cKeyBorder = dyn.keyBorder.toArgb()
+                cKeyText = dyn.keyText.toArgb()
+                cKeyTextSel = dyn.keyTextSel.toArgb()
+                cornerBase = dyn.cornerText.toArgb()
+                cornerSelBase = dyn.cornerText.copy(alpha = 0.85f).toArgb()
+                labelBase = dyn.labelText.toArgb()
+                cPrevBg = dyn.previewBg.toArgb()
+                cPrevBorder = dyn.previewBorder.toArgb()
+                cPrevText = dyn.previewText.toArgb()
+                cPlaceholder = dyn.placeholderText.toArgb()
+                cChipBg = dyn.chipBg.toArgb()
+                cChipText = dyn.chipText.toArgb()
+                cHandle = dyn.handleText.toArgb()
+            }
         }
         cPanel = withAlpha(panelBase, panelA)
         cKeyBg = withAlpha(keyBgBase, keyA)
