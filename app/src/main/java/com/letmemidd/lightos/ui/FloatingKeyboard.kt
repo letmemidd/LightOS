@@ -758,11 +758,14 @@ object KbSuggest {
                 .take(2)
             out.addAll(corr)
         }
-        out.addAll(emojiHits.take(2))
         // v1.3.4: the exact word being typed leads the chip row —
         // tapping it completes the word and saves it to the
         // learned dictionary (replaceSuggestion learns on tap).
-        return (listOf(partial) + out).distinctBy { it.lowercase() }.take(6)
+        // v1.6.0: reserve a guaranteed slot for emoji hits —
+        // bilingual completions/corrections otherwise push
+        // emoji out of the returned list entirely (test "sed").
+        val head = (listOf(partial) + out).distinctBy { it.lowercase() }
+        return (head.take(4) + emojiHits).distinctBy { it.lowercase() }.take(6)
     }
 
     private fun editDistance(a: String, b: String): Int {
