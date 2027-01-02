@@ -269,6 +269,9 @@ class LightKeyboardService : InputMethodService() {
     // v1.2.81: plain vars (the IME pad is now plain Views; state is
     // pushed into it via pushPadState instead of Compose state).
     private var previewState = ""
+    // v1.10.0: true when previewState came from the host's
+    // extracted text on the last refresh (false = stale/local).
+    private var previewFromHost = false
     private var voiceState = false
     // v1.8.0: continuous dictation — the user asked for the
     // mic; keep re-listening after each segment until they
@@ -298,9 +301,15 @@ class LightKeyboardService : InputMethodService() {
             val lpNow = floatLp
             val fvNow = floatView
             if (lpNow != null && fvNow != null) {
+                // v1.10.0: sync width with height (Lebar
+                // Keyboard slider applies live like height).
                 val newH = floatHeightPx()
-                if (kotlin.math.abs(lpNow.height - newH) > (2 * resources.displayMetrics.density).toInt()) {
+                val newW = floatWidthPx()
+                val tol = (2 * resources.displayMetrics.density).toInt()
+                if (kotlin.math.abs(lpNow.height - newH) > tol ||
+                    kotlin.math.abs(lpNow.width - newW) > tol) {
                     lpNow.height = newH
+                    lpNow.width = newW
                     wm?.updateViewLayout(fvNow, lpNow)
                 }
             }
@@ -328,7 +337,7 @@ class LightKeyboardService : InputMethodService() {
         // resized the window continuously while sliding (visible
         // shimmer). Style refresh above stays immediate.
         mainHandler.removeCallbacks(floatHeightSync)
-        mainHandler.postDelayed(floatHeightSync, if (key == "kb_height_frac") 150L else 0L)
+        mainHandler.postDelayed(floatHeightSync, if (key == "kb_height_frac" || key == "kb_width_frac") 150L else 0L)
     }
 
     override fun onCreate() {
@@ -375,6 +384,12 @@ class LightKeyboardService : InputMethodService() {
             // v1.7.0: silent autocorrect defaults ON (one-time;
             // the user's own toggle in settings wins afterwards).
             if (!prefs.contains("kb_autocorrect_auto_v170")) prefs.edit().putBoolean("kb_autocorrect_auto", true).putBoolean("kb_autocorrect_auto_v170", true).commit()
+            // v1.10.0: one-time reset of the legacy bottom
+            // margin — a stored value left a panel-coloured
+            // empty strip directly under the bottom key row
+            // (user report, recurring since v1.3.8). The
+            // Margin Bawah slider still works afterwards.
+            if (!prefs.contains("kb_margin_bottom_v110")) prefs.edit().putInt("kb_margin_bottom", 0).putBoolean("kb_margin_bottom_v110", true).commit()
             if (!prefs.contains("kb_autocorrect")) prefs.edit().putBoolean("kb_autocorrect", true).commit()
         } catch (ignored: Exception) { }
         try { prefs.registerOnSharedPreferenceChangeListener(prefsListener) } catch (ignored: Exception) { }
@@ -399,6 +414,18 @@ class LightKeyboardService : InputMethodService() {
         (prefs.getBoolean("kb_sys_floating", true) || Settings.canDrawOverlays(this))
 
     private fun heightFraction(): Float = kbHeightFraction(this)
+
+    // v1.10.0: overall keyboard width fraction (60-100%).
+    private fun widthFraction(): Float =
+        prefs.getFloat("kb_width_frac", 1f).coerceIn(0.6f, 1f)
+
+    private fun floatWidthPx(): Int {
+        val dm = resources.displayMetrics
+        val fullW = (dm.widthPixels - 16 * dm.density).toInt().coerceAtLeast(1)
+        val oneHandMode = prefs.getInt("kb_onehand", 0)
+        val base = if (oneHandMode != 0) fullW * 0.72f else fullW.toFloat()
+        return (base * widthFraction()).toInt().coerceAtLeast(1)
+    }
 
     private fun density(): Float = resources.displayMetrics.density
 
@@ -530,11 +557,14 @@ class LightKeyboardService : InputMethodService() {
         // v1.3.9: reassigning layoutParams forces a relayout even
         // at the same height (this runs on every show and every
         // prefs change) — only touch it on a real change.
+        // v1.10.0: width follows kb_width_frac too (centered).
         val newH = dockHeightPx()
-        if (pad.layoutParams?.height != newH) {
-            pad.layoutParams = android.widget.FrameLayout.LayoutParams(
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT, newH
-            )
+        val newW = (resources.displayMetrics.widthPixels * widthFraction()).toInt().coerceAtLeast(1)
+        val cur = pad.layoutParams
+        if (cur?.height != newH || cur?.width != newW) {
+            pad.layoutParams = android.widget.FrameLayout.LayoutParams(newW, newH).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            }
         }
     }
 
@@ -641,6 +671,11 @@ class LightKeyboardService : InputMethodService() {
         trigramsState = KbLearn.loadTrigrams(this)
         snippetsState = KbSnippets.load(this)
         pendingCorr = null
+        // v1.10.0: clear the local tracker for the new field
+        // (resetTracker below preserves it when the host
+        // provides no extracted text).
+        curWord = ""; prevWord = ""; prevPrevWord = ""
+        sentenceStart = true; lastChar = ' '
         refreshPreview()
         resetTracker()
         ensureInputRoot()
@@ -706,6 +741,23 @@ class LightKeyboardService : InputMethodService() {
         }
         imeLog("finishInput fin=" + finishingInput)
         super.onFinishInputView(finishingInput)
+    }
+
+    // v1.10.0: selection changes (cursor moves, external
+    // edits, our own commits in many apps) refresh the mirror
+    // and re-aim the tracker/suggestions at the cursor word.
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (newSelStart >= 0 && newSelStart <= previewState.length) cursorState = newSelStart
+        refreshPreview()
+        if (!previewFromHost && newSelStart in 0..previewState.length) {
+            previewFromHost = true
+            cursorState = newSelStart
+        }
+        resetTracker()
     }
 
     override fun onWindowShown() {
@@ -821,7 +873,7 @@ class LightKeyboardService : InputMethodService() {
             val dm = resources.displayMetrics
             val fullW = (dm.widthPixels - 16 * dm.density).toInt().coerceAtLeast(1)
             val oneHandMode = prefs.getInt("kb_onehand", 0)
-            val widthPx = if (oneHandMode != 0) (fullW * 0.72f).toInt().coerceAtLeast(1) else fullW
+            val widthPx = floatWidthPx()
             val heightPx = floatHeightPx()
             val view = makePad()
             val lp = WindowManager.LayoutParams(
@@ -1171,7 +1223,15 @@ class LightKeyboardService : InputMethodService() {
                 if (et != null) {
                     previewState = et.text?.toString() ?: ""
                     cursorState = et.selectionStart
-                } 
+                    previewFromHost = true
+                } else {
+                    // v1.10.0: mark the mirrored text stale —
+                    // suggestion/tracker logic then falls back
+                    // to the local tracker instead of computing
+                    // suggestions from a frozen old text (the
+                    // "only next-word suggestions" bug).
+                    previewFromHost = false
+                }
             }
         } catch (e: Exception) { }
         pushPadState()
@@ -1183,14 +1243,20 @@ class LightKeyboardService : InputMethodService() {
 
     private fun replaceSuggestion(word: String) {
         val ic = currentInputConnection ?: return
-        val partial = KbSuggest.currentPartial(previewState)
+        // v1.10.0: replace the word at the cursor (both sides
+        // of it when the cursor sits inside a word).
+        val hostPartial = if (previewFromHost) KbSuggest.currentPartialAtCursor(previewState, cursorState) else ""
+        val partial = if (curWord.isNotEmpty()) curWord else hostPartial
+        val afterLen = if (previewFromHost && cursorState in 0..previewState.length) {
+            previewState.substring(cursorState).takeWhile { it.isLetter() }.length
+        } else 0
         // v1.3.6: a next-word suggestion inserted at a sentence
         // start is capitalized like typed text would be.
         val outWord = if (partial.isEmpty() && sentenceStartAtCursor(ic)) {
             word.replaceFirstChar { c -> if (c.isLowerCase()) c.uppercaseChar() else c }
         } else word
         try {
-            if (partial.isNotEmpty()) ic.deleteSurroundingText(partial.length, 0)
+            if (partial.isNotEmpty() || afterLen > 0) ic.deleteSurroundingText(partial.length, afterLen)
             val addSpace = prefs.getBoolean("kb_sugg_space", true)
             ic.commitText(if (addSpace) outWord + " " else outWord, 1)
             if (addSpace) {
@@ -1232,14 +1298,22 @@ class LightKeyboardService : InputMethodService() {
     }
 
     private fun resetTracker() {
-        curWord = KbSuggest.currentPartial(previewState)
-        val toks = previewState.trim().split(Regex("\\s+"))
+        // v1.10.0: without fresh host text the local tracker
+        // (maintained by typeInsert/backspace) is authoritative
+        // — rebuilding it from stale mirrored text overwrote
+        // the word being typed.
+        if (!previewFromHost) return
+        // v1.10.0: track the word AT the cursor, not the last
+        // word of the whole field.
+        val beforeCursor = KbSuggest.textBeforeCursor(previewState, cursorState)
+        curWord = KbSuggest.currentPartial(beforeCursor)
+        val toks = beforeCursor.trim().split(Regex("\\s+"))
             .filter { it.any { c -> c.isLetter() } }
             .map { it.filter { c -> c.isLetter() }.lowercase() }
         val completed = if (curWord.isEmpty()) toks else toks.dropLast(1)
         prevWord = completed.lastOrNull() ?: ""
         prevPrevWord = completed.getOrNull(completed.size - 2) ?: ""
-        val before = previewState.dropLast(curWord.length)
+        val before = beforeCursor.dropLast(curWord.length)
         sentenceStart = KbSuggest.isSentenceStart(before)
         lastChar = before.lastOrNull() ?: ' '
     }
@@ -2054,9 +2128,27 @@ class LightKeyboardService : InputMethodService() {
                     } catch (e: Exception) { }
                 }
                 refreshPreview()
+                resetTracker()
             }
         }
         return pad
+    }
+
+    // v1.10.0: text the suggestion engine should see. Host
+    // text up to the cursor when it agrees with the local
+    // tracker; otherwise a synthetic "prevPrev prev curWord"
+    // so completions for the word being typed appear even
+    // when the host's extracted text lags or is unavailable.
+    private fun suggestionTextNow(): String {
+        val hostBefore = KbSuggest.textBeforeCursor(previewState, cursorState)
+        if (curWord.isNotEmpty()) {
+            if (previewFromHost && hostBefore.lowercase().endsWith(curWord.lowercase())) return hostBefore
+            return listOf(prevPrevWord, prevWord, curWord)
+                .filter { it.isNotBlank() }.joinToString(" ")
+        }
+        if (hostBefore.endsWith(" ") || hostBefore.endsWith("\n")) return hostBefore
+        val synth = listOf(prevPrevWord, prevWord).filter { it.isNotBlank() }.joinToString(" ")
+        return if (synth.isNotBlank()) synth + " " else hostBefore
     }
 
     private fun pushPadState() {
@@ -2065,7 +2157,7 @@ class LightKeyboardService : InputMethodService() {
             hintText = hintState,
             cursorOffset = cursorState,
             suggestions = if (prefs.getBoolean("kb_suggest", true)) {
-                (listOfNotNull(pendingCorr) + KbSuggest.suggestionsFor(previewState, learnedState, bigramsState, trigramsState)).distinct().take(5)
+                (listOfNotNull(pendingCorr) + KbSuggest.suggestionsFor(suggestionTextNow(), learnedState, bigramsState, trigramsState)).distinct().take(5)
             } else emptyList(),
             snippets = snippetsState,
             voiceActive = voiceState,

@@ -313,6 +313,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         private const val Z_PREVIEW = 15
         private const val Z_GLIDE = 16
         private const val Z_MINIMIZE = 17
+        private const val Z_TOP_DRAG = 18
         private const val Z_CHIP_SUG = 20
         private const val Z_CHIP_SNIP = 21
         private const val Z_EMOJI_CAT = 9
@@ -589,6 +590,12 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             LayoutParams.MATCH_PARENT, dp(52)
         )
         contentCol.addView(toolbar)
+        // v1.10.0: the toolbar background is a drag area —
+        // drag the pad from anywhere in the top strip, not
+        // only the small move handle. Child zones (buttons,
+        // preview) still win via the hierarchy hit-test.
+        toolbar.setOnTouchListener { v, ev -> feedTouch(v, ev); true }
+        zones.add(Zone(toolbar, Z_TOP_DRAG))
         buildToolbarButtons()
 
         clipWrap = LinearLayout(context).apply {
@@ -627,6 +634,12 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(28))
         }
         chipsScroll.addView(chipsRow)
+        // v1.10.0: empty areas of the chips strip also drag
+        // the pad (vertical drags; chips themselves still tap).
+        chipsRow.setOnTouchListener { v, ev -> feedTouch(v, ev); true }
+        chipsScroll.setOnTouchListener { v, ev -> feedTouch(v, ev); true }
+        zones.add(Zone(chipsRow, Z_TOP_DRAG))
+        zones.add(Zone(chipsScroll, Z_TOP_DRAG))
         contentCol.addView(chipsScroll)
 
         keysCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -1585,7 +1598,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         if (holder != null) {
             pressedHolder = holder
             holder.paint(true)
-        } else {
+        } else if (zone.kind != Z_TOP_DRAG) {
             setBarPressed(zone.view)
         }
         // v1.2.82: tactile feedback on every pressed zone (down),
@@ -1640,6 +1653,25 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         val zone = downZone ?: return true
         val dxTotal = x - downX
         val dyTotal = y - downY
+        // v1.10.0: a clearly vertical drag starting anywhere
+        // in the top strip (empty toolbar/chips areas, the
+        // preview box, or a chip) moves the whole pad instead
+        // of scrubbing/tapping. Horizontal preview scrubbing
+        // and chip taps are untouched below the threshold.
+        if (zone.kind == Z_TOP_DRAG || zone.kind == Z_PREVIEW ||
+            zone.kind == Z_CHIP_SUG || zone.kind == Z_CHIP_SNIP) {
+            val rawDx = rawX - downRawX
+            val rawDy = rawY - downRawY
+            if (!dragging && abs(rawDy) > touchSlop * 1.5f && abs(rawDy) > abs(rawDx)) {
+                dragging = true
+            }
+            if (dragging) {
+                host?.onDragFloat(rawX - lastRawX, rawY - lastRawY)
+                lastX = x; lastY = y
+                lastRawX = rawX; lastRawY = rawY
+                return true
+            }
+        }
         when (zone.kind) {
             Z_DRAG -> {
                 // v1.3.4 ROOT-CAUSE FIX for drag stutter: use RAW
@@ -1735,7 +1767,8 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                 host?.onToggleGlide(glideOn)
                 updateGlideBtn()
             }
-            Z_PREVIEW -> host?.onPreviewTap(previewFraction(x))
+            Z_TOP_DRAG -> if (dragging) host?.onDragFloatEnd()
+            Z_PREVIEW -> if (dragging) host?.onDragFloatEnd() else host?.onPreviewTap(previewFraction(x))
             Z_EMOJI_CAT -> {
                 if (zone.text == "__search") {
                     emojiSearchActive = !emojiSearchActive
@@ -1750,8 +1783,8 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                     }
                 }
             }
-            Z_CHIP_SUG -> zone.text?.let { host?.onSuggestion(it) }
-            Z_CHIP_SNIP -> if (!lpFired) zone.text?.let { host?.onSnippet(it) }
+            Z_CHIP_SUG -> if (!dragging) zone.text?.let { host?.onSuggestion(it) }
+            Z_CHIP_SNIP -> if (!dragging && !lpFired) zone.text?.let { host?.onSnippet(it) }
             Z_SHIFT -> {
                 if (dist < touchSlop) shiftTap()
                 else if (dx > 0f && dy < 0f) { shiftTap(); shiftTap() }
