@@ -5029,7 +5029,7 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
-                                            SettingsNoteRow("Ketuk baris Keyboard Sistem untuk mengaktifkan LightBoard dan menjadikannya default. **Melayang** (default): popup overlay yang bisa diseret lewat ✥, layar tidak bergeser; butuh Izin Popup Overlay di atas. **Menempel bawah** hanya aktif selama izin belum diberikan.", settingsSp, appFont, pageW)
+                                            SettingsNoteRow("Ketuk baris Keyboard Sistem untuk mengaktifkan LightBoard dan menjadikannya default. **Melayang** (default): popup overlay yang bisa diseret lewat ✥, layar tidak bergeser; butuh Izin Popup Overlay di atas. **Menempel bawah** hanya aktif selama izin belum diberikan. Di Xiaomi/MIUI aktifkan juga izin popup latar belakang untuk LightOS (Info aplikasi \u2192 Izin lain).", settingsSp, appFont, pageW)
                                         }
                                         item {
                                             SettingsToggleRow("Salin Log Lifecycle IME", "Salin", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
