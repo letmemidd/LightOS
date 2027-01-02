@@ -761,13 +761,23 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         val winEnd = minOf(end, cur + 12)
         var winStart = maxOf(0, winEnd - 48)
         var shownRaw = full.substring(winStart, winEnd)
-        while (shownRaw.count { it == '\n' } > 1) {
+        // v1.7.1: keep up to THREE lines of context (was two —
+        // after Enter the box then showed only "…" + an empty
+        // current line, which read as an empty box).
+        while (shownRaw.count { it == '\n' } > 2) {
             val nl = shownRaw.indexOf('\n')
             if (nl < 0) break
             winStart += nl + 1
             shownRaw = shownRaw.substring(nl + 1)
         }
-        setPreviewMultiline(shownRaw.contains('\n'))
+        // A leading break left by the window edge would put a
+        // blank first line in the box — drop it.
+        if (shownRaw.startsWith("\n")) {
+            winStart += 1
+            shownRaw = shownRaw.substring(1)
+        }
+        val multiline = shownRaw.contains('\n')
+        setPreviewMultiline(multiline)
         // v1.3.4: draw the host selection as a block cursor
         // inside the mirrored text. v1.3.8: the cursor BLINKS
         // (only its span color toggles). v1.7.0: thinner,
@@ -775,21 +785,29 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         if (cursorPos0 >= 0) {
             val at = (cur - winStart).coerceIn(0, shownRaw.length)
             val sb = android.text.SpannableStringBuilder()
-            if (winStart > 0) sb.append("…")
+            // v1.7.1: "…" only marks single-line truncation;
+            // multi-line windows start cleanly at a line
+            // boundary (a lone "…" line read as an empty box).
+            if (winStart > 0 && !multiline && shownRaw.isNotEmpty()) sb.append("…")
             sb.append(shownRaw.substring(0, at))
-            val cursorColor = if (cursorVisible) cPrevText else android.graphics.Color.TRANSPARENT
-            sb.append(
-                "▏",
-                arrayOf<Any>(
-                    android.text.style.ForegroundColorSpan(cursorColor),
-                    android.text.style.RelativeSizeSpan(0.8f)
-                ),
-                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-            )
+            // v1.7.1: blink by showing/hiding the glyph itself.
+            // A transparent glyph left a blank gap right after
+            // the cursor (looked like a space); removed, there
+            // is never anything after the cursor but the text.
+            if (cursorVisible) {
+                sb.append(
+                    "▏",
+                    arrayOf<Any>(
+                        android.text.style.ForegroundColorSpan(cPrevText),
+                        android.text.style.RelativeSizeSpan(0.8f)
+                    ),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
             sb.append(shownRaw.substring(at))
             previewTv.text = sb
         } else {
-            previewTv.text = if (winStart > 0) "…" + shownRaw else shownRaw
+            previewTv.text = if (winStart > 0 && !multiline && shownRaw.isNotEmpty()) "…" + shownRaw else shownRaw
         }
         previewTv.setTextColor(cPrevText)
     }
