@@ -69,6 +69,7 @@ interface ImePadHost {
 /** Dynamic state pushed from the service into the pad. */
 data class ImePadState(
     val previewText: String = "",
+    val hintText: String = "",
     val suggestions: List<String> = emptyList(),
     val snippets: List<String> = emptyList(),
     val voiceActive: Boolean = false,
@@ -272,6 +273,13 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private fun dp(v: Float): Int = (v * density).roundToInt()
     private fun dp(v: Int): Int = (v * density).roundToInt()
 
+    private fun navigationBarHeightPx(): Int {
+        return try {
+            val id = context.resources.getIdentifier("navigation_bar_height", "dimen", "android")
+            if (id > 0) context.resources.getDimensionPixelSize(id).coerceAtLeast(0) else 0
+        } catch (e: Exception) { 0 }
+    }
+
     private fun withAlpha(color: Int, alpha: Float): Int {
         val a = (Color.alpha(color) * alpha.coerceIn(0f, 1f)).roundToInt()
         return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
@@ -397,7 +405,14 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             ColorDrawable(cPanel)
         }
         if (::contentCol.isInitialized) {
-            contentCol.setPadding(hMarginPx.toInt(), dp(2), hMarginPx.toInt(), bottomMarginPx.toInt())
+            // v1.3.3: in floating mode the window extends over
+            // the navigation-bar strip; reserve it as bottom
+            // padding so the keys sit above the system buttons
+            // and no empty gap shows below the pad.
+            val bottomPadPx = if (floatingChrome) {
+                maxOf(bottomMarginPx.toInt(), navigationBarHeightPx())
+            } else bottomMarginPx.toInt()
+            contentCol.setPadding(hMarginPx.toInt(), dp(2), hMarginPx.toInt(), bottomPadPx)
         }
         for (iv in iconViews) iv.setColorFilter(cHandle)
         if (::previewTv.isInitialized) {
@@ -590,9 +605,16 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         val raw = (curState?.previewText ?: "").replace("\n", " ").trim()
         val shown = if (raw.length > 64) "…" + raw.takeLast(64) else raw
         if (shown.isEmpty()) {
-            previewTv.text = if (downCount > 0) {
-                "sentuhan masuk: $downCount" + when (lastDownHit) { true -> " ✓"; false -> " ✗"; null -> "" }
-            } else "ketikan muncul di sini"
+            // v1.3.3: while the target field is empty, the
+            // preview mirrors that field's own placeholder text
+            // (EditorInfo.hintText from the host app) instead of
+            // our generic diagnostic line.
+            val hint = (curState?.hintText ?: "").replace("\n", " ").trim()
+            previewTv.text = when {
+                hint.isNotEmpty() -> hint
+                downCount > 0 -> "sentuhan masuk: $downCount" + when (lastDownHit) { true -> " ✓"; false -> " ✗"; null -> "" }
+                else -> "ketikan muncul di sini"
+            }
             previewTv.setTextColor(cPlaceholder)
         } else {
             previewTv.text = shown
@@ -843,13 +865,13 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                 keysCol.addView(row3)
             }
         }
-        keysCol.addView(bottomRow())
+        keysCol.addView(bottomRow(if (page == 2) 0.55f else 1f))
         post { collectTextSizes() }
     }
 
-    private fun bottomRow(): LinearLayout {
+    private fun bottomRow(weight: Float = 1f): LinearLayout {
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val lp = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+        val lp = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, weight)
         row.layoutParams = lp
         // ?123 / ABC
         row.addView(
@@ -994,7 +1016,8 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                 grid.addView(row)
             }
             scroll.addView(grid)
-            rootCol.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+            stretchEmojiGrid(scroll, grid)
+            rootCol.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1.4f))
             val st = prefs.getInt("kb_layout", KbLayout.LAYOUT_CUSTOM)
             for (keys in listOf(KbLayout.numbersFor(st), KbLayout.row1For(st), KbLayout.row2For(st))) {
                 val r = rowOf(keys)
@@ -1024,9 +1047,31 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                 grid.addView(row)
             }
             scroll.addView(grid)
+            stretchEmojiGrid(scroll, grid)
             rootCol.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         }
-        keysCol.addView(rootCol, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        keysCol.addView(rootCol, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, if (emojiSearchActive) 2.4f else 5f))
+    }
+
+    // v1.3.3: short emoji lists (flags, recents, few search
+    // hits) stretched their rows to the viewport height so the
+    // emoji page has no blank tail under the last row.
+    private fun stretchEmojiGrid(scroll: ScrollView, grid: LinearLayout) {
+        scroll.post {
+            val vh = scroll.height
+            val rows = grid.childCount
+            if (vh > 0 && rows > 0) {
+                val minRowH = dp(48)
+                if (rows * minRowH < vh) {
+                    val rowH = (vh / rows).coerceAtLeast(minRowH)
+                    for (i in 0 until rows) {
+                        val lp = grid.getChildAt(i).layoutParams as? LinearLayout.LayoutParams
+                        if (lp != null) lp.height = rowH
+                    }
+                    grid.requestLayout()
+                }
+            }
+        }
     }
 
     private fun emojiCell(em: String): TextView {
@@ -1092,13 +1137,30 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         try {
             val p = prefs
             if (p.getBoolean("kb_vibrate", false)) {
-                val vib = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                val patIdx = p.getInt("kb_vib_pattern", 0)
-                if (patIdx > 0 && patIdx < KB_VIB_PATTERNS.size) {
-                    vib?.vibrate(VibrationEffect.createWaveform(KB_VIB_PATTERNS[patIdx].second, -1))
+                // v1.3.3: VibratorManager on API31+; explicit
+                // amplitude 255 (DEFAULT_AMPLITUDE was inaudible
+                // on some devices); patterns are on/off segments
+                // starting with ON, so prepend a 0ms delay and
+                // alternate 255/0 amplitudes — the old raw
+                // waveform treated the first segment as a delay,
+                // making single-segment patterns ("Ringan",
+                // "Panjang") vibrate not at all.
+                val vib: Vibrator? = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager)?.defaultVibrator
                 } else {
-                    val ms = p.getInt("kb_vib_ms", 25).coerceIn(1, 300).toLong()
-                    vib?.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+                    context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                }
+                if (vib != null && vib.hasVibrator()) {
+                    val patIdx = p.getInt("kb_vib_pattern", 0)
+                    if (patIdx > 0 && patIdx < KB_VIB_PATTERNS.size) {
+                        val base = KB_VIB_PATTERNS[patIdx].second
+                        val timings = LongArray(base.size + 1) { if (it == 0) 0L else base[it - 1] }
+                        val amps = IntArray(timings.size) { if (it == 0) 0 else 255 }
+                        vib.vibrate(VibrationEffect.createWaveform(timings, amps, -1))
+                    } else {
+                        val ms = p.getInt("kb_vib_ms", 25).coerceIn(1, 300).toLong()
+                        vib.vibrate(VibrationEffect.createOneShot(ms, 255))
+                    }
                 }
             }
             if (p.getBoolean("kb_sound", false)) {

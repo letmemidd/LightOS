@@ -4690,6 +4690,7 @@ fun LightOSScreen() {
                                             SettingsToggleRow("Getaran Tombol", if (kbVibrate) "Aktif" else "Mati", kbVibrate, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 kbVibrate = !kbVibrate
                                                 saveAsBool(ctx, "kb_vibrate", kbVibrate)
+                                                if (kbVibrate) { try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(45, 255)) } catch (e: Exception) { } }
                                             }
                                         }
                                         item { SettingsSectionLabel("Mengetik & Glide", settingsSp, appFont, pageW) }
@@ -4775,6 +4776,7 @@ fun LightOSScreen() {
                                                         val next = opts[(idx + 1) % opts.size]
                                                         kbVibMs = next.first
                                                         saveAsInt(ctx, "kb_vib_ms", next.first)
+                                                        if (kbVibrate) { try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(next.first.toLong().coerceIn(10, 300), 255)) } catch (e: Exception) { } }
                                                         setStrip("Intensitas getar: " + next.second)
                                                 }
                                         }
@@ -4784,6 +4786,7 @@ fun LightOSScreen() {
                                                 val next = (patIdx + 1) % KB_VIB_PATTERNS.size
                                                 kbVibPattern = next
                                                 saveAsInt(ctx, "kb_vib_pattern", next)
+                                                        if (kbVibrate) { try { val dxBase = KB_VIB_PATTERNS[next].second; val dxTimings = LongArray(dxBase.size + 1) { if (it == 0) 0L else dxBase[it - 1] }; val dxAmps = IntArray(dxTimings.size) { if (it == 0) 0 else 255 }; if (next == 0) { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(45, 255)) } else { knobVibrator?.vibrate(android.os.VibrationEffect.createWaveform(dxTimings, dxAmps, -1)) } } catch (e: Exception) { } }
                                                 setStrip("Pola getar: " + KB_VIB_PATTERNS[next].first)
                                             }
                                         }
