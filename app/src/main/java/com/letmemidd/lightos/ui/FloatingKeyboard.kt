@@ -653,7 +653,8 @@ object KbSuggest {
         // v1.3.4: the exact word being typed leads the chip row —
         // tapping it completes the word and saves it to the
         // learned dictionary (replaceSuggestion learns on tap).
-        return (listOf(partial) + out).distinctBy { it.lowercase() }.take(3)
+        val combined = (listOf(partial) + out).distinctBy { it.lowercase() }
+        return if (combined.size <= 3) combined else combined.filterIndexed { idx, _ -> idx != 1 }.take(3)
     }
 
     private fun editDistance(a: String, b: String): Int {
