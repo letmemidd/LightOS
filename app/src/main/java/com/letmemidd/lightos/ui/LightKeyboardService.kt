@@ -293,6 +293,7 @@ class LightKeyboardService : InputMethodService() {
         // the user found the pills in settings.
         try {
             if (!prefs.contains("kb_vibrate")) prefs.edit().putBoolean("kb_vibrate", true).commit()
+            if (!prefs.contains("kb_vibrate_v136")) prefs.edit().putBoolean("kb_vibrate", true).putBoolean("kb_vibrate_v136", true).commit()
             if (!prefs.contains("kb_autocorrect")) prefs.edit().putBoolean("kb_autocorrect", true).commit()
         } catch (ignored: Exception) { }
         try { prefs.registerOnSharedPreferenceChangeListener(prefsListener) } catch (ignored: Exception) { }
@@ -785,10 +786,10 @@ class LightKeyboardService : InputMethodService() {
         if (!Settings.canDrawOverlays(this)) return
         try {
             val dm = resources.displayMetrics
-            val sizePx = (54 * dm.density).toInt().coerceAtLeast(1)
+            val sizePx = (40 * dm.density).toInt().coerceAtLeast(1)
             val tv = android.widget.TextView(this).apply {
                 text = "⌨"
-                textSize = 26f
+                textSize = 20f
                 gravity = Gravity.CENTER
                 setTextColor(android.graphics.Color.WHITE)
                 background = android.graphics.drawable.GradientDrawable().apply {
@@ -987,10 +988,15 @@ class LightKeyboardService : InputMethodService() {
     private fun replaceSuggestion(word: String) {
         val ic = currentInputConnection ?: return
         val partial = KbSuggest.currentPartial(previewState)
+        // v1.3.6: a next-word suggestion inserted at a sentence
+        // start is capitalized like typed text would be.
+        val outWord = if (partial.isEmpty() && sentenceStartAtCursor(ic)) {
+            word.replaceFirstChar { c -> if (c.isLowerCase()) c.uppercaseChar() else c }
+        } else word
         try {
             if (partial.isNotEmpty()) ic.deleteSurroundingText(partial.length, 0)
             val addSpace = prefs.getBoolean("kb_sugg_space", true)
-            ic.commitText(if (addSpace) word + " " else word, 1)
+            ic.commitText(if (addSpace) outWord + " " else outWord, 1)
             if (addSpace) {
                 curWord = ""
             } else {
@@ -998,12 +1004,36 @@ class LightKeyboardService : InputMethodService() {
             }
             // v1.3.4: a tapped suggestion is always learned,
             // even when "space after suggestion" is off.
-            learnWord(word)
+            learnWord(outWord)
         } catch (e: Exception) { }
         scheduleRefresh()
     }
 
     // ---- word learning / tracking (v1.2.66) ----
+
+    // v1.3.6: is the cursor at a sentence start in the HOST
+    // field right now (ignoring stripChars chars before it)?
+    // Asks the extracted text directly — the local tracker
+    // drifted in apps whose extracted text lags, which made
+    // auto-capitalization feel random. Falls back to the
+    // tracker when the host provides no extracted text.
+    private fun sentenceStartAtCursor(ic: android.view.inputmethod.InputConnection?, stripChars: Int = 0): Boolean {
+        if (ic != null) {
+            try {
+                val req = ExtractedTextRequest().apply { token = (SystemClock.uptimeMillis() % 100000).toInt() }
+                val et = ic.getExtractedText(req, 0)
+                if (et != null && et.text != null) {
+                    var i = (et.selectionStart - stripChars).coerceIn(0, et.text.length)
+                    var guard = 0
+                    while (i > 0 && et.text[i - 1] == ' ' && guard < 64) { i--; guard++ }
+                    if (i == 0) return true
+                    val c = et.text[i - 1]
+                    return c == '.' || c == '!' || c == '?' || c == '\n'
+                }
+            } catch (e: Exception) { }
+        }
+        return sentenceStart
+    }
 
     private fun resetTracker() {
         curWord = KbSuggest.currentPartial(previewState)
@@ -1074,9 +1104,14 @@ class LightKeyboardService : InputMethodService() {
             imeUndoStack.add(ImeUndo(1, wrong, pendingCorrLen + 1))
             while (imeUndoStack.size > 20) imeUndoStack.removeAt(0)
         }
+        // v1.3.6: autocorrect respects capitalization — a
+        // correction at a sentence start is capitalized too.
+        val outCorr = if (sentenceStartAtCursor(ic, pendingCorrLen + 1)) {
+            corr.replaceFirstChar { c -> if (c.isLowerCase()) c.uppercaseChar() else c }
+        } else corr
         try {
             ic.deleteSurroundingText(pendingCorrLen + 1, 0)
-            ic.commitText(corr + " ", 1)
+            ic.commitText(outCorr + " ", 1)
         } catch (e: Exception) { }
         KbLearn.recordWord(this, corr.lowercase())
         learnedState = KbLearn.loadWords(this)
@@ -1126,7 +1161,7 @@ class LightKeyboardService : InputMethodService() {
             text.contains(" ") -> {
                 pendingCorr = null
                 var ins = text
-                if (prefs.getBoolean("kb_autocap", true) && sentenceStart) {
+                if (prefs.getBoolean("kb_autocap", true) && sentenceStartAtCursor(currentInputConnection)) {
                     ins = ins.replaceFirstChar { c -> if (c.isLowerCase()) c.uppercaseChar() else c }
                 }
                 commitText(ins)
@@ -1143,7 +1178,7 @@ class LightKeyboardService : InputMethodService() {
                 pendingCorr = null
                 var ins = text
                 if (prefs.getBoolean("kb_autocap", true) && text.length == 1 &&
-                    text[0].isLetter() && text[0].isLowerCase() && sentenceStart
+                    text[0].isLetter() && text[0].isLowerCase() && sentenceStartAtCursor(currentInputConnection)
                 ) {
                     ins = text.uppercase()
                 }
@@ -1258,14 +1293,31 @@ class LightKeyboardService : InputMethodService() {
 
     private fun doEnter() {
         val ic = currentInputConnection ?: return
+        // v1.3.6: Enter finishes the current word (learned even
+        // when it submits), inserts a LINE BREAK in multi-line
+        // fields (chat boxes), and only performs the editor
+        // action (send/search) in single-line fields.
+        if (curWord.length >= 2) learnWord(curWord)
+        curWord = ""
+        pendingCorr = null
+        pendingCorrLen = 0
         try {
-            if (prefs.getBoolean("kb_enter_send", true)) {
-                val actionId = currentInputEditorInfo?.actionId ?: 0
-                if (actionId != 0 && ic.performEditorAction(actionId)) return
-                sendEnterKey(ic)
-            } else {
-                ic.commitText("\n", 1)
+            val info = currentInputEditorInfo
+            val multiline = info != null &&
+                (info.inputType and android.view.inputmethod.EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+            if (!multiline && prefs.getBoolean("kb_enter_send", true)) {
+                val actionId = info?.actionId ?: 0
+                if (!(actionId != 0 && ic.performEditorAction(actionId))) {
+                    sendEnterKey(ic)
+                }
+            } else if (!ic.commitText("\n", 1)) {
+                val actionId = info?.actionId ?: 0
+                if (!(actionId != 0 && ic.performEditorAction(actionId))) {
+                    sendEnterKey(ic)
+                }
             }
+            sentenceStart = true
+            lastChar = '\n'
         } catch (e: Exception) { }
         scheduleRefresh()
     }
@@ -1563,7 +1615,7 @@ class LightKeyboardService : InputMethodService() {
             hintText = hintState,
             cursorOffset = cursorState,
             suggestions = if (prefs.getBoolean("kb_suggest", true)) {
-                (listOfNotNull(pendingCorr) + KbSuggest.suggestionsFor(previewState, learnedState, bigramsState, trigramsState)).distinct().take(3)
+                (listOfNotNull(pendingCorr) + KbSuggest.suggestionsFor(previewState, learnedState, bigramsState, trigramsState)).distinct().take(5)
             } else emptyList(),
             snippets = snippetsState,
             voiceActive = voiceState,

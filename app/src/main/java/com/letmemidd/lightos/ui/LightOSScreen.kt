@@ -1189,7 +1189,14 @@ fun LightOSScreen() {
     var kbThemeLight by remember { mutableStateOf(loadAsBool(ctx, "kb_theme_light", false)) }
     var kbFontScale by remember { mutableStateOf(loadAsFloat(ctx, "kb_font_scale", 1f)) }
     var kbSound by remember { mutableStateOf(loadAsBool(ctx, "kb_sound", false)) }
-    var kbVibrate by remember { mutableStateOf(loadAsBool(ctx, "kb_vibrate", true)) }
+    var kbVibrate by remember {
+        // v1.3.6: one-time force-on so taps are felt again even
+        // if an old explicit-off is stored; afterwards the
+        // user's own toggle wins.
+        val p = lightosPrefs(ctx)
+        if (!p.contains("kb_vibrate_v136")) p.edit().putBoolean("kb_vibrate", true).putBoolean("kb_vibrate_v136", true).apply()
+        mutableStateOf(loadAsBool(ctx, "kb_vibrate", true))
+    }
     var kbSnippets by remember { mutableStateOf(KbSnippets.load(ctx)) }
     var kbSnippetDialog by remember { mutableStateOf(false) }
     var kbSnippetDraft by remember { mutableStateOf("") }

@@ -648,12 +648,29 @@ object KbSuggest {
             .map { capped(it, cap) }
         val emojiHits = emojiFor(lower)
         val out = mutableListOf<String>()
-        out.addAll(wordHits.take(if (emojiHits.isNotEmpty()) 2 else 3))
-        out.addAll(emojiHits.take(3 - out.size))
+        out.addAll(wordHits.take(3))
+        // v1.3.6: correction candidates for mistyped partials
+        // (prefix search alone finds nothing for "sekola",
+        // "belajarr", transpositions, ...).
+        if (partial.length >= 3) {
+            val maxD = if (partial.length >= 6) 2 else 1
+            val wordLower = wordHits.map { it.lowercase() }.toSet()
+            val corr = (learned + WORDS)
+                .filter { cand -> cand.length >= 3 && cand.first() == lower.first() && kotlin.math.abs(cand.length - lower.length) <= maxD }
+                .map { cand -> cand.lowercase() to editDistance(lower, cand.lowercase()) }
+                .filter { it.second in 1..maxD }
+                .sortedBy { it.second }
+                .map { capped(it.first, cap) }
+                .filter { it.lowercase() !in wordLower }
+                .distinctBy { it.lowercase() }
+                .take(2)
+            out.addAll(corr)
+        }
+        out.addAll(emojiHits.take(2))
         // v1.3.4: the exact word being typed leads the chip row —
         // tapping it completes the word and saves it to the
         // learned dictionary (replaceSuggestion learns on tap).
-        return (listOf(partial) + out).distinctBy { it.lowercase() }.take(4)
+        return (listOf(partial) + out).distinctBy { it.lowercase() }.take(6)
     }
 
     private fun editDistance(a: String, b: String): Int {

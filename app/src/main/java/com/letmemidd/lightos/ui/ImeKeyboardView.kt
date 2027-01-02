@@ -528,9 +528,16 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.VISIBLE
         }
-        chipsRow.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(28))
+        chipsRow.layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(28))
         chipsRow.setPadding(dp(8), 0, dp(8), 0)
-        contentCol.addView(chipsRow)
+        // v1.3.6: chips row is horizontally scrollable so more
+        // suggestions are reachable than fit on screen.
+        val chipsScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(28))
+        }
+        chipsScroll.addView(chipsRow)
+        contentCol.addView(chipsScroll)
 
         keysCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         keysCol.setPadding(dp(3), 0, dp(3), 0)
@@ -539,8 +546,8 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
         )
         // v1.2.90: suggestions sit above the top bar.
-        contentCol.removeView(chipsRow)
-        contentCol.addView(chipsRow, 0)
+        contentCol.removeView(chipsScroll)
+        contentCol.addView(chipsScroll, 0)
 
         addView(holder, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
@@ -694,7 +701,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private fun rebuildChips(snippets: List<String>, suggestions: List<String>) {
         chipsRow.removeAllViews()
         zones.removeAll { it.kind >= Z_CHIP_SUG }
-        for (s in snippets.take(2)) {
+        for (s in snippets.take(1)) {
             chipsRow.addView(chipView(s, Z_CHIP_SNIP))
         }
         for (s in suggestions) {
@@ -1207,7 +1214,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                 // v1.3.4: system haptic tap first (felt even
                 // where custom vibration effects are throttled),
                 // then the custom waveform below.
-                try { performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP) } catch (e: Exception) { }
+                try { performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP, android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING) } catch (e: Exception) { }
                 // v1.3.3: VibratorManager on API31+; explicit
                 // amplitude 255 (DEFAULT_AMPLITUDE was inaudible
                 // on some devices); patterns are on/off segments
