@@ -1144,7 +1144,7 @@ fun LightOSScreen() {
     val focusManager = LocalFocusManager.current
     var kbSysFloating by remember { mutableStateOf(loadAsBool(ctx, "kb_sys_floating", true)) }
     var kbPreview by remember { mutableStateOf(loadAsBool(ctx, "kb_preview", true)) }
-    var kbAutocorrect by remember { mutableStateOf(loadAsBool(ctx, "kb_autocorrect", false)) }
+    var kbAutocorrect by remember { mutableStateOf(loadAsBool(ctx, "kb_autocorrect", true)) }
     var kbGlide by remember { mutableStateOf(loadAsBool(ctx, "kb_glide", true)) }
     var kbSwipeDist by remember { mutableStateOf(loadAsInt(ctx, "kb_swipe_dist", 26)) }
     var kbSpaceSens by remember { mutableStateOf(loadAsInt(ctx, "kb_space_sens", 32)) }
@@ -1187,7 +1187,7 @@ fun LightOSScreen() {
     var kbThemeLight by remember { mutableStateOf(loadAsBool(ctx, "kb_theme_light", false)) }
     var kbFontScale by remember { mutableStateOf(loadAsFloat(ctx, "kb_font_scale", 1f)) }
     var kbSound by remember { mutableStateOf(loadAsBool(ctx, "kb_sound", false)) }
-    var kbVibrate by remember { mutableStateOf(loadAsBool(ctx, "kb_vibrate", false)) }
+    var kbVibrate by remember { mutableStateOf(loadAsBool(ctx, "kb_vibrate", true)) }
     var kbSnippets by remember { mutableStateOf(KbSnippets.load(ctx)) }
     var kbSnippetDialog by remember { mutableStateOf(false) }
     var kbSnippetDraft by remember { mutableStateOf("") }
@@ -4581,6 +4581,25 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
+                                            Column(Modifier.fillMaxWidth().padding(horizontal = settingsPad)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text("Ukuran Huruf Tombol (slider)", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.weight(1f))
+                                                    Text("${(kbFontScale * 100).toInt()}%", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont)
+                                                }
+                                                Slider(
+                                                    value = kbFontScale,
+                                                    onValueChange = { v ->
+                                                        kbFontScale = v.coerceIn(0.7f, 1.6f)
+                                                        saveAsFloat(ctx, "kb_font_scale", kbFontScale)
+                                                    },
+                                                    onValueChangeFinished = {
+                                                        setStrip("Ukuran huruf tombol: ${(kbFontScale * 100).toInt()}%")
+                                                    },
+                                                    valueRange = 0.7f..1.6f
+                                                )
+                                            }
+                                        }
+                                        item {
                                             SettingsToggleRow("Baris Angka", if (kbNumbers) "Aktif" else "Mati", kbNumbers, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 kbNumbers = !kbNumbers
                                                 saveAsBool(ctx, "kb_numbers", kbNumbers)
@@ -4778,6 +4797,26 @@ fun LightOSScreen() {
                                                         saveAsInt(ctx, "kb_vib_ms", next.first)
                                                         if (kbVibrate) { try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(next.first.toLong().coerceIn(10, 300), 255)) } catch (e: Exception) { } }
                                                         setStrip("Intensitas getar: " + next.second)
+                                                }
+                                        }
+                                        item {
+                                                Column(Modifier.fillMaxWidth().padding(horizontal = settingsPad)) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text("Durasi Getar (slider)", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.weight(1f))
+                                                        Text("$kbVibMs ms", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont)
+                                                    }
+                                                    Slider(
+                                                        value = kbVibMs.toFloat(),
+                                                        onValueChange = { v ->
+                                                            kbVibMs = v.toInt().coerceIn(10, 200)
+                                                            saveAsInt(ctx, "kb_vib_ms", kbVibMs)
+                                                        },
+                                                        onValueChangeFinished = {
+                                                            setStrip("Durasi getar: $kbVibMs ms")
+                                                            if (kbVibrate) { try { knobVibrator?.vibrate(android.os.VibrationEffect.createOneShot(kbVibMs.toLong().coerceIn(10, 300), 255)) } catch (e: Exception) { } }
+                                                        },
+                                                        valueRange = 10f..200f
+                                                    )
                                                 }
                                         }
                                         item {
@@ -7047,7 +7086,7 @@ private fun SettingsToggleRow(
 ) {
     Column(Modifier.fillMaxWidth()) {
     Row(
-        Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = pad, bottom = pad),
+        Modifier.fillMaxWidth().padding(start = pageW * 0.0474f, end = pageW * 0.0474f, top = pad, bottom = pad).clickable { onClick() },
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -7056,7 +7095,6 @@ private fun SettingsToggleRow(
             Modifier.clip(RoundedCornerShape(50))
                 .background(if (on) Color.White else Color.Transparent)
                 .border(1.dp, if (on) Color.White else Color.White.copy(alpha = 0.4f), RoundedCornerShape(50))
-                .clickable { onClick() }
                 .widthIn(min = pillMinWidth)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center

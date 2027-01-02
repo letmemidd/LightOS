@@ -66,6 +66,11 @@ class LightKeyboardService : InputMethodService() {
     private var floatTargetY = 0
     private var floatTargetReady = false
     private var floatMoveQueued = false
+    private var miniView: View? = null
+    private var miniLp: WindowManager.LayoutParams? = null
+    private var minimized = false
+    private var miniDetaches = 0
+    private var cursorState = -1
     private val delayedHide: Runnable = Runnable {
         if (!imeRequested) {
             // v1.2.98 (from the user's lifecycle log): after a
@@ -176,7 +181,7 @@ class LightKeyboardService : InputMethodService() {
             val lp = floatLp ?: return
             val view = floatView ?: return
             if (!floatTargetReady) return
-            val maxStep = (48 * density()).toInt().coerceAtLeast(10)
+            val maxStep = (1200 * density()).toInt().coerceAtLeast(10)
             fun stepped(cur: Int, target: Int): Int {
                 val d = target - cur
                 return when {
@@ -281,6 +286,15 @@ class LightKeyboardService : InputMethodService() {
                 prefs.edit().putBoolean("kb_sys_floating", true).putBoolean("kb_float_v95", true).commit()
             }
         } catch (ignored: Exception) { }
+        // v1.3.4: vibration + correction chips default ON for
+        // users who never toggled them (explicit choices are
+        // already stored and win). User: vibration/autocorrect
+        // "not felt / many typos" — both were simply off unless
+        // the user found the pills in settings.
+        try {
+            if (!prefs.contains("kb_vibrate")) prefs.edit().putBoolean("kb_vibrate", true).commit()
+            if (!prefs.contains("kb_autocorrect")) prefs.edit().putBoolean("kb_autocorrect", true).commit()
+        } catch (ignored: Exception) { }
         try { prefs.registerOnSharedPreferenceChangeListener(prefsListener) } catch (ignored: Exception) { }
     }
 
@@ -324,6 +338,7 @@ class LightKeyboardService : InputMethodService() {
     private fun clearOverlayBlock() {
         overlaySessionBlocked = false
         floatMissingSinceMs = 0L
+        miniDetaches = 0
     }
 
     private fun blockOverlayForSession(reason: String) {
@@ -474,6 +489,7 @@ class LightKeyboardService : InputMethodService() {
         }
         // v1.3.3: never carry the previous field's text/hint over.
         previewState = ""
+        cursorState = -1
         hintState = info?.hintText?.toString().orEmpty()
         imeLog("startInput re=" + restarting + " cls=" + ((info?.inputType ?: 0) and android.view.inputmethod.EditorInfo.TYPE_MASK_CLASS))
         glideOn = prefs.getBoolean("kb_glide", true)
@@ -627,6 +643,7 @@ class LightKeyboardService : InputMethodService() {
     private fun showFloating() {
         if (floatView != null) return
         if (overlaySessionBlocked) return
+        if (minimized) { showMiniOverlay(); return }
         val manager = wm ?: return
         // v1.2.93: the pad is a true overlay popup
         // (TYPE_APPLICATION_OVERLAY), the same window type the
@@ -758,11 +775,144 @@ class LightKeyboardService : InputMethodService() {
         pushPadState()
     }
 
+    // v1.3.4: minimized state — the pad collapses to a small
+    // floating keyboard-glyph button (tap restores, drag moves
+    // it). The 2dp dummy IME window stays shown throughout, so
+    // the input connection survives minimizing.
+    private fun showMiniOverlay() {
+        if (miniView != null || !minimized) return
+        val manager = wm ?: return
+        if (!Settings.canDrawOverlays(this)) return
+        try {
+            val dm = resources.displayMetrics
+            val sizePx = (54 * dm.density).toInt().coerceAtLeast(1)
+            val tv = android.widget.TextView(this).apply {
+                text = "⌨"
+                textSize = 26f
+                gravity = Gravity.CENTER
+                setTextColor(android.graphics.Color.WHITE)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = sizePx / 3f
+                    setColor(android.graphics.Color.argb(225, 0, 0, 0))
+                    setStroke((1.5f * dm.density).toInt().coerceAtLeast(1), android.graphics.Color.argb(160, 255, 255, 255))
+                }
+            }
+            val lp = WindowManager.LayoutParams(
+                sizePx, sizePx,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                x = (prefs.getFloat("kb_ime_off_x", 0f) * dm.density).toInt()
+                y = (prefs.getFloat("kb_ime_off_y", 0f) * dm.density).toInt()
+            }
+            tv.setOnTouchListener(object : View.OnTouchListener {
+                private var downRawX = 0f
+                private var downRawY = 0f
+                private var lastRawX = 0f
+                private var lastRawY = 0f
+                private var draggingMini = false
+                override fun onTouch(v: View, ev: android.view.MotionEvent): Boolean {
+                    val slop = android.view.ViewConfiguration.get(this@LightKeyboardService).scaledTouchSlop.toFloat()
+                    return when (ev.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> {
+                            downRawX = ev.rawX; downRawY = ev.rawY
+                            lastRawX = ev.rawX; lastRawY = ev.rawY
+                            draggingMini = false
+                            true
+                        }
+                        android.view.MotionEvent.ACTION_MOVE -> {
+                            if (!draggingMini && kotlin.math.hypot((ev.rawX - downRawX).toDouble(), (ev.rawY - downRawY).toDouble()) > slop) draggingMini = true
+                            if (draggingMini) moveMiniBy(ev.rawX - lastRawX, ev.rawY - lastRawY)
+                            lastRawX = ev.rawX; lastRawY = ev.rawY
+                            true
+                        }
+                        android.view.MotionEvent.ACTION_UP -> {
+                            if (draggingMini) persistMiniOffset() else restoreFromMini()
+                            true
+                        }
+                        else -> true
+                    }
+                }
+            })
+            tv.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) { }
+                override fun onViewDetachedFromWindow(v: View) {
+                    if (!serviceDestroyed && minimized && miniView === v) {
+                        miniView = null
+                        miniLp = null
+                        miniDetaches++
+                        imeLog("mini detached x" + miniDetaches)
+                        if (miniDetaches <= 3 && imeRequested && !finishRestarting) {
+                            mainHandler.postDelayed({ if (minimized && miniView == null) showMiniOverlay() }, 300)
+                        }
+                    }
+                }
+            })
+            manager.addView(tv, lp)
+            miniView = tv
+            miniLp = lp
+            imeLog("mini shown")
+        } catch (e: Exception) {
+            imeLog("mini EX " + e.javaClass.simpleName)
+            minimized = false
+        }
+    }
+
+    private fun hideMiniOverlay() {
+        val v = miniView ?: return
+        miniView = null
+        miniLp = null
+        try { wm?.removeView(v) } catch (e: Exception) { }
+    }
+
+    private fun moveMiniBy(dxPx: Float, dyPx: Float) {
+        val lp = miniLp ?: return
+        val v = miniView ?: return
+        val dm = resources.displayMetrics
+        val maxX = (dm.widthPixels * 0.40f).toInt()
+        val maxY = (dm.heightPixels * 0.80f).toInt()
+        lp.x = (lp.x + dxPx.toInt()).coerceIn(-maxX, maxX)
+        lp.y = (lp.y - dyPx.toInt()).coerceIn(0, maxY)
+        try { wm?.updateViewLayout(v, lp) } catch (e: Exception) { }
+    }
+
+    private fun persistMiniOffset() {
+        val lp = miniLp ?: return
+        val d = density()
+        prefs.edit()
+            .putFloat("kb_ime_off_x", lp.x / d)
+            .putFloat("kb_ime_off_y", lp.y / d)
+            .apply()
+    }
+
+    private fun minimizeFloating() {
+        if (floatView == null) return
+        persistFloatOffset()
+        hideFloating()
+        minimized = true
+        imeLog("minimized -> mini button")
+        showMiniOverlay()
+    }
+
+    private fun restoreFromMini() {
+        minimized = false
+        hideMiniOverlay()
+        miniDetaches = 0
+        wantFloating = useFloating()
+        if (floatView == null) showFloating()
+        pushPadState()
+    }
+
     private fun hideFloating() {
         floatAttempts = 0
         floatMissingSinceMs = 0L
         floatTargetReady = false
         floatMoveQueued = false
+        minimized = false
+        hideMiniOverlay()
         mainHandler.removeCallbacks(floatRetry)
         mainHandler.removeCallbacks(floatWatchdog)
         releaseRecognizer()
@@ -821,7 +971,10 @@ class LightKeyboardService : InputMethodService() {
                 // v1.3.3: trust the extracted text even when
                 // empty (field cleared) — stale text from the
                 // previous field used to linger in the preview.
-                if (et != null) previewState = et.text?.toString() ?: "" 
+                if (et != null) {
+                    previewState = et.text?.toString() ?: ""
+                    cursorState = et.selectionStart
+                } 
             }
         } catch (e: Exception) { }
         pushPadState()
@@ -840,10 +993,12 @@ class LightKeyboardService : InputMethodService() {
             ic.commitText(if (addSpace) word + " " else word, 1)
             if (addSpace) {
                 curWord = ""
-                learnWord(word)
             } else {
                 curWord = word.lowercase()
             }
+            // v1.3.4: a tapped suggestion is always learned,
+            // even when "space after suggestion" is off.
+            learnWord(word)
         } catch (e: Exception) { }
         scheduleRefresh()
     }
@@ -954,7 +1109,7 @@ class LightKeyboardService : InputMethodService() {
                 pendingCorr = null
                 val word = curWord
                 if (word.isNotEmpty()) {
-                    if (prefs.getBoolean("kb_autocorrect", false) && word.length >= 4) {
+                    if (prefs.getBoolean("kb_autocorrect", true) && word.length >= 4) {
                         val corr = KbSuggest.autocorrect(word, learnedState)
                         if (corr != null) {
                             pendingCorr = corr
@@ -1334,6 +1489,7 @@ class LightKeyboardService : InputMethodService() {
                 pushPadState()
             }
             override fun onToggleFloatMode() = toggleFloatMode()
+            override fun onMinimizeKeyboard() = minimizeFloating()
             override fun onHideKeyboard() {
                 imeLog("handleDoubleTap -> hide")
                 imeRequested = false
@@ -1380,7 +1536,23 @@ class LightKeyboardService : InputMethodService() {
                     imm?.showInputMethodPicker()
                 } catch (ignored: Exception) { }
             }
-            override fun onPreviewTap() = refreshPreview()
+            override fun onPreviewTap(fraction: Float) {
+                // v1.3.4: tapped/dragged inside the preview box —
+                // move the host field's cursor to that fraction
+                // of its text, so edits land where the user taps.
+                val ic = currentInputConnection
+                if (ic != null) {
+                    try {
+                        val req = ExtractedTextRequest().apply { token = (SystemClock.uptimeMillis() % 100000).toInt() }
+                        val et = ic.getExtractedText(req, 0)
+                        if (et != null && et.text != null && et.text.length > 0) {
+                            val idx = (fraction * et.text.length + 0.5f).toInt().coerceIn(0, et.text.length)
+                            ic.setSelection(et.startOffset + idx, et.startOffset + idx)
+                        }
+                    } catch (e: Exception) { }
+                }
+                refreshPreview()
+            }
         }
         return pad
     }
@@ -1389,6 +1561,7 @@ class LightKeyboardService : InputMethodService() {
         val st = ImePadState(
             previewText = previewState,
             hintText = hintState,
+            cursorOffset = cursorState,
             suggestions = if (prefs.getBoolean("kb_suggest", true)) {
                 (listOfNotNull(pendingCorr) + KbSuggest.suggestionsFor(previewState, learnedState, bigramsState, trigramsState)).distinct().take(3)
             } else emptyList(),
