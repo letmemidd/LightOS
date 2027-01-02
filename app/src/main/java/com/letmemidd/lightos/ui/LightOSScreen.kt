@@ -137,6 +137,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -2965,6 +2966,11 @@ fun LightOSScreen() {
                                             onValueChange = { replyText = it },
                                             singleLine = true,
                                             textStyle = TextStyle(color = Color.White, fontSize = 11.sp, fontFamily = appFont),
+                            // v1.13.0: visible blinking cursor (white,
+                            // font-sized, native field behaviour) —
+                            // the default black cursor was invisible
+                            // on the black homescreen background.
+                            cursorBrush = SolidColor(Color.White),
                                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                             keyboardActions = KeyboardActions(onSend = { sendReply() }),
                                             modifier = Modifier
@@ -3245,10 +3251,10 @@ fun LightOSScreen() {
                                     Text(
                                         currentFolder.label,
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
+                                        fontSize = (previewH.value * 0.075f * fontScaleFix).sp,
                                         fontWeight = FontWeight.ExtraLight,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
+                                        lineHeight = (previewH.value * 0.085f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Tools }
                                     )
@@ -3457,10 +3463,10 @@ fun LightOSScreen() {
                                     Text(
                                         currentFolder.label,
                                         color = Color.White,
-                                        fontSize = (previewH.value * 0.10f * fontScaleFix).sp,
+                                        fontSize = (previewH.value * 0.075f * fontScaleFix).sp,
                                         fontWeight = FontWeight.ExtraLight,
                                         fontFamily = appFont,
-                                        lineHeight = (previewH.value * 0.11f * fontScaleFix).sp,
+                                        lineHeight = (previewH.value * 0.085f * fontScaleFix).sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth().clickable { view = LpView.Folder }
                                     )
@@ -6367,6 +6373,11 @@ fun LightOSScreen() {
                             },
                             singleLine = true,
                             textStyle = TextStyle(color = Color.White, fontSize = 11.sp, fontFamily = appFont),
+                            // v1.13.0: visible blinking cursor (white,
+                            // font-sized, native field behaviour) —
+                            // the default black cursor was invisible
+                            // on the black homescreen background.
+                            cursorBrush = SolidColor(Color.White),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = { if (aiBusy) stopAi() else if (asrRecording) stopOwnRecording() else if (aiListening) { try { onDeviceRecog?.stopListening() } catch (e: Exception) { } } else { sendAnimKey++; onSendText() } }),
                             modifier = Modifier
@@ -6907,7 +6918,7 @@ private fun GearIconTop(animKey: Int, pageW: Dp) {
 }
 
 @Composable
-private fun MicAiButton(listening: Boolean, animKey: Int, dia: Dp, onClick: () -> Unit) {
+internal fun MicAiButton(listening: Boolean, animKey: Int, dia: Dp, onClick: () -> Unit) {
     val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.42f, 0f, 0.58f, 1f))
     val rot = piecewise(progress.value, 0f to 0f, 0.22f to -7f, 0.45f to 5f, 0.68f to -3f, 1f to 0f)
     val sx = piecewise(progress.value, 0f to 1f, 0.22f to 0.94f, 0.45f to 1.05f, 0.68f to 0.98f, 1f to 1f)
@@ -6939,7 +6950,7 @@ private fun MicAiButton(listening: Boolean, animKey: Int, dia: Dp, onClick: () -
 }
 
 @Composable
-private fun SendAiButton(animKey: Int, dia: Dp, onClick: () -> Unit) {
+internal fun SendAiButton(animKey: Int, dia: Dp, onClick: () -> Unit) {
     val progress = rememberAnimProgress(animKey, CubicBezierEasing(0.5f, 0.05f, 0.75f, 0.4f))
     val tx = piecewise(progress.value, 0f to 0f, 0.08f to 3.7f, 0.4f to 44f, 0.44f to 44f, 0.46f to -44f, 0.5f to -44f, 0.82f to -3.7f, 1f to 0f)
     val ty = piecewise(progress.value, 0f to 0f, 0.08f to -3.7f, 0.4f to -44f, 0.44f to -44f, 0.46f to 44f, 0.5f to 44f, 0.82f to 3.7f, 1f to 0f)
