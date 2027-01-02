@@ -1194,6 +1194,7 @@ fun LightOSScreen() {
     var kbUndoStack by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
     var kbRedoStack by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
     var kbCrashLog by remember { mutableStateOf(loadLastCrashLog(ctx)) }
+    var kbImeLog by remember { mutableStateOf(lightosPrefs(ctx).getString("kb_ime_log", "") ?: "") }
     var crashDialogDismissed by remember { mutableStateOf(false) }
 
     fun copyAndClearCrashLog() {
@@ -1213,6 +1214,23 @@ fun LightOSScreen() {
             setStrip("Tidak bisa menyalin log crash")
         }
         crashDialogDismissed = true
+    }
+
+    fun copyAndClearImeLog() {
+        val full = lightosPrefs(ctx).getString("kb_ime_log", "") ?: ""
+        var copied = false
+        try {
+            val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Log lifecycle IME LightBoard", full))
+            copied = clipboard != null && full.isNotBlank()
+        } catch (e: Exception) { }
+        if (copied) {
+            setStrip("Log IME disalin — tempel di chat untuk mengirim")
+            try { lightosPrefs(ctx).edit().remove("kb_ime_log").apply() } catch (ignored: Exception) { }
+            kbImeLog = ""
+        } else {
+            setStrip("Tidak ada log IME — tampilkan keyboard dulu lalu kembali")
+        }
     }
     LaunchedEffect(aiInputFocused, kbOn, view) {
         kbVisible = aiInputFocused && kbOn && (view == LpView.AiFull || view == LpView.Agent)
@@ -5014,6 +5032,16 @@ fun LightOSScreen() {
                                         }
                                         item {
                                             SettingsNoteRow("Keyboard Sistem membuat LightBoard bisa dipilih sebagai keyboard default untuk semua aplikasi. Daftar Pilih input method Android hanya menampilkan keyboard yang sudah diaktifkan, jadi ketuk baris Keyboard Sistem: bila belum aktif akan dibuka pengaturan Android untuk mengaktifkannya; bila sudah aktif akan dibuka pemilih keyboard agar LightBoard bisa dipilih sebagai default. Secara default **Melayang**: keyboard tampil sebagai popup overlay di atas aplikasi lain (bisa diseret lewat ✥; tingginya diatur dengan menyeret ✥ ke atas/bawah) dan layar di belakang tidak bergeser. Mode melayang membutuhkan izin tampil di atas aplikasi lain — bila belum diberikan, keyboard akan memintanya saat pertama tampil dan selama izin belum aktif keyboard menempel stabil di dasar layar — aktifkan lewat baris Izin Popup Overlay di atas atau sakelar Bola AI Melayang. **Menempel bawah** hanya berlaku selama izin overlay belum diberikan. Pengaturan ukuran/angka/enter di atas berlaku untuk keduanya.", settingsSp, appFont, pageW)
+                                        }
+                                        if (kbImeLog.isNotBlank()) {
+                                            item {
+                                                SettingsToggleRow("Salin Log Lifecycle IME", "Salin", true, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                    copyAndClearImeLog()
+                                                }
+                                            }
+                                            item {
+                                                SettingsNoteRow("Log lifecycle keyboard sistem terakhir (terbaru di atas, angka = ms sejak boot):\n" + kbImeLog, settingsSp, appFont, pageW)
+                                            }
                                         }
                                         if (kbCrashLog.isNotBlank()) {
                                             item {
