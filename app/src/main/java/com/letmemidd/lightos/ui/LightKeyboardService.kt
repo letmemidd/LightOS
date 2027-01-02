@@ -816,7 +816,7 @@ class LightKeyboardService : InputMethodService() {
                 private var draggingMini = false
                 override fun onTouch(v: View, ev: android.view.MotionEvent): Boolean {
                     val slop = android.view.ViewConfiguration.get(this@LightKeyboardService).scaledTouchSlop.toFloat()
-                    when (ev.actionMasked) {
+                    return when (ev.actionMasked) {
                         android.view.MotionEvent.ACTION_DOWN -> {
                             downRawX = ev.rawX; downRawY = ev.rawY
                             lastRawX = ev.rawX; lastRawY = ev.rawY
