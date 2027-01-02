@@ -46,6 +46,7 @@ interface ImePadHost {
     fun onGlideWord(word: String)
     fun onToggleGlide(on: Boolean)
     fun onToggleFloatMode()
+    fun onHideKeyboard()
     fun onDragFloat(dxPx: Float, dyPx: Float)
     fun onDragFloatEnd()
     fun onCursorSteps(n: Int)
@@ -232,6 +233,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private var lastY = 0f
     private var spaceBaseX = 0f
     private var dragging = false
+    private var lastDragTapUpMs = 0L
     private var glided = false
     private var lpFired = false
     private val glidePath = mutableListOf<Char>()
@@ -1368,7 +1370,20 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         val key = zone.key
         when (zone.kind) {
             Z_DRAG -> {
-                if (dragging) host?.onDragFloatEnd() else host?.onToggleFloatMode()
+                if (dragging) {
+                    host?.onDragFloatEnd()
+                } else {
+                    // v1.3.0: double-tap ✳ closes the keyboard;
+                    // single tap still toggles float/dock mode.
+                    val now = SystemClock.uptimeMillis()
+                    if (now - lastDragTapUpMs < 300L) {
+                        lastDragTapUpMs = 0L
+                        host?.onHideKeyboard()
+                    } else {
+                        lastDragTapUpMs = now
+                        host?.onToggleFloatMode()
+                    }
+                }
             }
             Z_PASTE -> if (!lpFired) host?.onPaste()
             Z_MIC -> host?.onVoiceToggle()

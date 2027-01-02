@@ -1290,6 +1290,7 @@ fun KeyboardPad(
     val dragByState = rememberUpdatedState(onDragBy)
     val dragEndState = rememberUpdatedState(onDragEnd)
     val toggleFloatState = rememberUpdatedState(onToggleFloat)
+    val closeState = rememberUpdatedState(onClose)
     var clipOpen by remember { mutableStateOf(false) }
     var clipItems by remember { mutableStateOf<List<String>>(emptyList()) }
     var kbDowns by remember { mutableStateOf(0) }
@@ -1442,6 +1443,7 @@ fun KeyboardPad(
                     .then(
                         if (onDragBy != null || onToggleFloat != null) {
                             Modifier.pointerInput(Unit) {
+                                var lastTapUpMs = 0L
                                 awaitEachGesture {
                                     val downEvent = awaitPointerEvent(PointerEventPass.Main)
                                     val down = downEvent.changes.firstOrNull { it.pressed && !it.previousPressed }
@@ -1465,7 +1467,18 @@ fun KeyboardPad(
                                         if (!ch.pressed && ch.previousPressed) up = true
                                         ch.consume()
                                     }
-                                    if (up && !moved) toggleFloatState.value?.invoke()
+                                    if (up && !moved) {
+                                        // v1.3.0: double-tap \u2733 closes the pad;
+                                        // single tap still toggles float mode.
+                                        val nowTap = System.currentTimeMillis()
+                                        if (nowTap - lastTapUpMs < 300L) {
+                                            lastTapUpMs = 0L
+                                            closeState.value?.invoke()
+                                        } else {
+                                            lastTapUpMs = nowTap
+                                            toggleFloatState.value?.invoke()
+                                        }
+                                    }
                                     if (up && moved) dragEndState.value?.invoke()
                                 }
                             }
