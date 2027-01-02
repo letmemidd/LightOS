@@ -335,13 +335,15 @@ class LightKeyboardService : InputMethodService() {
         } catch (e: Exception) { 0 }
     }
 
-    // v1.3.3: the floating window extends over the navigation
-    // bar area (FLAG_LAYOUT_IN_SCREEN) by the nav-bar height;
-    // the pad reserves that strip as bottom padding, so no
-    // empty gap shows below the keys.
+    // v1.3.8: the pad no longer extends over the navigation
+    // bar. The window is exactly the height fraction, and its
+    // bottom edge is anchored one nav-bar height above the
+    // screen bottom (the y baseline when the window layout is
+    // created), so the empty strip that used to sit below the
+    // keys — panel background reserved over the nav bar — is
+    // gone and the keyboard is more compact.
     private fun floatHeightPx(): Int =
-        (resources.displayMetrics.heightPixels * heightFraction()).toInt().coerceAtLeast(1) +
-        navigationBarHeightPx()
+        (resources.displayMetrics.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
 
     private fun clearOverlayBlock() {
         overlaySessionBlocked = false
@@ -718,7 +720,10 @@ class LightKeyboardService : InputMethodService() {
                     else -> Gravity.CENTER_HORIZONTAL
                 }
                 x = (prefs.getFloat("kb_ime_off_x", 0f) * dm.density).toInt()
-                y = (prefs.getFloat("kb_ime_off_y", 0f) * dm.density).toInt()
+                // v1.3.8: nav-bar baseline so the window bottom
+                // rests above the navigation bar; stored offsets
+                // stay drag-relative (persist subtracts it back).
+                y = (prefs.getFloat("kb_ime_off_y", 0f) * dm.density).toInt() + navigationBarHeightPx()
             }
             manager.addView(view, lp)
             floatView = view
@@ -833,7 +838,10 @@ class LightKeyboardService : InputMethodService() {
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 x = (prefs.getFloat("kb_ime_off_x", 0f) * dm.density).toInt()
-                y = (prefs.getFloat("kb_ime_off_y", 0f) * dm.density).toInt()
+                // v1.3.8: nav-bar baseline so the window bottom
+                // rests above the navigation bar; stored offsets
+                // stay drag-relative (persist subtracts it back).
+                y = (prefs.getFloat("kb_ime_off_y", 0f) * dm.density).toInt() + navigationBarHeightPx()
             }
             tv.setOnTouchListener(object : View.OnTouchListener {
                 private var downRawX = 0f
@@ -902,7 +910,7 @@ class LightKeyboardService : InputMethodService() {
         val maxX = (dm.widthPixels * 0.40f).toInt()
         val maxY = (dm.heightPixels * 0.80f).toInt()
         lp.x = (lp.x + dxPx.toInt()).coerceIn(-maxX, maxX)
-        lp.y = (lp.y - dyPx.toInt()).coerceIn(0, maxY)
+        lp.y = (lp.y - dyPx.toInt()).coerceIn(navigationBarHeightPx(), maxY)
         try { wm?.updateViewLayout(v, lp) } catch (e: Exception) { }
     }
 
@@ -911,7 +919,7 @@ class LightKeyboardService : InputMethodService() {
         val d = density()
         prefs.edit()
             .putFloat("kb_ime_off_x", lp.x / d)
-            .putFloat("kb_ime_off_y", lp.y / d)
+            .putFloat("kb_ime_off_y", (lp.y - navigationBarHeightPx()) / d)
             .apply()
     }
 
@@ -962,7 +970,7 @@ class LightKeyboardService : InputMethodService() {
             floatTargetReady = true
         }
         floatTargetX = (floatTargetX + dxPx.toInt()).coerceIn(-maxX, maxX)
-        floatTargetY = (floatTargetY - dyPx.toInt()).coerceIn(0, maxY)
+        floatTargetY = (floatTargetY - dyPx.toInt()).coerceIn(navigationBarHeightPx(), maxY)
         if (!floatMoveQueued) {
             floatMoveQueued = true
             view.postOnAnimation(floatMoveStep)
@@ -983,7 +991,7 @@ class LightKeyboardService : InputMethodService() {
         val d = density()
         prefs.edit()
             .putFloat("kb_ime_off_x", lp.x / d)
-            .putFloat("kb_ime_off_y", lp.y / d)
+            .putFloat("kb_ime_off_y", (lp.y - navigationBarHeightPx()) / d)
             .apply()
     }
 
