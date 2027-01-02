@@ -1302,8 +1302,20 @@ fun KeyboardPad(
     val flatPreview = previewText.replace("\n", " ").trim()
     val shownBase = when {
         flatPreview.isEmpty() -> ""
-        flatPreview.length > 64 -> "…" + flatPreview.takeLast(64)
-        else -> flatPreview
+        flatPreview.length <= 30 -> flatPreview
+        else -> {
+            // v1.3.5: show whole trailing words (last word always
+            // complete) within ~30 chars so the preview box
+            // always contains the last word.
+            val words = flatPreview.split(" ")
+            var tail = words.last()
+            var i = words.size - 2
+            while (i >= 0 && tail.length + 1 + words[i].length <= 30) {
+                tail = words[i] + " " + tail
+                i--
+            }
+            "…" + if (tail.length > 30) tail.takeLast(30) else tail
+        }
     }
     // v1.2.85 diagnostic: incoming-touch counter in the preview
     // (touches reaching this pad), mirrors the IME pad meter.
