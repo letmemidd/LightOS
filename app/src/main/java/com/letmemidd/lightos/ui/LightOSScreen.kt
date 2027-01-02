@@ -7295,7 +7295,6 @@ private fun SettingsMenuRow(label: String, textSp: Int, pad: Dp, fontFamily: Fon
     }
 }
 
-@Composable
 // v1.12.0: extracted from the giant settings lambda (JVM
 // method-size limit) — owns its own remembered state.
 @Composable
@@ -7315,6 +7314,7 @@ private fun KeyPreviewToggleRow(
     }
 }
 
+@Composable
 private fun SettingsToggleRow(
     label: String,
     pillText: String,
