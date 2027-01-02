@@ -55,7 +55,7 @@ class LightKeyboardService : InputMethodService() {
     private var imeRequested = false
     private var finishRestarting = false
     private var hideReshowAttempts = 0
-    private val delayedHide = Runnable {
+    private val delayedHide: Runnable = Runnable {
         if (!imeRequested) {
             // v1.2.98 (from the user's lifecycle log): after a
             // restart-style finish (fin=false) the launcher/IMMS
