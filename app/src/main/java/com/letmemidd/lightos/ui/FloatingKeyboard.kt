@@ -1619,13 +1619,26 @@ fun KeyboardKeysArea(
         try {
             val p = fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
             if (p.getBoolean("kb_vibrate", false)) {
-                val vib = fbCtx.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
-                val patIdx = p.getInt("kb_vib_pattern", 0)
-                if (patIdx > 0 && patIdx < KB_VIB_PATTERNS.size) {
-                    vib?.vibrate(android.os.VibrationEffect.createWaveform(KB_VIB_PATTERNS[patIdx].second, -1))
+                // v1.3.3: same fix as the IME pad — explicit
+                // amplitude + patterns treated as on/off starting
+                // with ON (the raw waveform's first segment is a
+                // delay, so single-segment patterns never buzzed).
+                val vib: android.os.Vibrator? = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    (fbCtx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager)?.defaultVibrator
                 } else {
-                    val ms = p.getInt("kb_vib_ms", 25).coerceIn(1, 300).toLong()
-                    vib?.vibrate(android.os.VibrationEffect.createOneShot(ms, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                    fbCtx.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+                }
+                if (vib != null && vib.hasVibrator()) {
+                    val patIdx = p.getInt("kb_vib_pattern", 0)
+                    if (patIdx > 0 && patIdx < KB_VIB_PATTERNS.size) {
+                        val base = KB_VIB_PATTERNS[patIdx].second
+                        val timings = LongArray(base.size + 1) { if (it == 0) 0L else base[it - 1] }
+                        val amps = IntArray(timings.size) { if (it == 0) 0 else 255 }
+                        vib.vibrate(android.os.VibrationEffect.createWaveform(timings, amps, -1))
+                    } else {
+                        val ms = p.getInt("kb_vib_ms", 25).coerceIn(1, 300).toLong()
+                        vib.vibrate(android.os.VibrationEffect.createOneShot(ms, 255))
+                    }
                 }
             }
             if (p.getBoolean("kb_sound", false)) {
@@ -1891,7 +1904,7 @@ fun KeyboardKeysArea(
                         )
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(8),
-                            modifier = Modifier.fillMaxWidth().weight(1f).padding(4.dp)
+                            modifier = Modifier.fillMaxWidth().weight(2.2f).padding(4.dp)
                         ) {
                             items(kbEmojiSearch(emojiQuery)) { emoji ->
                                 Box(
@@ -1913,14 +1926,14 @@ fun KeyboardKeysArea(
                                 }
                             }
                         }
-                        KbRow(Modifier.weight(0.8f), KbLayout.numbersFor(layoutStyle), fontFamily, shifted = false, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
-                        KbRow(Modifier.weight(0.8f), KbLayout.row1For(layoutStyle), fontFamily, shifted = shift > 0, glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
-                        KbRow(Modifier.weight(0.8f), KbLayout.row2For(layoutStyle), fontFamily, shifted = shift > 0, glideSession = glideSession, colors = colors, fontScale = fontScale, leadWeight = 0.5f) { t, letter -> typeText(t, letter) }
-                        KbRowKeys(KbLayout.row3For(layoutStyle), 1f, fontFamily, shifted = shift > 0, modifier = Modifier.weight(0.8f), glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
+                        KbRow(Modifier.weight(0.55f), KbLayout.numbersFor(layoutStyle), fontFamily, shifted = false, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
+                        KbRow(Modifier.weight(0.55f), KbLayout.row1For(layoutStyle), fontFamily, shifted = shift > 0, glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
+                        KbRow(Modifier.weight(0.55f), KbLayout.row2For(layoutStyle), fontFamily, shifted = shift > 0, glideSession = glideSession, colors = colors, fontScale = fontScale, leadWeight = 0.5f) { t, letter -> typeText(t, letter) }
+                        KbRowKeys(KbLayout.row3For(layoutStyle), 1f, fontFamily, shifted = shift > 0, modifier = Modifier.weight(0.55f), glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(8),
-                            modifier = Modifier.fillMaxWidth().weight(1f).padding(4.dp)
+                            modifier = Modifier.fillMaxWidth().weight(2.2f).padding(4.dp)
                         ) {
                             items(emojiCats[emojiCatIdx].second) { emoji ->
                                 Box(

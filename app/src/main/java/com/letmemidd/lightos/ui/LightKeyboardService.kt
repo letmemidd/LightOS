@@ -59,6 +59,13 @@ class LightKeyboardService : InputMethodService() {
     private var healChainCount = 0
     private var healLatchLogged = false
     private var connNullCount = 0
+    private var hintState = ""
+    private var overlaySessionBlocked = false
+    private var floatMissingSinceMs = 0L
+    private var floatTargetX = 0
+    private var floatTargetY = 0
+    private var floatTargetReady = false
+    private var floatMoveQueued = false
     private val delayedHide: Runnable = Runnable {
         if (!imeRequested) {
             // v1.2.98 (from the user's lifecycle log): after a
@@ -108,6 +115,7 @@ class LightKeyboardService : InputMethodService() {
                 imeLog("delayedHide FIRE")
                 wantFloating = false
                 hideReshowAttempts = 0
+                clearOverlayBlock()
                 hideFloating()
             }
         }
@@ -115,14 +123,18 @@ class LightKeyboardService : InputMethodService() {
     private val floatWatchdog = object : Runnable {
         override fun run() {
             if (!wantFloating || serviceDestroyed) return
+            val nowMs = SystemClock.elapsedRealtime()
             val fv = floatView
-            if (fv != null && !fv.isAttachedToWindow && !finishRestarting) {
+            if (fv != null && fv.isAttachedToWindow) {
+                floatMissingSinceMs = 0L
+            } else if (fv != null && !fv.isAttachedToWindow && !finishRestarting) {
                 imeLog("watchdog readd (detached)")
                 // Stale window (system/OEM removed it without a
                 // detach callback reaching us): clear and re-add.
                 floatView = null
                 floatPad = null
                 floatLp = null
+                floatTargetReady = false
                 showFloating()
             } else if (fv != null && !fv.isAttachedToWindow) {
                 // v1.3.1: same suppression as the detach listener —
@@ -133,9 +145,57 @@ class LightKeyboardService : InputMethodService() {
                 floatView = null
                 floatPad = null
                 floatLp = null
+                floatTargetReady = false
+            }
+            // v1.3.3: if the IME window is shown but the popup
+            // stays absent (the OEM/background-popup keeps
+            // removing it in third-party apps), stop waiting
+            // invisibly: after ~3s fall back to the docked input
+            // view for this session so typing works everywhere.
+            // Restart churn is excluded because imeRequested is
+            // false while the IME window is hidden.
+            if (wantFloating && floatView == null && imeRequested && !overlaySessionBlocked) {
+                if (floatMissingSinceMs == 0L) floatMissingSinceMs = nowMs
+                if (nowMs - floatMissingSinceMs >= 3000L) {
+                    blockOverlayForSession("popup missing >3s while IME shown")
+                } else if (!finishRestarting) {
+                    showFloating()
+                }
             }
             mainHandler.removeCallbacks(this)
             mainHandler.postDelayed(this, 800)
+        }
+    }
+    // v1.3.3: drag updates are coalesced to animation frames and
+    // stepped toward the target (max ~48dp/frame). Calling
+    // updateViewLayout on every raw MOVE event made dragging the
+    // floating pad stutter on the user's device.
+    private val floatMoveStep = object : Runnable {
+        override fun run() {
+            floatMoveQueued = false
+            val lp = floatLp ?: return
+            val view = floatView ?: return
+            if (!floatTargetReady) return
+            val maxStep = (48 * density()).toInt().coerceAtLeast(10)
+            fun stepped(cur: Int, target: Int): Int {
+                val d = target - cur
+                return when {
+                    d > maxStep -> cur + maxStep
+                    d < -maxStep -> cur - maxStep
+                    else -> target
+                }
+            }
+            val nx = stepped(lp.x, floatTargetX)
+            val ny = stepped(lp.y, floatTargetY)
+            if (nx != lp.x || ny != lp.y) {
+                lp.x = nx
+                lp.y = ny
+                try { wm?.updateViewLayout(view, lp) } catch (e: Exception) { }
+                if (nx != floatTargetX || ny != floatTargetY) {
+                    floatMoveQueued = true
+                    view.postOnAnimation(this)
+                }
+            }
         }
     }
     private val floatRetry = Runnable {
@@ -179,7 +239,7 @@ class LightKeyboardService : InputMethodService() {
             val lpNow = floatLp
             val fvNow = floatView
             if (lpNow != null && fvNow != null) {
-                val newH = (resources.displayMetrics.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
+                val newH = floatHeightPx()
                 if (lpNow.height != newH) {
                     lpNow.height = newH
                     wm?.updateViewLayout(fvNow, lpNow)
@@ -236,11 +296,45 @@ class LightKeyboardService : InputMethodService() {
         // always used, whatever docked choice is stored — a stale
         // docked pref (old handle tap) must not resurrect the
         // screen-shifting docked pad.
-        prefs.getBoolean("kb_sys_floating", true) || Settings.canDrawOverlays(this)
+        // v1.3.3: overlaySessionBlocked latches the docked
+        // fallback for one session when the OEM keeps removing
+        // the popup in third-party apps (typing must work).
+        !overlaySessionBlocked &&
+        (prefs.getBoolean("kb_sys_floating", true) || Settings.canDrawOverlays(this))
 
     private fun heightFraction(): Float = kbHeightFraction(this)
 
     private fun density(): Float = resources.displayMetrics.density
+
+    private fun navigationBarHeightPx(): Int {
+        return try {
+            val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+            if (id > 0) resources.getDimensionPixelSize(id).coerceAtLeast(0) else 0
+        } catch (e: Exception) { 0 }
+    }
+
+    // v1.3.3: the floating window extends over the navigation
+    // bar area (FLAG_LAYOUT_IN_SCREEN) by the nav-bar height;
+    // the pad reserves that strip as bottom padding, so no
+    // empty gap shows below the keys.
+    private fun floatHeightPx(): Int =
+        (resources.displayMetrics.heightPixels * heightFraction()).toInt().coerceAtLeast(1) +
+        navigationBarHeightPx()
+
+    private fun clearOverlayBlock() {
+        overlaySessionBlocked = false
+        floatMissingSinceMs = 0L
+    }
+
+    private fun blockOverlayForSession(reason: String) {
+        if (overlaySessionBlocked) return
+        overlaySessionBlocked = true
+        floatMissingSinceMs = 0L
+        imeLog("overlay blocked -> docked fallback (" + reason + ")")
+        wantFloating = false
+        hideFloating()
+        dockedSessionFallback()
+    }
 
     // v1.2.96: lifecycle ring log (newest first, kept in prefs)
     // so the user can copy it from Pengaturan Keyboard when the
@@ -352,6 +446,14 @@ class LightKeyboardService : InputMethodService() {
         super.onDestroy()
     }
 
+    override fun onStartInput(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
+        super.onStartInput(info, restarting)
+        // v1.3.3: remember the target field's placeholder so the
+        // pad preview can mirror it while the field is empty
+        // (same text the host app shows in its input box).
+        hintState = info?.hintText?.toString().orEmpty()
+    }
+
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         imeRequested = true
@@ -368,7 +470,11 @@ class LightKeyboardService : InputMethodService() {
             healChainCount = 0
             lastHealAtMs = 0L
             healLatchLogged = false
+            clearOverlayBlock()
         }
+        // v1.3.3: never carry the previous field's text/hint over.
+        previewState = ""
+        hintState = info?.hintText?.toString().orEmpty()
         imeLog("startInput re=" + restarting + " cls=" + ((info?.inputType ?: 0) and android.view.inputmethod.EditorInfo.TYPE_MASK_CLASS))
         glideOn = prefs.getBoolean("kb_glide", true)
         learnedState = KbLearn.loadWords(this)
@@ -398,7 +504,7 @@ class LightKeyboardService : InputMethodService() {
             val lpNow = floatLp
             val fvNow = floatView
             if (lpNow != null && fvNow != null) {
-                val newH = (resources.displayMetrics.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
+                val newH = floatHeightPx()
                 if (lpNow.height != newH) {
                     lpNow.height = newH
                     wm?.updateViewLayout(fvNow, lpNow)
@@ -449,6 +555,7 @@ class LightKeyboardService : InputMethodService() {
         mainHandler.removeCallbacks(delayedHide)
         finishRestarting = false
         hideReshowAttempts = 0
+        floatMissingSinceMs = 0L
         imeLog("windowShown")
         wantFloating = useFloating()
         ensureInputRoot()
@@ -467,6 +574,22 @@ class LightKeyboardService : InputMethodService() {
         super.onWindowHidden()
     }
 
+    override fun onComputeInsets(outInsets: InputMethodService.Insets) {
+        // v1.3.3: with the 2dp dummy root the IME window must
+        // report ZERO visible height, otherwise adjustResize /
+        // adjustPan host apps still resize/pan by the dummy and
+        // by every show/hide cycle — the stuttering shift.
+        // The real pad is the separate overlay window.
+        if (rootIsDummy) {
+            val h = resources.displayMetrics.heightPixels
+            outInsets.contentTopInsets = h
+            outInsets.visibleTopInsets = h
+            outInsets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_CONTENT
+        } else {
+            super.onComputeInsets(outInsets)
+        }
+    }
+
     /** v1.2.81: tap on the move handle toggles docked <-> floating. */
     private fun toggleFloatMode() {
         val target = !prefs.getBoolean("kb_sys_floating", true)
@@ -475,6 +598,7 @@ class LightKeyboardService : InputMethodService() {
         // brought back the screen-shifting docked pad).
         if (!target && Settings.canDrawOverlays(this)) {
             prefs.edit().putBoolean("kb_sys_floating", true).commit()
+            clearOverlayBlock()
             if (floatView == null) showFloating()
             pushPadState()
             return
@@ -489,6 +613,7 @@ class LightKeyboardService : InputMethodService() {
                     rootIsDummy = true
                 } catch (ignored: Exception) { }
             }
+            clearOverlayBlock()
             wantFloating = true
             if (floatView == null) showFloating()
         } else {
@@ -501,6 +626,7 @@ class LightKeyboardService : InputMethodService() {
 
     private fun showFloating() {
         if (floatView != null) return
+        if (overlaySessionBlocked) return
         val manager = wm ?: return
         // v1.2.93: the pad is a true overlay popup
         // (TYPE_APPLICATION_OVERLAY), the same window type the
@@ -536,12 +662,12 @@ class LightKeyboardService : InputMethodService() {
             val fullW = (dm.widthPixels - 16 * dm.density).toInt().coerceAtLeast(1)
             val oneHandMode = prefs.getInt("kb_onehand", 0)
             val widthPx = if (oneHandMode != 0) (fullW * 0.72f).toInt().coerceAtLeast(1) else fullW
-            val heightPx = (dm.heightPixels * heightFraction()).toInt().coerceAtLeast(1)
+            val heightPx = floatHeightPx()
             val view = makePad()
             val lp = WindowManager.LayoutParams(
                 widthPx, heightPx,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.BOTTOM or when (oneHandMode) {
@@ -556,6 +682,9 @@ class LightKeyboardService : InputMethodService() {
             floatView = view
             floatPad = view
             floatLp = lp
+            floatTargetX = lp.x
+            floatTargetY = lp.y
+            floatTargetReady = true
             // v1.2.94: if the system/OEM removes the overlay window
             // underneath us, notice and re-add it instead of leaving
             // a stale floatView that blocks every future show
@@ -592,6 +721,7 @@ class LightKeyboardService : InputMethodService() {
             mainHandler.postDelayed(floatWatchdog, 800)
             try { view.resetForInput(pendingInitialPage) } catch (ignored: Exception) { }
             floatAttempts = 0
+            floatMissingSinceMs = 0L
             imeLog("showFloating OK")
             pushPadState()
         } catch (e: Exception) {
@@ -602,12 +732,12 @@ class LightKeyboardService : InputMethodService() {
 
     private fun scheduleFloatRetry() {
         if (!wantFloating || floatView != null) return
-        if (floatAttempts >= 100) {
-            // Last resort for this session only: a usable docked pad
-            // instead of an invisible keyboard. Not latched — the
-            // next activation goes through ensureInputRoot again
-            // and retries the overlay popup first.
-            dockedSessionFallback()
+        if (floatAttempts >= 30) {
+            // Last resort for this session: a usable docked pad
+            // instead of an invisible keyboard (30 x 100ms tries
+            // is enough; longer only delays typing in apps where
+            // the OEM blocks the popup).
+            blockOverlayForSession("addView retry exhausted")
             return
         }
         floatAttempts++
@@ -617,6 +747,7 @@ class LightKeyboardService : InputMethodService() {
 
     private fun dockedSessionFallback() {
         imeLog("dockedFallback")
+        wantFloating = false
         if (floatView != null) return
         if (!rootIsDummy) {
             // Docked root already showing for this session.
@@ -629,6 +760,9 @@ class LightKeyboardService : InputMethodService() {
 
     private fun hideFloating() {
         floatAttempts = 0
+        floatMissingSinceMs = 0L
+        floatTargetReady = false
+        floatMoveQueued = false
         mainHandler.removeCallbacks(floatRetry)
         mainHandler.removeCallbacks(floatWatchdog)
         releaseRecognizer()
@@ -645,13 +779,30 @@ class LightKeyboardService : InputMethodService() {
         val dm = resources.displayMetrics
         val maxX = (dm.widthPixels * 0.10f).toInt()
         val maxY = (dm.heightPixels * 0.55f).toInt()
-        lp.x = (lp.x + dxPx.toInt()).coerceIn(-maxX, maxX)
-        lp.y = (lp.y - dyPx.toInt()).coerceIn(0, maxY)
-        try { wm?.updateViewLayout(view, lp) } catch (e: Exception) { }
+        if (!floatTargetReady) {
+            floatTargetX = lp.x
+            floatTargetY = lp.y
+            floatTargetReady = true
+        }
+        floatTargetX = (floatTargetX + dxPx.toInt()).coerceIn(-maxX, maxX)
+        floatTargetY = (floatTargetY - dyPx.toInt()).coerceIn(0, maxY)
+        if (!floatMoveQueued) {
+            floatMoveQueued = true
+            view.postOnAnimation(floatMoveStep)
+        }
     }
 
     private fun persistFloatOffset() {
         val lp = floatLp ?: return
+        // Snap to the drag target so the final position lands
+        // exactly where the finger ended (the frame-stepped
+        // animation may still be catching up on drag end).
+        if (floatTargetReady) {
+            lp.x = floatTargetX
+            lp.y = floatTargetY
+            val fv = floatView
+            if (fv != null) try { wm?.updateViewLayout(fv, lp) } catch (e: Exception) { }
+        }
         val d = density()
         prefs.edit()
             .putFloat("kb_ime_off_x", lp.x / d)
@@ -667,8 +818,10 @@ class LightKeyboardService : InputMethodService() {
             if (ic != null) {
                 val req = ExtractedTextRequest().apply { token = (SystemClock.uptimeMillis() % 100000).toInt() }
                 val et = ic.getExtractedText(req, 0)
-                val text = et?.text?.toString()
-                if (!text.isNullOrEmpty()) previewState = text
+                // v1.3.3: trust the extracted text even when
+                // empty (field cleared) — stale text from the
+                // previous field used to linger in the preview.
+                if (et != null) previewState = et.text?.toString() ?: "" 
             }
         } catch (e: Exception) { }
         pushPadState()
@@ -1125,6 +1278,7 @@ class LightKeyboardService : InputMethodService() {
                     rootIsDummy = true
                 } catch (ignored: Exception) { }
             }
+            clearOverlayBlock()
             wantFloating = true
             if (floatView == null) showFloating()
             if (floatLp != null && floatView != null) moveFloatBy(0f, accDy)
@@ -1234,6 +1388,7 @@ class LightKeyboardService : InputMethodService() {
     private fun pushPadState() {
         val st = ImePadState(
             previewText = previewState,
+            hintText = hintState,
             suggestions = if (prefs.getBoolean("kb_suggest", true)) {
                 (listOfNotNull(pendingCorr) + KbSuggest.suggestionsFor(previewState, learnedState, bigramsState, trigramsState)).distinct().take(3)
             } else emptyList(),
