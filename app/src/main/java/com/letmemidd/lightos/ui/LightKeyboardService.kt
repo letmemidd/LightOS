@@ -57,6 +57,8 @@ class LightKeyboardService : InputMethodService() {
     private var hideReshowAttempts = 0
     private var lastHealAtMs = 0L
     private var healChainCount = 0
+    private var healLatchLogged = false
+    private var connNullCount = 0
     private val delayedHide: Runnable = Runnable {
         if (!imeRequested) {
             // v1.2.98 (from the user's lifecycle log): after a
@@ -67,8 +69,19 @@ class LightKeyboardService : InputMethodService() {
             // Nudge IMMS to show us again (this also rebinds the
             // editor connection) a few times before truly hiding.
             val nowMs = SystemClock.elapsedRealtime()
-            val cooldownOk = nowMs - lastHealAtMs >= 4000L
-            if (finishRestarting && hideReshowAttempts < 3 && healChainCount < 6 && cooldownOk) {
+            // v1.3.2: escalating cooldown (4s/8s/16s/30s) + chain
+            // cap 4. User's log: heals cycled every ~700ms forever
+            // because each heal's fresh startInput (re=false)
+            // reset the chain (fixed in onStartInputView below) —
+            // IME window show/hide churn shifted pages up/down.
+            val cooldownMs = when (healChainCount) {
+                0 -> 4000L
+                1 -> 8000L
+                2 -> 16000L
+                else -> 30000L
+            }
+            val cooldownOk = nowMs - lastHealAtMs >= cooldownMs
+            if (finishRestarting && hideReshowAttempts < 3 && healChainCount < 4 && cooldownOk) {
                 hideReshowAttempts++
                 healChainCount++
                 lastHealAtMs = nowMs
@@ -86,6 +99,10 @@ class LightKeyboardService : InputMethodService() {
                 // screen recording). Silent waits re-check after
                 // the cooldown; a real dismiss (fin=true) still
                 // reaches the FIRE branch below.
+                if (healChainCount >= 4 && !healLatchLogged) {
+                    healLatchLogged = true
+                    imeLog("heal latched (chain=4) - silent until next fresh input")
+                }
                 mainHandler.postDelayed(delayedHide, 1000)
             } else {
                 imeLog("delayedHide FIRE")
@@ -339,11 +356,18 @@ class LightKeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         imeRequested = true
         mainHandler.removeCallbacks(delayedHide)
+        // v1.3.2: a heal-caused fresh start (re=false right after
+        // our requestShowSelf, attempts>0) must NOT reset the heal
+        // chain — that reset defeated the cooldown (user log:
+        // "attempt 1 chain=1" every ~700ms forever) and cycled
+        // the IME window show/hide indefinitely.
+        val wasHealing = finishRestarting && hideReshowAttempts > 0
         finishRestarting = false
         hideReshowAttempts = 0
-        if (!restarting) {
+        if (!restarting && !wasHealing) {
             healChainCount = 0
             lastHealAtMs = 0L
+            healLatchLogged = false
         }
         imeLog("startInput re=" + restarting + " cls=" + ((info?.inputType ?: 0) and android.view.inputmethod.EditorInfo.TYPE_MASK_CLASS))
         glideOn = prefs.getBoolean("kb_glide", true)
@@ -887,7 +911,15 @@ class LightKeyboardService : InputMethodService() {
     // ---- input actions ----
 
     private fun commitText(text: String) {
-        try { currentInputConnection?.commitText(text, 1) } catch (e: Exception) { }
+        val ic = currentInputConnection
+        if (ic == null) {
+            // v1.3.2 diagnostic: typing while no connection is
+            // bound (restart-cycle hidden periods), throttled.
+            connNullCount++
+            if (connNullCount % 20 == 1) imeLog("commitNull x" + connNullCount + " finRestart=" + finishRestarting)
+        } else {
+            try { ic.commitText(text, 1) } catch (e: Exception) { }
+        }
         scheduleRefresh()
     }
 
