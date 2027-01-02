@@ -37,6 +37,7 @@ interface ImePadHost {
     fun onInsert(text: String)
     fun onBackspace()
     fun onEnter()
+    fun onSendEnter()
     fun onPaste()
     fun onVoiceToggle()
     fun onUndo()
@@ -142,6 +143,18 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     // cadence). Only the cursor span's color toggles — the
     // glyph and the text layout stay exactly where they are.
     private var cursorVisible = true
+    private var previewMultiline = false
+
+    // v1.7.0: switch the preview box between single-line
+    // (ellipsized tail) and multi-line (real Enter breaks).
+    private fun setPreviewMultiline(on: Boolean) {
+        if (previewMultiline == on || !::previewTv.isInitialized) return
+        previewMultiline = on
+        previewTv.setSingleLine(!on)
+        previewTv.maxLines = if (on) 3 else 1
+        previewTv.ellipsize = if (on) null else TextUtils.TruncateAt.START
+    }
+
     private val blinkRunnable: Runnable = object : Runnable {
         override fun run() {
             cursorVisible = !cursorVisible
@@ -628,9 +641,13 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         zones.add(Zone(mic, Z_MIC))
 
         previewTv = TextView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(26), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
                 leftMargin = dp(4); rightMargin = dp(4)
             }
+            // v1.7.0: the box grows to fit up to 3 preview lines
+            // (real Enter line breaks); the 52dp toolbar rows
+            // already give it room without growing the pad.
+            minHeight = dp(26)
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             setSingleLine(true)
             // v1.3.5: clip from the START so the end of the line
@@ -716,18 +733,9 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             removeCallbacks(blinkRunnable)
             postDelayed(blinkRunnable, 530L)
         }
-        val raw = (curState?.previewText ?: "").replace("\n", " ").trim()
-        // v1.3.5: the visible window always ENDS at the cursor
-        // (normally the end of the text), so it always contains
-        // the last typed/current word — long fields scroll
-        // instead of hiding the newest word off the right edge.
-        val cursorPos0 = curState?.cursorOffset ?: -1
-        val winEnd = if (cursorPos0 in 0..raw.length && cursorPos0 < raw.length) cursorPos0 else raw.length
-        val winStart = (winEnd - 48).coerceAtLeast(0)
-        val shownRaw = raw.substring(winStart, winEnd)
-        val shownStart = winStart
-        val shown = if (winStart > 0) "…" + shownRaw else shownRaw
-        if (shown.isEmpty()) {
+        val full = curState?.previewText ?: ""
+        if (full.trim().isEmpty()) {
+            setPreviewMultiline(false)
             // v1.3.3: while the target field is empty, the
             // preview mirrors that field's own placeholder text
             // (EditorInfo.hintText from the host app) instead of
@@ -739,27 +747,51 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                 else -> "ketikan muncul di sini"
             }
             previewTv.setTextColor(cPlaceholder)
-        } else {
-            // v1.3.4: draw the host selection as a block cursor
-            // inside the mirrored text. v1.3.8: the cursor
-            // BLINKS like a real text field — only its span
-            // color toggles (transparent when hidden), so the
-            // text never shifts while it blinks.
-            val cursorPos = curState?.cursorOffset ?: -1
-            if (cursorPos >= 0) {
-                val at = (cursorPos - shownStart).coerceIn(0, shownRaw.length)
-                val sb = android.text.SpannableStringBuilder()
-                if (shownStart > 0) sb.append("…")
-                sb.append(shownRaw.substring(0, at))
-                val cursorColor = if (cursorVisible) cPrevText else android.graphics.Color.TRANSPARENT
-                sb.append("▍", android.text.style.ForegroundColorSpan(cursorColor), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                sb.append(shownRaw.substring(at))
-                previewTv.text = sb
-            } else {
-                previewTv.text = if (shownStart > 0) "…" + shownRaw else shownRaw
-            }
-            previewTv.setTextColor(cPrevText)
+            return
         }
+        // v1.7.0: the window surrounds the cursor — up to 12
+        // chars after it stay visible, so placing the cursor
+        // in an earlier word still shows the words already
+        // typed around it. Typing at the end keeps the v1.3.5
+        // last-word behavior. Real Enter line breaks are
+        // preserved: at most two lines of context are shown.
+        val end = full.length
+        val cursorPos0 = curState?.cursorOffset ?: -1
+        val cur = if (cursorPos0 in 0..end) cursorPos0 else end
+        val winEnd = minOf(end, cur + 12)
+        var winStart = maxOf(0, winEnd - 48)
+        var shownRaw = full.substring(winStart, winEnd)
+        while (shownRaw.count { it == '\n' } > 1) {
+            val nl = shownRaw.indexOf('\n')
+            if (nl < 0) break
+            winStart += nl + 1
+            shownRaw = shownRaw.substring(nl + 1)
+        }
+        setPreviewMultiline(shownRaw.contains('\n'))
+        // v1.3.4: draw the host selection as a block cursor
+        // inside the mirrored text. v1.3.8: the cursor BLINKS
+        // (only its span color toggles). v1.7.0: thinner,
+        // smaller glyph (▏ at 80%) — ▍ read too large.
+        if (cursorPos0 >= 0) {
+            val at = (cur - winStart).coerceIn(0, shownRaw.length)
+            val sb = android.text.SpannableStringBuilder()
+            if (winStart > 0) sb.append("…")
+            sb.append(shownRaw.substring(0, at))
+            val cursorColor = if (cursorVisible) cPrevText else android.graphics.Color.TRANSPARENT
+            sb.append(
+                "▏",
+                arrayOf<Any>(
+                    android.text.style.ForegroundColorSpan(cursorColor),
+                    android.text.style.RelativeSizeSpan(0.8f)
+                ),
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            sb.append(shownRaw.substring(at))
+            previewTv.text = sb
+        } else {
+            previewTv.text = if (winStart > 0) "…" + shownRaw else shownRaw
+        }
+        previewTv.setTextColor(cPrevText)
     }
 
     // ================= chips =================
@@ -1703,6 +1735,8 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                     emojiSearchActive = false
                     buildKeys()
                 } else if (dist < touchSlop) host?.onEnter()
+                // v1.7.0: swipe right on Enter = send/submit.
+                else if (dx > touchSlop * 2 && dx > kotlin.math.abs(dy)) host?.onSendEnter()
                 else if (dy < 0f) host?.onVoiceToggle()
             }
             Z_PAGE -> {

@@ -1147,7 +1147,7 @@ fun LightOSScreen() {
     var kbSysFloating by remember { mutableStateOf(loadAsBool(ctx, "kb_sys_floating", true)) }
     var kbPreview by remember { mutableStateOf(loadAsBool(ctx, "kb_preview", true)) }
     var kbAutocorrect by remember { mutableStateOf(loadAsBool(ctx, "kb_autocorrect", true)) }
-    var kbAutocorrectAuto by remember { mutableStateOf(loadAsBool(ctx, "kb_autocorrect_auto", false)) }
+    var kbAutocorrectAuto by remember { mutableStateOf(loadAsBool(ctx, "kb_autocorrect_auto", true)) }
     var kbGlide by remember { mutableStateOf(loadAsBool(ctx, "kb_glide", true)) }
     var kbSwipeDist by remember { mutableStateOf(loadAsInt(ctx, "kb_swipe_dist", 26)) }
     var kbSpaceSens by remember { mutableStateOf(loadAsInt(ctx, "kb_space_sens", 32)) }
@@ -2101,7 +2101,8 @@ fun LightOSScreen() {
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 ?.firstOrNull()?.let {
-                    aiInput = TextFieldValue(it, TextRange(it.length))
+                    val cleanVoice = KbSuggest.applySpokenPunctuation(it)
+                    aiInput = TextFieldValue(cleanVoice, TextRange(cleanVoice.length))
                     MicAutoSend.handler?.invoke()
                 }
         }
@@ -2177,13 +2178,14 @@ fun LightOSScreen() {
                 aiListening = false
                 results?.getStringArrayList(RecognizerIntent.EXTRA_RESULTS)
                     ?.firstOrNull()?.let {
-                        aiInput = TextFieldValue(it, TextRange(it.length))
+                        val cleanVoice = KbSuggest.applySpokenPunctuation(it)
+                        aiInput = TextFieldValue(cleanVoice, TextRange(cleanVoice.length))
                         MicAutoSend.handler?.invoke()
                     }
             }
             override fun onPartialResults(partialResults: Bundle?) {
                 partialResults?.getStringArrayList(RecognizerIntent.EXTRA_RESULTS)
-                    ?.firstOrNull()?.let { aiInput = TextFieldValue(it, TextRange(it.length)) }
+                    ?.firstOrNull()?.let { val cleanVoice = KbSuggest.applySpokenPunctuation(it); aiInput = TextFieldValue(cleanVoice, TextRange(cleanVoice.length)) }
             }
             override fun onEvent(eventType: Int, params: Bundle?) { }
         }
@@ -2251,7 +2253,8 @@ fun LightOSScreen() {
             try {
                 val text = withContext(Dispatchers.IO) { OwnAsr.transcribe(ctx, samples) }
                 if (text.isNotEmpty()) {
-                    aiInput = TextFieldValue(text, TextRange(text.length))
+                    val cleanVoice = KbSuggest.applySpokenPunctuation(text)
+                    aiInput = TextFieldValue(cleanVoice, TextRange(cleanVoice.length))
                     // Same as the floating panel: send right after speaking.
                     MicAutoSend.handler?.invoke()
                 } else {
