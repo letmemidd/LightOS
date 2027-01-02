@@ -16,6 +16,7 @@ import android.content.SharedPreferences
 import android.graphics.PixelFormat
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -26,8 +27,8 @@ import android.view.WindowManager
  * can be enabled in system settings and chosen as the default
  * keyboard for every app. Two modes share the app's keyboard settings:
  *  - Floating (default): the IME's own input view is a 2dp dummy
- *    strip and the real keyboard lives in a TYPE_INPUT_METHOD
- *    floating window anchored at the bottom, draggable via its
+ *    strip and the real keyboard lives in a TYPE_APPLICATION_OVERLAY
+ *    popup anchored at the bottom, draggable via its
  *    ✥ handle. The target screen never shifts or pans.
  *  - Docked (optional toggle): the pad is the input view itself,
  *    pinned to the bottom (like a standard Android keyboard);
@@ -49,6 +50,7 @@ class LightKeyboardService : InputMethodService() {
     private var floatAttempts = 0
     private var wantFloating = false
     private var pendingInitialPage = 0
+    private var overlayAsked = false
     private val floatRetry = Runnable {
         if (wantFloating && floatView == null && useFloating()) showFloating()
     }
@@ -109,6 +111,15 @@ class LightKeyboardService : InputMethodService() {
         try {
             if (!prefs.contains("kb_float_v90")) {
                 prefs.edit().putBoolean("kb_sys_floating", true).putBoolean("kb_float_v90", true).commit()
+            }
+        } catch (ignored: Exception) { }
+        // v1.2.93: popup-overlay migration. The token-window approach
+        // never appeared on the user's device and a stored docked
+        // choice kept shifting the screen; force floating once more
+        // (the pad is now a TYPE_APPLICATION_OVERLAY popup).
+        try {
+            if (!prefs.contains("kb_float_v93")) {
+                prefs.edit().putBoolean("kb_sys_floating", true).putBoolean("kb_float_v93", true).commit()
             }
         } catch (ignored: Exception) { }
         try { prefs.registerOnSharedPreferenceChangeListener(prefsListener) } catch (ignored: Exception) { }
@@ -307,22 +318,34 @@ class LightKeyboardService : InputMethodService() {
     private fun showFloating() {
         if (floatView != null) return
         val manager = wm ?: return
-        try {
-            // v1.2.80: a TYPE_INPUT_METHOD window without a valid IME
-            // token may render but never receive touches on some OEMs.
-            // v1.2.92: the token only exists once the IME window is
-            // attached (onWindowShown / shortly after first show).
-            // The old code retried 5x120ms from onStartInputView and
-            // then permanently fell back to the docked input view,
-            // which shifts the target screen. Instead, keep retrying
-            // while the IME is wanted visible; the 2dp dummy input
-            // view stays in the IME window the whole time, so the
-            // screen behind never moves.
-            val imeToken = window?.window?.decorView?.windowToken ?: createdInputView?.windowToken
-            if (imeToken == null) {
+        // v1.2.93: the pad is a true overlay popup
+        // (TYPE_APPLICATION_OVERLAY), the same window type the
+        // floating AI bubble already uses successfully. The token-
+        // based TYPE_INPUT_METHOD window (v1.2.91-92) never appeared
+        // on the user's device; the 2dp dummy input view stays in
+        // the IME window so the target screen never shifts.
+        if (!Settings.canDrawOverlays(this)) {
+            if (!overlayAsked) {
+                overlayAsked = true
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:" + packageName))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                } catch (ignored: Exception) { }
                 scheduleFloatRetry()
-                return
+            } else {
+                // Asked before and still denied: keep typing usable
+                // this session via the docked input view. Next
+                // activation retries the overlay first
+                // (ensureInputRoot swaps back to the dummy root).
+                dockedSessionFallback()
             }
+            return
+        }
+        overlayAsked = false
+        try {
             val dm = resources.displayMetrics
             val fullW = (dm.widthPixels - 16 * dm.density).toInt().coerceAtLeast(1)
             val oneHandMode = prefs.getInt("kb_onehand", 0)
@@ -331,7 +354,7 @@ class LightKeyboardService : InputMethodService() {
             val view = makePad()
             val lp = WindowManager.LayoutParams(
                 widthPx, heightPx,
-                WindowManager.LayoutParams.TYPE_INPUT_METHOD,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT
             ).apply {
@@ -342,7 +365,6 @@ class LightKeyboardService : InputMethodService() {
                 }
                 x = (prefs.getFloat("kb_ime_off_x", 0f) * dm.density).toInt()
                 y = (prefs.getFloat("kb_ime_off_y", 0f) * dm.density).toInt()
-                token = imeToken
             }
             manager.addView(view, lp)
             floatView = view
@@ -353,18 +375,34 @@ class LightKeyboardService : InputMethodService() {
             floatAttempts = 0
             pushPadState()
         } catch (e: Exception) {
-            // Stale token / OEM rejection: retry with a fresh token
-            // on the next tick instead of dropping to docked mode.
             scheduleFloatRetry()
         }
     }
 
     private fun scheduleFloatRetry() {
         if (!wantFloating || floatView != null) return
-        if (floatAttempts >= 100) return
+        if (floatAttempts >= 100) {
+            // Last resort for this session only: a usable docked pad
+            // instead of an invisible keyboard. Not latched — the
+            // next activation goes through ensureInputRoot again
+            // and retries the overlay popup first.
+            dockedSessionFallback()
+            return
+        }
         floatAttempts++
         mainHandler.removeCallbacks(floatRetry)
         mainHandler.postDelayed(floatRetry, 100)
+    }
+
+    private fun dockedSessionFallback() {
+        if (floatView != null) return
+        if (!rootIsDummy) {
+            // Docked root already showing for this session.
+            pushPadState()
+            return
+        }
+        try { setInputView(makeDockedRoot()) } catch (ignored: Exception) { }
+        pushPadState()
     }
 
     private fun hideFloating() {
