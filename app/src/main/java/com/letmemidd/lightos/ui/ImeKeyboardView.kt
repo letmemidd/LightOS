@@ -136,6 +136,30 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private var borderPx = 0.5f
     private var hMarginPx = 0f
     private var bottomMarginPx = 0f
+
+    // v1.3.8: blinking preview cursor, like a real text field
+    // (visible ~530ms / hidden ~530ms, the Android caret
+    // cadence). Only the cursor span's color toggles — the
+    // glyph and the text layout stay exactly where they are.
+    private var cursorVisible = true
+    private val blinkRunnable: Runnable = object : Runnable {
+        override fun run() {
+            cursorVisible = !cursorVisible
+            refreshPreviewText(fromBlink = true)
+            postDelayed(this, 530L)
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        removeCallbacks(blinkRunnable)
+        postDelayed(blinkRunnable, 530L)
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(blinkRunnable)
+        super.onDetachedFromWindow()
+    }
     private var vSpacePx = 2f
     private var hSpacePx = 4f
 
@@ -281,13 +305,6 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private fun dp(v: Float): Int = (v * density).roundToInt()
     private fun dp(v: Int): Int = (v * density).roundToInt()
 
-    private fun navigationBarHeightPx(): Int {
-        return try {
-            val id = context.resources.getIdentifier("navigation_bar_height", "dimen", "android")
-            if (id > 0) context.resources.getDimensionPixelSize(id).coerceAtLeast(0) else 0
-        } catch (e: Exception) { 0 }
-    }
-
     private fun withAlpha(color: Int, alpha: Float): Int {
         val a = (Color.alpha(color) * alpha.coerceIn(0f, 1f)).roundToInt()
         return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
@@ -413,13 +430,11 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             ColorDrawable(cPanel)
         }
         if (::contentCol.isInitialized) {
-            // v1.3.3: in floating mode the window extends over
-            // the navigation-bar strip; reserve it as bottom
-            // padding so the keys sit above the system buttons
-            // and no empty gap shows below the pad.
-            val bottomPadPx = if (floatingChrome) {
-                maxOf(bottomMarginPx.toInt(), navigationBarHeightPx())
-            } else bottomMarginPx.toInt()
+            // v1.3.8: no reserved nav-bar strip anymore — the
+            // floating window ends above the navigation bar, so
+            // the only bottom padding is the user's own margin
+            // (default 0). The empty area below the keys is gone.
+            val bottomPadPx = bottomMarginPx.toInt()
             contentCol.setPadding(hMarginPx.toInt(), dp(2), hMarginPx.toInt(), bottomPadPx)
         }
         // v1.3.5: key-width slider also drives the side padding
@@ -658,8 +673,15 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         return ((x - leftOff) / previewTv.width.toFloat()).coerceIn(0f, 1f)
     }
 
-    private fun refreshPreviewText() {
+    private fun refreshPreviewText(fromBlink: Boolean = false) {
         if (!::previewTv.isInitialized) return
+        if (!fromBlink) {
+            // v1.3.8: fresh text/typing shows a solid cursor and
+            // restarts the blink cycle, like a real text field.
+            cursorVisible = true
+            removeCallbacks(blinkRunnable)
+            postDelayed(blinkRunnable, 530L)
+        }
         val raw = (curState?.previewText ?: "").replace("\n", " ").trim()
         // v1.3.5: the visible window always ENDS at the cursor
         // (normally the end of the text), so it always contains
@@ -685,13 +707,23 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             previewTv.setTextColor(cPlaceholder)
         } else {
             // v1.3.4: draw the host selection as a block cursor
-            // inside the mirrored text.
+            // inside the mirrored text. v1.3.8: the cursor
+            // BLINKS like a real text field — only its span
+            // color toggles (transparent when hidden), so the
+            // text never shifts while it blinks.
             val cursorPos = curState?.cursorOffset ?: -1
-            val withCursor = if (cursorPos >= 0) {
+            if (cursorPos >= 0) {
                 val at = (cursorPos - shownStart).coerceIn(0, shownRaw.length)
-                shownRaw.substring(0, at) + "▍" + shownRaw.substring(at)
-            } else shownRaw
-            previewTv.text = if (shownStart > 0) "…" + withCursor else withCursor
+                val sb = android.text.SpannableStringBuilder()
+                if (shownStart > 0) sb.append("…")
+                sb.append(shownRaw.substring(0, at))
+                val cursorColor = if (cursorVisible) cPrevText else android.graphics.Color.TRANSPARENT
+                sb.append("▍", android.text.style.ForegroundColorSpan(cursorColor), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.append(shownRaw.substring(at))
+                previewTv.text = sb
+            } else {
+                previewTv.text = if (shownStart > 0) "…" + shownRaw else shownRaw
+            }
             previewTv.setTextColor(cPrevText)
         }
     }
