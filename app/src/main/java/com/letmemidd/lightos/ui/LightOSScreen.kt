@@ -4998,26 +4998,22 @@ fun LightOSScreen() {
                                         }
                                         item {
                                             SettingsToggleRow("Izin Popup Overlay", if (Settings.canDrawOverlays(ctx)) "Aktif" else "Mati", Settings.canDrawOverlays(ctx), settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
-                                                if (Settings.canDrawOverlays(ctx)) {
-                                                    setStrip("Izin popup overlay sudah aktif — keyboard sistem tampil sebagai popup melayang")
-                                                } else {
-                                                    try {
-                                                        val pi = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                        ctx.startActivity(pi)
-                                                        setStrip("Izinkan tampil di atas aplikasi lain untuk popup keyboard, lalu kembali")
-                                                    } catch (e: Exception) { setStrip("Tidak bisa membuka pengaturan izin") }
-                                                }
+                                                try {
+                                                    val pi = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    ctx.startActivity(pi)
+                                                    setStrip(if (Settings.canDrawOverlays(ctx)) "Izin popup overlay sudah aktif — halaman izin sistem dibuka" else "Izinkan tampil di atas aplikasi lain untuk popup keyboard, lalu kembali")
+                                                } catch (e: Exception) { setStrip("Tidak bisa membuka pengaturan izin") }
                                             }
                                         }
                                         item {
                                             SettingsToggleRow("Mode Keyboard Sistem", if (kbSysFloating) "Melayang" else "Menempel bawah", kbSysFloating, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 kbSysFloating = !kbSysFloating
                                                 saveAsBool(ctx, "kb_sys_floating", kbSysFloating)
-                                                setStrip(if (kbSysFloating) "Keyboard sistem: mode melayang" else "Keyboard sistem: menempel di dasar layar")
+                                                setStrip(if (kbSysFloating) "Keyboard sistem: mode melayang" else if (Settings.canDrawOverlays(ctx)) "Popup overlay aktif: keyboard tetap melayang selama izin diberikan" else "Keyboard sistem: menempel di dasar layar")
                                             }
                                         }
                                         item {
-                                            SettingsNoteRow("Keyboard Sistem membuat LightBoard bisa dipilih sebagai keyboard default untuk semua aplikasi. Daftar Pilih input method Android hanya menampilkan keyboard yang sudah diaktifkan, jadi ketuk baris Keyboard Sistem: bila belum aktif akan dibuka pengaturan Android untuk mengaktifkannya; bila sudah aktif akan dibuka pemilih keyboard agar LightBoard bisa dipilih sebagai default. Secara default **Melayang**: keyboard tampil sebagai popup overlay di atas aplikasi lain (bisa diseret lewat ✥; tingginya diatur dengan menyeret ✥ ke atas/bawah) dan layar di belakang tidak bergeser. Mode melayang membutuhkan izin tampil di atas aplikasi lain — bila belum diberikan, keyboard akan memintanya saat pertama tampil dan selama izin belum aktif keyboard menempel stabil di dasar layar — aktifkan lewat baris Izin Popup Overlay di atas atau sakelar Bola AI Melayang. **Menempel bawah** berperilaku seperti keyboard Android biasa. Pengaturan ukuran/angka/enter di atas berlaku untuk keduanya.", settingsSp, appFont, pageW)
+                                            SettingsNoteRow("Keyboard Sistem membuat LightBoard bisa dipilih sebagai keyboard default untuk semua aplikasi. Daftar Pilih input method Android hanya menampilkan keyboard yang sudah diaktifkan, jadi ketuk baris Keyboard Sistem: bila belum aktif akan dibuka pengaturan Android untuk mengaktifkannya; bila sudah aktif akan dibuka pemilih keyboard agar LightBoard bisa dipilih sebagai default. Secara default **Melayang**: keyboard tampil sebagai popup overlay di atas aplikasi lain (bisa diseret lewat ✥; tingginya diatur dengan menyeret ✥ ke atas/bawah) dan layar di belakang tidak bergeser. Mode melayang membutuhkan izin tampil di atas aplikasi lain — bila belum diberikan, keyboard akan memintanya saat pertama tampil dan selama izin belum aktif keyboard menempel stabil di dasar layar — aktifkan lewat baris Izin Popup Overlay di atas atau sakelar Bola AI Melayang. **Menempel bawah** hanya berlaku selama izin overlay belum diberikan. Pengaturan ukuran/angka/enter di atas berlaku untuk keduanya.", settingsSp, appFont, pageW)
                                         }
                                         if (kbCrashLog.isNotBlank()) {
                                             item {

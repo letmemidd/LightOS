@@ -52,6 +52,28 @@ class LightKeyboardService : InputMethodService() {
     private var pendingInitialPage = 0
     private var overlayAsked = false
     private var serviceDestroyed = false
+    private var imeRequested = false
+    private val delayedHide = Runnable {
+        if (!imeRequested) {
+            wantFloating = false
+            hideFloating()
+        }
+    }
+    private val floatWatchdog = object : Runnable {
+        override fun run() {
+            if (!wantFloating || serviceDestroyed) return
+            val fv = floatView
+            if (fv != null && !fv.isAttachedToWindow) {
+                // Stale window (system/OEM removed it without a
+                // detach callback reaching us): clear and re-add.
+                floatView = null
+                floatPad = null
+                floatLp = null
+                showFloating()
+            }
+            mainHandler.postDelayed(this, 800)
+        }
+    }
     private val floatRetry = Runnable {
         if (wantFloating && floatView == null && useFloating()) showFloating()
     }
@@ -123,6 +145,14 @@ class LightKeyboardService : InputMethodService() {
                 prefs.edit().putBoolean("kb_sys_floating", true).putBoolean("kb_float_v93", true).commit()
             }
         } catch (ignored: Exception) { }
+        // v1.2.95: a stored docked choice from old handle taps must
+        // not resurrect the screen-shifting docked pad; force the
+        // popup choice again (useFloating also ORs the permission).
+        try {
+            if (!prefs.contains("kb_float_v95")) {
+                prefs.edit().putBoolean("kb_sys_floating", true).putBoolean("kb_float_v95", true).commit()
+            }
+        } catch (ignored: Exception) { }
         try { prefs.registerOnSharedPreferenceChangeListener(prefsListener) } catch (ignored: Exception) { }
     }
 
@@ -134,7 +164,11 @@ class LightKeyboardService : InputMethodService() {
     // touch counter stays in the pad to verify on device.
     // Docked remains one handle-tap / settings toggle away.
     private fun useFloating(): Boolean =
-        prefs.getBoolean("kb_sys_floating", true)
+        // v1.2.95: with overlay permission granted the popup is
+        // always used, whatever docked choice is stored — a stale
+        // docked pref (old handle tap) must not resurrect the
+        // screen-shifting docked pad.
+        prefs.getBoolean("kb_sys_floating", true) || Settings.canDrawOverlays(this)
 
     private fun heightFraction(): Float = kbHeightFraction(this)
 
@@ -237,6 +271,8 @@ class LightKeyboardService : InputMethodService() {
 
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        imeRequested = true
+        mainHandler.removeCallbacks(delayedHide)
         glideOn = prefs.getBoolean("kb_glide", true)
         learnedState = KbLearn.loadWords(this)
         bigramsState = KbLearn.loadBigrams(this)
@@ -285,14 +321,22 @@ class LightKeyboardService : InputMethodService() {
         // right after the first show; onWindowShown re-shows it if
         // the system hid the IME window in between.
         if (finishingInput) {
-            wantFloating = false
-            hideFloating()
+            // v1.2.95: bridge restart churn — many launchers fire
+            // finish(true) right around a restart; hiding instantly
+            // made the popup flash and vanish ("appeared, then
+            // gone"). Hide only if no new input/window-show
+            // arrives within 600ms.
+            imeRequested = false
+            mainHandler.removeCallbacks(delayedHide)
+            mainHandler.postDelayed(delayedHide, 600)
         }
         super.onFinishInputView(finishingInput)
     }
 
     override fun onWindowShown() {
         super.onWindowShown()
+        imeRequested = true
+        mainHandler.removeCallbacks(delayedHide)
         wantFloating = useFloating()
         ensureInputRoot()
         if (wantFloating) showFloating()
@@ -300,14 +344,27 @@ class LightKeyboardService : InputMethodService() {
     }
 
     override fun onWindowHidden() {
-        wantFloating = false
-        hideFloating()
+        // v1.2.95: same bridge as onFinishInputView — a hide/show
+        // cycle during input restart re-shows via onWindowShown
+        // and cancels this; a real dismiss hides after 600ms.
+        imeRequested = false
+        mainHandler.removeCallbacks(delayedHide)
+        mainHandler.postDelayed(delayedHide, 600)
         super.onWindowHidden()
     }
 
     /** v1.2.81: tap on the move handle toggles docked <-> floating. */
     private fun toggleFloatMode() {
         val target = !prefs.getBoolean("kb_sys_floating", true)
+        // v1.2.95: while overlay permission is granted the popup
+        // stays up; a handle tap cannot dock it back (that only
+        // brought back the screen-shifting docked pad).
+        if (!target && Settings.canDrawOverlays(this)) {
+            prefs.edit().putBoolean("kb_sys_floating", true).commit()
+            if (floatView == null) showFloating()
+            pushPadState()
+            return
+        }
         prefs.edit().putBoolean("kb_sys_floating", target).commit()
         if (target) {
             if (!rootIsDummy) {
@@ -404,6 +461,8 @@ class LightKeyboardService : InputMethodService() {
                 }
             })
             view.setFloatingChrome(true)
+            mainHandler.removeCallbacks(floatWatchdog)
+            mainHandler.postDelayed(floatWatchdog, 800)
             try { view.resetForInput(pendingInitialPage) } catch (ignored: Exception) { }
             floatAttempts = 0
             pushPadState()
@@ -441,6 +500,7 @@ class LightKeyboardService : InputMethodService() {
     private fun hideFloating() {
         floatAttempts = 0
         mainHandler.removeCallbacks(floatRetry)
+        mainHandler.removeCallbacks(floatWatchdog)
         releaseRecognizer()
         val view = floatView ?: return
         floatView = null
