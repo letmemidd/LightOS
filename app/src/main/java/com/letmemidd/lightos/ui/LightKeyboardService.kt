@@ -48,6 +48,8 @@ class LightKeyboardService : InputMethodService() {
     private var floatView: ImeKeyboardView? = null
     private var floatLp: WindowManager.LayoutParams? = null
     private var floatAttempts = 0
+    // v1.3.9: detach timestamps for the storm guard below.
+    private val detachStamps = ArrayDeque<Long>()
     private var wantFloating = false
     private var pendingInitialPage = 0
     private var overlayAsked = false
@@ -244,6 +246,15 @@ class LightKeyboardService : InputMethodService() {
         if (key == null || !key.startsWith("kb_")) return@OnSharedPreferenceChangeListener
         if (key == "kb_emoji_recent") return@OnSharedPreferenceChangeListener
         if (key == "kb_ime_log") return@OnSharedPreferenceChangeListener
+        // v1.3.9: internal data writes are NOT style changes.
+        // Learned-word writes fire on EVERY completed word; they
+        // used to trigger refreshStyleLive (full key rebuild on
+        // both pads) at each word boundary — a visible blink
+        // while typing. Dragged window offsets are position,
+        // not style, and fire on every drag end.
+        if (key == "kb_words_v1" || key == "kb_pairs_v1" || key == "kb_triples_v1" ||
+            key == "kb_clip_v1" || key == "kb_snippets_v1") return@OnSharedPreferenceChangeListener
+        if (key == "kb_ime_off_x" || key == "kb_ime_off_y") return@OnSharedPreferenceChangeListener
         try { dockPad?.refreshStyleLive() } catch (ignored: Exception) { }
         try { floatPad?.refreshStyleLive() } catch (ignored: Exception) { }
         try { dockPad?.let { applyDockedHeight(it) } } catch (ignored: Exception) { }
@@ -252,7 +263,7 @@ class LightKeyboardService : InputMethodService() {
             val fvNow = floatView
             if (lpNow != null && fvNow != null) {
                 val newH = floatHeightPx()
-                if (lpNow.height != newH) {
+                if (kotlin.math.abs(lpNow.height - newH) > (2 * resources.displayMetrics.density).toInt()) {
                     lpNow.height = newH
                     wm?.updateViewLayout(fvNow, lpNow)
                 }
@@ -437,9 +448,15 @@ class LightKeyboardService : InputMethodService() {
     // in the IME window crashes FrameLayout.measureChildWithMargins
     // with ClassCastException (device crash log, 2027-01-02).
     private fun applyDockedHeight(pad: ImeKeyboardView) {
-        pad.layoutParams = android.widget.FrameLayout.LayoutParams(
-            android.view.ViewGroup.LayoutParams.MATCH_PARENT, dockHeightPx()
-        )
+        // v1.3.9: reassigning layoutParams forces a relayout even
+        // at the same height (this runs on every show and every
+        // prefs change) — only touch it on a real change.
+        val newH = dockHeightPx()
+        if (pad.layoutParams?.height != newH) {
+            pad.layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, newH
+            )
+        }
     }
 
     private fun persistDockedHeight() {
@@ -510,8 +527,12 @@ class LightKeyboardService : InputMethodService() {
         hideReshowAttempts = 0
         if (!restarting && !wasHealing) {
             healChainCount = 0
-            lastHealAtMs = 0L
+            // v1.3.9: lastHealAtMs intentionally NOT reset — a
+            // fresh field must not make the next heal instant
+            // again; the cooldown floor (4s+) spaces heals even
+            // across app-driven restart cycles between taps.
             healLatchLogged = false
+            detachStamps.clear()
             clearOverlayBlock()
         }
         // v1.3.3: never carry the previous field's text/hint over.
@@ -548,7 +569,7 @@ class LightKeyboardService : InputMethodService() {
             val fvNow = floatView
             if (lpNow != null && fvNow != null) {
                 val newH = floatHeightPx()
-                if (lpNow.height != newH) {
+                if (kotlin.math.abs(lpNow.height - newH) > (2 * resources.displayMetrics.density).toInt()) {
                     lpNow.height = newH
                     wm?.updateViewLayout(fvNow, lpNow)
                 }
@@ -757,8 +778,22 @@ class LightKeyboardService : InputMethodService() {
                             // the next windowShown/startInput.
                             imeLog("detachListener suppressed (restarting)")
                         } else {
-                            imeLog("detachListener readd")
-                            scheduleFloatRetry()
+                            // v1.3.9: detach-storm guard. An OEM
+                            // that keeps removing the surface turns
+                            // 100ms remove/re-add retries into a
+                            // strobe. After 4 detaches within 10s,
+                            // space re-adds 1.5s apart instead.
+                            val nowD = SystemClock.elapsedRealtime()
+                            while (detachStamps.isNotEmpty() && nowD - detachStamps.first() > 10_000L) detachStamps.removeFirst()
+                            detachStamps.addLast(nowD)
+                            if (detachStamps.size >= 4) {
+                                imeLog("detach storm muted x" + detachStamps.size)
+                                mainHandler.removeCallbacks(floatRetry)
+                                mainHandler.postDelayed(floatRetry, 1500)
+                            } else {
+                                imeLog("detachListener readd")
+                                scheduleFloatRetry()
+                            }
                         }
                     }
                 }
@@ -1353,6 +1388,14 @@ class LightKeyboardService : InputMethodService() {
             sentenceStart = true
             lastChar = '\n'
         } catch (e: Exception) { }
+        // v1.3.9: Enter restarts the preview cursor at the new
+        // line immediately (solid blink phase via the state
+        // push), instead of leaving the pre-Enter text/cursor
+        // on screen until the delayed refresh lands. The
+        // delayed refresh still runs to catch async host
+        // updates (field cleared by a send action, etc.).
+        refreshPreview()
+        mainHandler.postDelayed({ resetTracker() }, 80)
         scheduleRefresh()
     }
 
