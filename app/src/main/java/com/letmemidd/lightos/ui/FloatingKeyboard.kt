@@ -837,8 +837,53 @@ object KbSuggest {
         for (cand in WORDS_EN) consider(cand)
         val found = best ?: return null
         if (tied) return null
-        if (bestD == 2 && w.length < 7) return null
+        if (bestD == 2 && w.length < 6) return null
         return capped(found, word.firstOrNull()?.isUpperCase() == true)
+    }
+
+    // v1.7.0: spoken punctuation commands for Indonesian
+    // dictation ("titik", "koma", "tanda tanya", "baris baru",
+    // plus a few English ones). Multi-word commands first.
+    private val SPOKEN_PUNCT: List<Pair<Regex, String>> = listOf(
+        Regex("(?i)\\btanda tanya\\b") to "? ",
+        Regex("(?i)\\btanda seru\\b") to "! ",
+        Regex("(?i)\\btitik dua\\b") to ": ",
+        Regex("(?i)\\bbaris baru\\b") to "\n",
+        Regex("(?i)\\bparagraf baru\\b") to "\n\n",
+        Regex("(?i)\\bquestion mark\\b") to "? ",
+        Regex("(?i)\\bnew line\\b") to "\n",
+        Regex("(?i)\\bexclamation mark\\b") to "! ",
+        Regex("(?i)\\btitik\\b") to ". ",
+        Regex("(?i)\\bkoma\\b") to ", ",
+        Regex("(?i)\\bperiod\\b") to ". ",
+        Regex("(?i)\\bcomma\\b") to ", "
+    )
+
+    /** v1.7.0: turn dictated words into punctuated text:
+     * spoken commands become real punctuation (hugging the
+     * previous word), newlines are tidy, and the letter after
+     * a sentence ender inside the dictation is capitalized.
+     * The first letter is left to the caller's autocap logic. */
+    fun applySpokenPunctuation(text: String): String {
+        var out = text
+        for ((re, repl) in SPOKEN_PUNCT) out = re.replace(out, repl)
+        out = out.replace(Regex(" +([.,!?;:])")) { m -> m.groupValues[1] }
+        out = out.replace(Regex(" *\n *"), "\n")
+        out = out.replace(Regex("[ \t]{2,}"), " ")
+        val sb = StringBuilder(out)
+        var capNext = false
+        for (i in sb.indices) {
+            val c = sb[i]
+            if (capNext && c.isLetter()) {
+                sb.setCharAt(i, c.uppercaseChar())
+                capNext = false
+            } else if (c == '.' || c == '!' || c == '?' || c == '\n') {
+                capNext = true
+            } else if (c != ' ' && c != '\t') {
+                capNext = false
+            }
+        }
+        return sb.toString().trim()
     }
 
     /**
@@ -1504,7 +1549,7 @@ fun KeyboardPad(
     }
     val shownWithCursor = buildAnnotatedString {
         append(shown)
-        withStyle(SpanStyle(color = if (cursorBlinkOn) colors.previewText else Color.Transparent)) { append("▍") }
+        withStyle(SpanStyle(color = if (cursorBlinkOn) colors.previewText else Color.Transparent, fontSize = 10.sp)) { append("▏") }
     }
     Box(modifier.then(Modifier.pointerInput(Unit) {
         awaitPointerEventScope {

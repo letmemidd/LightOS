@@ -367,6 +367,9 @@ class LightKeyboardService : InputMethodService() {
         try {
             if (!prefs.contains("kb_vibrate")) prefs.edit().putBoolean("kb_vibrate", true).commit()
             if (!prefs.contains("kb_vibrate_v136")) prefs.edit().putBoolean("kb_vibrate", true).putBoolean("kb_vibrate_v136", true).commit()
+            // v1.7.0: silent autocorrect defaults ON (one-time;
+            // the user's own toggle in settings wins afterwards).
+            if (!prefs.contains("kb_autocorrect_auto_v170")) prefs.edit().putBoolean("kb_autocorrect_auto", true).putBoolean("kb_autocorrect_auto_v170", true).commit()
             if (!prefs.contains("kb_autocorrect")) prefs.edit().putBoolean("kb_autocorrect", true).commit()
         } catch (ignored: Exception) { }
         try { prefs.registerOnSharedPreferenceChangeListener(prefsListener) } catch (ignored: Exception) { }
@@ -393,6 +396,22 @@ class LightKeyboardService : InputMethodService() {
     private fun heightFraction(): Float = kbHeightFraction(this)
 
     private fun density(): Float = resources.displayMetrics.density
+
+    // v1.7.0: one-time migration for offsets stored before
+    // the nav-bar baseline existed (v1.3.8). Pre-baseline
+    // values positioned the taller old window; adding the
+    // baseline on top of them left upgraded installs sitting
+    // one nav-strip too high — a transparent empty gap under
+    // the pad. Subtract the nav height once (clamped >= 0).
+    private fun storedYOffsetPx(): Int {
+        val d = resources.displayMetrics.density
+        var drift = prefs.getFloat("kb_ime_off_y", 0f) * d
+        if (!prefs.getBoolean("kb_offbase_v170", false)) {
+            drift = (drift - navigationBarHeightPx()).coerceAtLeast(0f)
+            prefs.edit().putBoolean("kb_offbase_v170", true).apply()
+        }
+        return drift.toInt()
+    }
 
     private fun navigationBarHeightPx(): Int {
         return try {
@@ -815,7 +834,7 @@ class LightKeyboardService : InputMethodService() {
                 // v1.3.8: nav-bar baseline so the window bottom
                 // rests above the navigation bar; stored offsets
                 // stay drag-relative (persist subtracts it back).
-                y = (prefs.getFloat("kb_ime_off_y", 0f) * dm.density).toInt() + navigationBarHeightPx()
+                y = storedYOffsetPx() + navigationBarHeightPx()
             }
             manager.addView(view, lp)
             floatView = view
@@ -943,11 +962,18 @@ class LightKeyboardService : InputMethodService() {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                x = (prefs.getFloat("kb_ime_off_x", 0f) * dm.density).toInt()
+                // v1.7.0: the mini button's default spot is the
+                // right side of the screen (a stored 0 offset
+                // means it was never dragged from center).
+                x = if (prefs.getFloat("kb_ime_off_x", 0f) == 0f) {
+                    (dm.widthPixels * 0.38f).toInt()
+                } else {
+                    (prefs.getFloat("kb_ime_off_x", 0f) * dm.density).toInt()
+                }
                 // v1.3.8: nav-bar baseline so the window bottom
                 // rests above the navigation bar; stored offsets
                 // stay drag-relative (persist subtracts it back).
-                y = (prefs.getFloat("kb_ime_off_y", 0f) * dm.density).toInt() + navigationBarHeightPx()
+                y = storedYOffsetPx() + navigationBarHeightPx()
             }
             tv.setOnTouchListener(object : View.OnTouchListener {
                 private var downRawX = 0f
@@ -1428,7 +1454,7 @@ class LightKeyboardService : InputMethodService() {
                 override fun onResults(results: Bundle?) {
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                     voiceState = false
-                    if (text.isNotBlank()) typeInsert(text.trim() + " ")
+                    if (text.isNotBlank()) typeInsert(KbSuggest.applySpokenPunctuation(text) + " ")
                     scheduleRefresh()
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
@@ -1527,6 +1553,27 @@ class LightKeyboardService : InputMethodService() {
         // on screen until the delayed refresh lands. The
         // delayed refresh still runs to catch async host
         // updates (field cleared by a send action, etc.).
+        refreshPreview()
+        mainHandler.postDelayed({ resetTracker() }, 80)
+        scheduleRefresh()
+    }
+
+    // v1.7.0: swipe-right on the Enter key = send/submit,
+    // explicitly, even in multi-line fields where plain Enter
+    // inserts a line break. Chat apps usually bind an editor
+    // action (ACTION_SEND) or treat KEYCODE_ENTER as send.
+    private fun sendEnterExplicit() {
+        if (curWord.length >= 2) learnWord(curWord)
+        curWord = ""
+        pendingCorr = null
+        pendingCorrLen = 0
+        val ic = currentInputConnection ?: return
+        try {
+            val actionId = currentInputEditorInfo?.actionId ?: 0
+            if (!(actionId != 0 && ic.performEditorAction(actionId))) {
+                sendEnterKey(ic)
+            }
+        } catch (e: Exception) { }
         refreshPreview()
         mainHandler.postDelayed({ resetTracker() }, 80)
         scheduleRefresh()
@@ -1723,6 +1770,7 @@ class LightKeyboardService : InputMethodService() {
             override fun onInsert(text: String) = typeInsert(text)
             override fun onBackspace() = doBackspace()
             override fun onEnter() = doEnter()
+            override fun onSendEnter() = sendEnterExplicit()
             override fun onPaste() = pasteClipboard()
             override fun onVoiceToggle() = toggleVoice()
             override fun onUndo() = imeUndo()
