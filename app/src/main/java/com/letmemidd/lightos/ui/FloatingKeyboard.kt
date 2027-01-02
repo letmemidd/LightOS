@@ -503,6 +503,17 @@ object KbSuggest {
         return text.substring(i)
     }
 
+    // v1.10.0: text before the host cursor (-1 = whole text).
+    // Suggestions/tracking must be based on the word AT the
+    // cursor, not the last word of the field — with the cursor
+    // in an earlier word the old code suggested for the field
+    // end (usually next-word picks after a trailing space).
+    fun textBeforeCursor(text: String, cursor: Int): String =
+        if (cursor in 0..text.length) text.substring(0, cursor) else text
+
+    fun currentPartialAtCursor(text: String, cursor: Int): String =
+        currentPartial(textBeforeCursor(text, cursor))
+
     private val WORDS: List<String> by lazy {
         (DICT + " " + DICT2).split(' ').filter { it.isNotEmpty() }.distinct()
     }
@@ -694,15 +705,17 @@ object KbSuggest {
         text: String,
         learned: List<String> = emptyList(),
         bigrams: Map<String, List<String>> = emptyMap(),
-        trigrams: Map<String, List<String>> = emptyMap()
+        trigrams: Map<String, List<String>> = emptyMap(),
+        cursor: Int = -1
     ): List<String> {
-        val partial = currentPartial(text)
+        val effectiveText = textBeforeCursor(text, cursor)
+        val partial = currentPartial(effectiveText)
         if (partial.isEmpty()) {
             // Next-word prediction: only right after a space. Order:
             // most specific first — learned triples (two previous
             // words), then learned pairs, then built-in collocations.
-            if (!text.endsWith(" ") && !text.endsWith("\n")) return emptyList()
-            val words = text.trimEnd().split(Regex("\\s+"))
+            if (!effectiveText.endsWith(" ") && !effectiveText.endsWith("\n")) return emptyList()
+            val words = effectiveText.trimEnd().split(Regex("\\s+"))
                 .map { it.filter { ch -> ch.isLetter() }.lowercase() }
                 .filter { it.isNotEmpty() }
             val prev = words.lastOrNull().orEmpty()
@@ -716,7 +729,7 @@ object KbSuggest {
             val frequent = learned.filter { it.length >= 3 }.take(5)
             // v1.6.0: collocations in the context's language
             // first (English context -> English pairs first).
-            val builtin = if (isEnglishContext(text)) {
+            val builtin = if (isEnglishContext(effectiveText)) {
                 BUILTIN_NEXT_EN[prev].orEmpty() + BUILTIN_NEXT[prev].orEmpty()
             } else {
                 BUILTIN_NEXT[prev].orEmpty() + BUILTIN_NEXT_EN[prev].orEmpty()
@@ -736,7 +749,7 @@ object KbSuggest {
         // v1.6.0: rank dictionary hits by the language of the
         // words before this partial (e.g. "say" after English
         // words prefers English hits over Indonesian "saya").
-        val beforePartial = text.dropLast(partial.length)
+        val beforePartial = effectiveText.dropLast(partial.length)
         val dictHits = if (isEnglishContext(beforePartial)) enHits + idHits else idHits + enHits
         val wordHits = (learnedHits + dictHits)
             .distinctBy { it.lowercase() }
@@ -1498,6 +1511,54 @@ private fun Modifier.kbTap(onTap: () -> Unit): Modifier {
 }
 
 /**
+ * v1.10.0: drag the whole pad by its top area (chips strip +
+ * toolbar rows), not only the small move handle. Observes in
+ * the Initial pass without consuming: taps on chips/buttons/
+ * preview still work; once a movement is clearly vertical the
+ * drag takes over (consumes the rest) and reports deltas.
+ */
+@Composable
+private fun Modifier.kbTopDrag(
+    onDragBy: ((Float, Float) -> Unit)?,
+    onDragEnd: (() -> Unit)?,
+    excludeRight: Boolean = false
+): Modifier {
+    val dragByState = rememberUpdatedState(onDragBy)
+    val dragEndState = rememberUpdatedState(onDragEnd)
+    if (onDragBy == null) return this
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            val downEvent = awaitPointerEvent(PointerEventPass.Initial)
+            val down = downEvent.changes.firstOrNull { it.pressed && !it.previousPressed }
+                ?: return@awaitEachGesture
+            val start = down.position
+            // The move handle (right edge of the toolbar) owns
+            // its drags — never double-report them from here.
+            if (excludeRight && down.position.x > size.width - 56.dp.toPx()) return@awaitEachGesture
+            var last = start
+            var draggingNow = false
+            var up = false
+            while (!up) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                val dxTotal = ch.position.x - start.x
+                val dyTotal = ch.position.y - start.y
+                if (!draggingNow && abs(dyTotal) > viewConfiguration.touchSlop && abs(dyTotal) > abs(dxTotal)) {
+                    draggingNow = true
+                }
+                if (draggingNow) {
+                    dragByState.value?.invoke(ch.position.x - last.x, ch.position.y - last.y)
+                    ch.consume()
+                }
+                last = ch.position
+                if (!ch.pressed && ch.previousPressed) up = true
+            }
+            if (up && draggingNow) dragEndState.value?.invoke()
+        }
+    }
+}
+
+/**
  * Keyboard height fraction (v1.2.82: restored to the pre-1.2.81
  * key and values at the user's request — kb_height_frac, default
  * 0.38 = the old "Sedang", which occupies only the bottom area of
@@ -1506,6 +1567,12 @@ private fun Modifier.kbTap(onTap: () -> Unit): Modifier {
 fun kbHeightFraction(ctx: Context): Float {
     val p = ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
     return p.getFloat("kb_height_frac", 0.38f).coerceIn(0.18f, 0.62f)
+}
+
+/** v1.10.0: overall keyboard width fraction (kb_width_frac). */
+fun kbWidthFraction(ctx: Context): Float {
+    val p = ctx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
+    return p.getFloat("kb_width_frac", 1f).coerceIn(0.6f, 1f)
 }
 
 /** Reads the clipboard primary text (capped), or null when empty. */
@@ -1630,7 +1697,7 @@ fun KeyboardPad(
         // height so the pad layout never jumps when the
         // suggestions/snippet chips appear or vanish.
         Row(
-                Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 8.dp, vertical = 1.dp),
+                Modifier.fillMaxWidth().height(28.dp).then(Modifier.kbTopDrag(onDragBy, onDragEnd)).padding(horizontal = 8.dp, vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (onSnippet != null) {
@@ -1675,7 +1742,7 @@ fun KeyboardPad(
                 }
             }
         Row(
-            Modifier.fillMaxWidth().height(34.dp),
+            Modifier.fillMaxWidth().height(34.dp).then(Modifier.kbTopDrag(onDragBy, onDragEnd, excludeRight = true)),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (onPaste != null) {
@@ -2428,6 +2495,7 @@ fun KeyboardKeysArea(
 fun FloatingKeyboard(
     fontFamily: FontFamily,
     heightFraction: Float,
+    widthFraction: Float = 1f,
     showNumbers: Boolean,
     initialOffX: Float,
     initialOffY: Float,
@@ -2487,7 +2555,7 @@ fun FloatingKeyboard(
                     }
                 )
                 .offset { IntOffset(offX.roundToPx(), offY.roundToPx()) }
-                .width((screenW - 16.dp) * if (oneHandMode != 0) 0.72f else 1f)
+                .width((screenW - 16.dp) * widthFraction.coerceIn(0.6f, 1f) * if (oneHandMode != 0) 0.72f else 1f)
                 .height(kbH)
                 .clip(RoundedCornerShape(18.dp))
                 .background(colors.panelBg)

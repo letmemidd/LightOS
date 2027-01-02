@@ -1167,11 +1167,18 @@ fun LightOSScreen() {
     var kbPanelAlpha by remember { mutableStateOf(loadAsFloat(ctx, "kb_panel_alpha", 1f)) }
     var kbKeyAlpha by remember { mutableStateOf(loadAsFloat(ctx, "kb_key_alpha", 1f)) }
     var kbPressedAlpha by remember { mutableStateOf(loadAsFloat(ctx, "kb_pressed_alpha", 1f)) }
-    var kbMarginBottom by remember { mutableStateOf(loadAsInt(ctx, "kb_margin_bottom", 0)) }
+    var kbMarginBottom by remember {
+        // v1.10.0: one-time reset of the legacy bottom margin
+        // (empty strip under the bottom row); slider still works.
+        val p = lightosPrefs(ctx)
+        if (!p.contains("kb_margin_bottom_v110")) p.edit().putInt("kb_margin_bottom", 0).putBoolean("kb_margin_bottom_v110", true).apply()
+        mutableStateOf(loadAsInt(ctx, "kb_margin_bottom", 0))
+    }
     var kbHMargin by remember { mutableStateOf(loadAsInt(ctx, "kb_hmargin", 0)) }
     var kbVSpace by remember { mutableStateOf(loadAsInt(ctx, "kb_vspace", 2)) }
     var kbHSpace by remember { mutableStateOf(loadAsInt(ctx, "kb_hspace", 4)) }
     var kbKeyW by remember { mutableStateOf(loadAsFloat(ctx, "kb_key_w", 1f)) }
+    var kbWidthFrac by remember { mutableStateOf(loadAsFloat(ctx, "kb_width_frac", 1f)) }
     var kbKeyLen by remember { mutableStateOf(loadAsFloat(ctx, "kb_key_len", 1f)) }
     var kbRadius by remember { mutableStateOf(loadAsInt(ctx, "kb_radius", 8)) }
     var kbBorder by remember { mutableStateOf(loadAsFloat(ctx, "kb_border", 0.5f)) }
@@ -4952,6 +4959,26 @@ fun LightOSScreen() {
                                         item {
                                                 Column(Modifier.fillMaxWidth().padding(horizontal = settingsPad)) {
                                                     Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text("Lebar Keyboard", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.weight(1f))
+                                                        Text("${(kbWidthFrac * 100).toInt()}%", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont)
+                                                    }
+                                                    Slider(
+                                                        value = kbWidthFrac,
+                                                        onValueChange = { v ->
+                                                            kbWidthFrac = v.coerceIn(0.6f, 1f)
+                                                            saveAsFloat(ctx, "kb_width_frac", kbWidthFrac)
+                                                        },
+                                                        onValueChangeFinished = {
+                                                            setStrip("Lebar keyboard keseluruhan: ${(kbWidthFrac * 100).toInt()}% dari lebar layar")
+                                                        },
+                                                        valueRange = 0.6f..1f,
+                                                        steps = 7
+                                                    )
+                                                }
+                                        }
+                                        item {
+                                                Column(Modifier.fillMaxWidth().padding(horizontal = settingsPad)) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                                         Text("Lebar Tombol", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont, modifier = Modifier.weight(1f))
                                                         Text("${(kbKeyW * 100).toInt()}%", color = Color.White, fontSize = settingsSp.sp, fontFamily = appFont)
                                                     }
@@ -6353,11 +6380,12 @@ fun LightOSScreen() {
                 val kbPrefixNow = aiInput.text.substring(0, aiInput.selection.min)
                 val kbSuggestionsNow = (listOfNotNull(kbPendingCorr) +
                     KbSuggest.suggestionsFor(kbPrefixNow, kbLearnedWords, kbBigrams, kbTrigrams))
-                    .distinct().take(3)
+                    .distinct().take(5)
                 if (kbVisible && (view == LpView.AiFull || view == LpView.Agent)) {
                     FloatingKeyboard(
                         fontFamily = appFont,
                         heightFraction = kbHeightFrac,
+                        widthFraction = kbWidthFrac,
                         showNumbers = kbNumbers,
                         initialOffX = kbOffX,
                         initialOffY = kbOffY,
