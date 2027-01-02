@@ -1309,11 +1309,48 @@ class LightKeyboardService : InputMethodService() {
                 pendingCorr = null
                 val word = curWord
                 if (word.isNotEmpty()) {
+                    var autoCorr: String? = null
                     if (prefs.getBoolean("kb_autocorrect", true) && word.length >= 4) {
                         val corr = KbSuggest.autocorrect(word, learnedState)
                         if (corr != null) {
                             pendingCorr = corr
                             pendingCorrLen = word.length
+                        }
+                        // v1.5.0: optional silent auto-correct —
+                        // confident corrections (unique candidate,
+                        // same first letter) are applied right away
+                        // instead of waiting for a chip tap. The
+                        // typed word goes on the undo stack (↩ key
+                        // restores it); the correction is learned.
+                        if (prefs.getBoolean("kb_autocorrect_auto", false)) {
+                            autoCorr = KbSuggest.autocorrectAuto(word, learnedState)
+                        }
+                    }
+                    if (autoCorr != null) {
+                        val icAuto = currentInputConnection
+                        var applied = false
+                        if (icAuto != null) {
+                            try {
+                                var outCorr = autoCorr
+                                if (sentenceStartAtCursor(icAuto, word.length)) {
+                                    outCorr = outCorr.replaceFirstChar { c -> if (c.isLowerCase()) c.uppercaseChar() else c }
+                                }
+                                if (icAuto.deleteSurroundingText(word.length, 0)) {
+                                    imeUndoStack.add(ImeUndo(1, word, outCorr.length + 1))
+                                    while (imeUndoStack.size > 20) imeUndoStack.removeAt(0)
+                                    icAuto.commitText(outCorr + " ", 1)
+                                    applied = true
+                                }
+                            } catch (e: Exception) { }
+                        }
+                        if (applied) {
+                            learnWord(autoCorr)
+                            pendingCorr = null
+                            pendingCorrLen = 0
+                            sentenceStart = false
+                            lastChar = ' '
+                            curWord = ""
+                            return
                         }
                     }
                     learnWord(word)
