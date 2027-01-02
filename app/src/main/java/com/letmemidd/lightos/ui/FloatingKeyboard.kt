@@ -1313,10 +1313,10 @@ fun KeyboardPad(
     Column(Modifier.fillMaxSize()) {
         // Suggestion/snippet chips (v1.2.80: slim row under the toolbar;
         // the preview text itself now lives in the toolbar row).
-        if ((onSnippet != null && snippets.isNotEmpty()) ||
-            (onSuggestion != null && suggestions.isNotEmpty())
-        ) {
-            Row(
+        // v1.2.99: chips strip always keeps its fixed 28dp
+        // height so the pad layout never jumps when the
+        // suggestions/snippet chips appear or vanish.
+        Row(
                 Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 8.dp, vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1361,7 +1361,6 @@ fun KeyboardPad(
                     }
                 }
             }
-        }
         Row(
             Modifier.fillMaxWidth().height(34.dp),
             verticalAlignment = Alignment.CenterVertically
