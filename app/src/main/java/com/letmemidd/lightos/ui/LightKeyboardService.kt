@@ -71,6 +71,7 @@ class LightKeyboardService : InputMethodService() {
     private var miniView: View? = null
     private var miniLp: WindowManager.LayoutParams? = null
     private var minimized = false
+    private var minimizedAtMs = 0L
     // v1.3.7: signature of the field the keyboard was last
     // shown for (package|fieldId|fieldName|inputType). While
     // minimized, arriving input for a DIFFERENT field means
@@ -79,6 +80,10 @@ class LightKeyboardService : InputMethodService() {
     // keeps the same signature and stays minimized.
     private var lastEditorKey = ""
     private var miniDetaches = 0
+    private var miniTargetX = 0
+    private var miniTargetY = 0
+    private var miniTargetReady = false
+    private var miniMoveQueued = false
     private var cursorState = -1
     private val delayedHide: Runnable = Runnable {
         if (!imeRequested) {
@@ -112,6 +117,16 @@ class LightKeyboardService : InputMethodService() {
                 } catch (ignored: Exception) { }
                 mainHandler.postDelayed(delayedHide, 1200)
             } else if (finishRestarting) {
+                // v1.4.0: latch expiry — after 60s of silence the
+                // chain re-arms so a stuck popup gets one gentle
+                // retry per minute instead of staying latched for
+                // the rest of the field's session.
+                if (healChainCount >= 4 && nowMs - lastHealAtMs >= 60_000L) {
+                    healChainCount = 0
+                    hideReshowAttempts = 0
+                    healLatchLogged = false
+                    imeLog("heal re-armed (60s latch expiry)")
+                }
                 // v1.3.0: heal cooldown / attempts spent — keep the
                 // popup up silently. Churning window show/hide
                 // every ~0.5s (each requestShowSelf triggers
@@ -180,6 +195,36 @@ class LightKeyboardService : InputMethodService() {
             mainHandler.postDelayed(this, 800)
         }
     }
+    // v1.4.0: mini-button drag coalesced to animation frames
+    // like the pad (was updateViewLayout per raw MOVE event).
+    private val miniMoveStep = object : Runnable {
+        override fun run() {
+            miniMoveQueued = false
+            val lp = miniLp ?: return
+            val v = miniView ?: return
+            if (!miniTargetReady) return
+            val maxStep = (1200 * density()).toInt().coerceAtLeast(10)
+            fun stepped(cur: Int, target: Int): Int {
+                val d = target - cur
+                return when {
+                    d > maxStep -> cur + maxStep
+                    d < -maxStep -> cur - maxStep
+                    else -> target
+                }
+            }
+            val nx = stepped(lp.x, miniTargetX)
+            val ny = stepped(lp.y, miniTargetY)
+            if (nx != lp.x || ny != lp.y) {
+                lp.x = nx
+                lp.y = ny
+                try { wm?.updateViewLayout(v, lp) } catch (e: Exception) { }
+                if (nx != miniTargetX || ny != miniTargetY) {
+                    miniMoveQueued = true
+                    v.postOnAnimation(this)
+                }
+            }
+        }
+    }
     // v1.3.3: drag updates are coalesced to animation frames and
     // stepped toward the target (max ~48dp/frame). Calling
     // updateViewLayout on every raw MOVE event made dragging the
@@ -242,6 +287,21 @@ class LightKeyboardService : InputMethodService() {
 
     // v1.2.86: apply keyboard settings immediately when they
     // change (same process), even while the pad is visible.
+    // v1.4.0: debounced floating-height sync (see listener).
+    private val floatHeightSync = Runnable {
+        try {
+            val lpNow = floatLp
+            val fvNow = floatView
+            if (lpNow != null && fvNow != null) {
+                val newH = floatHeightPx()
+                if (kotlin.math.abs(lpNow.height - newH) > (2 * resources.displayMetrics.density).toInt()) {
+                    lpNow.height = newH
+                    wm?.updateViewLayout(fvNow, lpNow)
+                }
+            }
+        } catch (ignored: Exception) { }
+    }
+
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || !key.startsWith("kb_")) return@OnSharedPreferenceChangeListener
         if (key == "kb_emoji_recent") return@OnSharedPreferenceChangeListener
@@ -258,17 +318,12 @@ class LightKeyboardService : InputMethodService() {
         try { dockPad?.refreshStyleLive() } catch (ignored: Exception) { }
         try { floatPad?.refreshStyleLive() } catch (ignored: Exception) { }
         try { dockPad?.let { applyDockedHeight(it) } } catch (ignored: Exception) { }
-        try {
-            val lpNow = floatLp
-            val fvNow = floatView
-            if (lpNow != null && fvNow != null) {
-                val newH = floatHeightPx()
-                if (kotlin.math.abs(lpNow.height - newH) > (2 * resources.displayMetrics.density).toInt()) {
-                    lpNow.height = newH
-                    wm?.updateViewLayout(fvNow, lpNow)
-                }
-            }
-        } catch (ignored: Exception) { }
+        // v1.4.0: height writes from the settings slider are
+        // debounced 150ms — applying every intermediate write
+        // resized the window continuously while sliding (visible
+        // shimmer). Style refresh above stays immediate.
+        mainHandler.removeCallbacks(floatHeightSync)
+        mainHandler.postDelayed(floatHeightSync, if (key == "kb_height_frac") 150L else 0L)
     }
 
     override fun onCreate() {
@@ -498,8 +553,12 @@ class LightKeyboardService : InputMethodService() {
 
     private fun editorKeyOf(info: android.view.inputmethod.EditorInfo?): String {
         if (info == null) return ""
+        // v1.4.0: hintText included — WebView/Flutter fields
+        // often share fieldId/fieldName, differing mainly by
+        // their placeholder text.
         return info.packageName.orEmpty() + "|" + info.fieldId + "|" +
-            info.fieldName.orEmpty() + "|" + info.inputType
+            info.fieldName.orEmpty() + "|" + info.inputType + "|" +
+            info.hintText?.toString().orEmpty()
     }
 
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
@@ -512,7 +571,14 @@ class LightKeyboardService : InputMethodService() {
         // no need to hunt for the mini button. Same-field
         // restarts compare equal and stay minimized.
         val editorKeyNow = editorKeyOf(info)
-        if (minimized && editorKeyNow.isNotEmpty() && editorKeyNow != lastEditorKey) {
+        // v1.4.0: a same-field re-tap also restores — but only
+        // well after minimizing, so the restart churn right
+        // after the minimize (same field, ~100ms) cannot pop
+        // the pad back. Tapping the field seconds later means
+        // the user wants to type there again.
+        val sameFieldRetap = minimized && restarting && editorKeyNow == lastEditorKey &&
+            SystemClock.elapsedRealtime() - minimizedAtMs > 2000L
+        if (minimized && editorKeyNow.isNotEmpty() && (editorKeyNow != lastEditorKey || sameFieldRetap)) {
             imeLog("auto-restore mini (new field)")
             restoreFromMini()
         }
@@ -541,6 +607,11 @@ class LightKeyboardService : InputMethodService() {
         hintState = info?.hintText?.toString().orEmpty()
         imeLog("startInput re=" + restarting + " cls=" + ((info?.inputType ?: 0) and android.view.inputmethod.EditorInfo.TYPE_MASK_CLASS))
         glideOn = prefs.getBoolean("kb_glide", true)
+        // v1.4.0: re-read learned data from prefs at every fresh
+        // field — the app process may have learned/imported words
+        // since this long-lived service cached its maps (and a
+        // stale recordWord persist would drop the imported ones).
+        KbLearn.invalidateCache()
         learnedState = KbLearn.loadWords(this)
         bigramsState = KbLearn.loadBigrams(this)
         trigramsState = KbLearn.loadTrigrams(this)
@@ -916,7 +987,15 @@ class LightKeyboardService : InputMethodService() {
                         miniDetaches++
                         imeLog("mini detached x" + miniDetaches)
                         if (miniDetaches <= 3 && imeRequested && !finishRestarting) {
-                            mainHandler.postDelayed({ if (minimized && miniView == null) showMiniOverlay() }, 300)
+                            // v1.4.0: escalating re-add delays
+                            // instead of a fixed 300ms (OEM that
+                            // keeps removing the mini surface).
+                            val miniDelay = when (miniDetaches) {
+                                1 -> 300L
+                                2 -> 800L
+                                else -> 1500L
+                            }
+                            mainHandler.postDelayed({ if (minimized && miniView == null) showMiniOverlay() }, miniDelay)
                         }
                     }
                 }
@@ -935,6 +1014,7 @@ class LightKeyboardService : InputMethodService() {
         val v = miniView ?: return
         miniView = null
         miniLp = null
+        miniTargetReady = false
         try { wm?.removeView(v) } catch (e: Exception) { }
     }
 
@@ -944,13 +1024,28 @@ class LightKeyboardService : InputMethodService() {
         val dm = resources.displayMetrics
         val maxX = (dm.widthPixels * 0.40f).toInt()
         val maxY = (dm.heightPixels * 0.80f).toInt()
-        lp.x = (lp.x + dxPx.toInt()).coerceIn(-maxX, maxX)
-        lp.y = (lp.y - dyPx.toInt()).coerceIn(navigationBarHeightPx(), maxY)
-        try { wm?.updateViewLayout(v, lp) } catch (e: Exception) { }
+        if (!miniTargetReady) {
+            miniTargetX = lp.x
+            miniTargetY = lp.y
+            miniTargetReady = true
+        }
+        miniTargetX = (miniTargetX + dxPx.toInt()).coerceIn(-maxX, maxX)
+        miniTargetY = (miniTargetY - dyPx.toInt()).coerceIn(navigationBarHeightPx(), maxY)
+        if (!miniMoveQueued) {
+            miniMoveQueued = true
+            v.postOnAnimation(miniMoveStep)
+        }
     }
 
     private fun persistMiniOffset() {
         val lp = miniLp ?: return
+        // Snap to the drag target (see persistFloatOffset).
+        if (miniTargetReady) {
+            lp.x = miniTargetX
+            lp.y = miniTargetY
+            val v = miniView
+            if (v != null) try { wm?.updateViewLayout(v, lp) } catch (e: Exception) { }
+        }
         val d = density()
         prefs.edit()
             .putFloat("kb_ime_off_x", lp.x / d)
@@ -963,6 +1058,7 @@ class LightKeyboardService : InputMethodService() {
         persistFloatOffset()
         hideFloating()
         minimized = true
+        minimizedAtMs = SystemClock.elapsedRealtime()
         imeLog("minimized -> mini button")
         showMiniOverlay()
     }

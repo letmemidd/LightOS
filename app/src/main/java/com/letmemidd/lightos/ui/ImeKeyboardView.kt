@@ -205,6 +205,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private var lastChipSnips: List<String> = emptyList()
     private var lastChipSugs: List<String> = emptyList()
     private var chipsStampInit = false
+    private val chipPool = ArrayDeque<android.widget.TextView>()
     private lateinit var keysCol: LinearLayout
     private lateinit var pasteBtn: FrameLayout
     private lateinit var micBtn: FrameLayout
@@ -321,12 +322,39 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         applyStyle()
     }
 
+    // v1.4.0: signature of everything buildKeys() depends on,
+    // so reset/refresh can skip rebuilding identical keys
+    // (full rebuild on every field focus used to flash).
+    private var builtPage = -1
+    private var builtSignature: String? = null
+
+    private fun keysSignature(): String {
+        val p = prefs
+        return listOf(
+            p.getInt("kb_layout", KbLayout.LAYOUT_CUSTOM),
+            p.getBoolean("kb_numbers", true),
+            p.getBoolean("kb_numpad", false),
+            p.getFloat("kb_font_scale", 1f),
+            p.getInt("kb_vspace", 2),
+            p.getInt("kb_hspace", 4)
+        ).joinToString("|")
+    }
+
     fun resetForInput(initialPage: Int) {
         page = initialPage.coerceIn(0, 2)
         shift = 0
         lastShiftTapMs = 0L
+        // v1.4.0: clear stale shift/caps paint on existing
+        // holders so skipping the rebuild below cannot leave
+        // the previous field's caps-lock highlight behind.
+        for (h in keyHolders) {
+            if (h.kind == Z_SHIFT) {
+                h.selected = false
+                h.main.paint.isFakeBoldText = false
+            }
+        }
         applyStyle()
-        buildKeys()
+        if (builtPage != page || builtSignature != keysSignature()) buildKeys()
     }
 
     /** v1.2.86: re-read all style prefs and rebuild keys in place
@@ -334,7 +362,9 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
      * so settings apply immediately, even while visible). */
     fun refreshStyleLive() {
         applyStyle()
-        buildKeys()
+        // v1.4.0: colors/alpha/radius repaint in applyStyle;
+        // rebuild keys only when a build-affecting pref changed.
+        if (builtPage != page || builtSignature != keysSignature()) buildKeys()
     }
 
     fun refresh(state: ImePadState) {
@@ -744,13 +774,39 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         chipsStampInit = true
         lastChipSnips = snips
         lastChipSugs = suggestions
-        chipsRow.removeAllViews()
         zones.removeAll { it.kind >= Z_CHIP_SUG }
-        for (s in snips) {
-            chipsRow.addView(chipView(s, Z_CHIP_SNIP))
+        // v1.4.0: recycle chip views by position — existing
+        // children are reused (text updated in place), spares
+        // go to a small pool, new views are created only when
+        // the row grows. Previously every chip view was
+        // destroyed/recreated on each keystroke.
+        val targets = mutableListOf<Pair<String, Int>>()
+        for (s in snips) targets.add(s to Z_CHIP_SNIP)
+        for (s in suggestions) targets.add(s to Z_CHIP_SUG)
+        val existing = mutableListOf<android.widget.TextView>()
+        for (i in 0 until chipsRow.childCount) {
+            (chipsRow.getChildAt(i) as? android.widget.TextView)?.let { existing.add(it) }
         }
-        for (s in suggestions) {
-            chipsRow.addView(chipView(s, Z_CHIP_SUG))
+        chipsRow.removeAllViews()
+        for (idx in targets.indices) {
+            val txt = targets[idx].first
+            val kind = targets[idx].second
+            val tv = when {
+                idx < existing.size -> existing[idx]
+                chipPool.isNotEmpty() -> chipPool.removeFirst()
+                else -> chipView(txt, kind)
+            }
+            if (tv.text?.toString() != txt) tv.text = txt
+            tv.setTextColor(cChipText)
+            tv.background = chipDrawable()
+            // chipView() registers a zone at creation; normalize
+            // so new and recycled chips alike have exactly one.
+            zones.removeAll { it.view === tv }
+            zones.add(Zone(tv, kind, text = txt))
+            chipsRow.addView(tv)
+        }
+        for (i in targets.size until existing.size) {
+            if (chipPool.size < 8) chipPool.addLast(existing[i])
         }
         // v1.2.99: always reserve the fixed 28dp chips strip.
         // Collapsing it when empty made the whole pad jump
@@ -985,6 +1041,8 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             }
         }
         keysCol.addView(bottomRow(if (page == 2) 0.55f else 1f))
+        builtPage = page
+        builtSignature = keysSignature()
         post { collectTextSizes() }
     }
 
@@ -1278,10 +1336,17 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                     if (patIdx > 0 && patIdx < KB_VIB_PATTERNS.size) {
                         val base = KB_VIB_PATTERNS[patIdx].second
                         val timings = LongArray(base.size + 1) { if (it == 0) 0L else base[it - 1] }
-                        val amps = IntArray(timings.size) { if (it == 0) 0 else 255 }
+                        // v1.4.0: amplitudes must ALTERNATE 0/255
+                        // (off segments need amp 0); the previous
+                        // all-255 array turned multi-pulse patterns
+                        // into one continuous buzz.
+                        val amps = IntArray(timings.size) { if (it % 2 == 1) 255 else 0 }
                         vib.vibrate(VibrationEffect.createWaveform(timings, amps, -1))
                     } else {
-                        val ms = p.getInt("kb_vib_ms", 25).coerceIn(1, 300).toLong()
+                        // v1.4.0: 35ms floor — shorter pulses are
+                        // below perception on many motors (the
+                        // "not felt" complaint) even at amp 255.
+                        val ms = p.getInt("kb_vib_ms", 25).coerceIn(35, 300).toLong()
                         vib.vibrate(VibrationEffect.createOneShot(ms, 255))
                     }
                 }
