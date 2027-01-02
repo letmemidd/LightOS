@@ -201,6 +201,10 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private lateinit var clipCol: LinearLayout
     private lateinit var clipScroll: ScrollView
     private lateinit var chipsRow: LinearLayout
+    // v1.3.9: last rendered chip lists (skip no-op rebuilds).
+    private var lastChipSnips: List<String> = emptyList()
+    private var lastChipSugs: List<String> = emptyList()
+    private var chipsStampInit = false
     private lateinit var keysCol: LinearLayout
     private lateinit var pasteBtn: FrameLayout
     private lateinit var micBtn: FrameLayout
@@ -731,9 +735,18 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     // ================= chips =================
 
     private fun rebuildChips(snippets: List<String>, suggestions: List<String>) {
+        // v1.3.9: skip teardown/rebuild when nothing changed
+        // (every state push and style refresh calls this);
+        // recreating all chip views each time made the row
+        // flicker while typing.
+        val snips = snippets.take(1)
+        if (chipsStampInit && snips == lastChipSnips && suggestions == lastChipSugs) return
+        chipsStampInit = true
+        lastChipSnips = snips
+        lastChipSugs = suggestions
         chipsRow.removeAllViews()
         zones.removeAll { it.kind >= Z_CHIP_SUG }
-        for (s in snippets.take(1)) {
+        for (s in snips) {
             chipsRow.addView(chipView(s, Z_CHIP_SNIP))
         }
         for (s in suggestions) {
