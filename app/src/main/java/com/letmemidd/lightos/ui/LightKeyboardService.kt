@@ -55,6 +55,7 @@ class LightKeyboardService : InputMethodService() {
     private var imeRequested = false
     private val delayedHide = Runnable {
         if (!imeRequested) {
+            imeLog("delayedHide FIRE")
             wantFloating = false
             hideFloating()
         }
@@ -64,6 +65,7 @@ class LightKeyboardService : InputMethodService() {
             if (!wantFloating || serviceDestroyed) return
             val fv = floatView
             if (fv != null && !fv.isAttachedToWindow) {
+                imeLog("watchdog readd (detached)")
                 // Stale window (system/OEM removed it without a
                 // detach callback reaching us): clear and re-add.
                 floatView = null
@@ -71,6 +73,7 @@ class LightKeyboardService : InputMethodService() {
                 floatLp = null
                 showFloating()
             }
+            mainHandler.removeCallbacks(this)
             mainHandler.postDelayed(this, 800)
         }
     }
@@ -107,6 +110,7 @@ class LightKeyboardService : InputMethodService() {
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || !key.startsWith("kb_")) return@OnSharedPreferenceChangeListener
         if (key == "kb_emoji_recent") return@OnSharedPreferenceChangeListener
+        if (key == "kb_ime_log") return@OnSharedPreferenceChangeListener
         try { dockPad?.refreshStyleLive() } catch (ignored: Exception) { }
         try { floatPad?.refreshStyleLive() } catch (ignored: Exception) { }
         try { dockPad?.let { applyDockedHeight(it) } } catch (ignored: Exception) { }
@@ -174,6 +178,19 @@ class LightKeyboardService : InputMethodService() {
 
     private fun density(): Float = resources.displayMetrics.density
 
+    // v1.2.96: lifecycle ring log (newest first, kept in prefs)
+    // so the user can copy it from Pengaturan Keyboard when the
+    // popup vanishes — the exact callback sequence on their
+    // device is the only reliable diagnosis left.
+    private fun imeLog(event: String) {
+        try {
+            val prev = prefs.getString("kb_ime_log", "") ?: ""
+            val line = SystemClock.elapsedRealtime().toString() + " " + event
+            val merged = (line + "\n" + prev).lines().take(60).joinToString("\n")
+            prefs.edit().putString("kb_ime_log", merged).apply()
+        } catch (ignored: Exception) { }
+    }
+
     override fun onCreateInputView(): View {
         // v1.2.94: use the dummy root only when the overlay popup
         // can actually be shown. Otherwise start with the docked
@@ -187,6 +204,7 @@ class LightKeyboardService : InputMethodService() {
             makeDockedRoot()
         }
         createdInputView = view
+        imeLog("createInput " + if (rootIsDummy) "dummy" else "docked")
         return view
     }
 
@@ -265,6 +283,7 @@ class LightKeyboardService : InputMethodService() {
 
     override fun onDestroy() {
         serviceDestroyed = true
+        imeLog("destroy")
         hideFloating()
         super.onDestroy()
     }
@@ -273,6 +292,7 @@ class LightKeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         imeRequested = true
         mainHandler.removeCallbacks(delayedHide)
+        imeLog("startInput re=" + restarting + " cls=" + ((info?.inputType ?: 0) and android.view.inputmethod.EditorInfo.TYPE_MASK_CLASS))
         glideOn = prefs.getBoolean("kb_glide", true)
         learnedState = KbLearn.loadWords(this)
         bigramsState = KbLearn.loadBigrams(this)
@@ -325,11 +345,12 @@ class LightKeyboardService : InputMethodService() {
             // finish(true) right around a restart; hiding instantly
             // made the popup flash and vanish ("appeared, then
             // gone"). Hide only if no new input/window-show
-            // arrives within 600ms.
+            // arrives within 1200ms.
             imeRequested = false
             mainHandler.removeCallbacks(delayedHide)
-            mainHandler.postDelayed(delayedHide, 600)
+            mainHandler.postDelayed(delayedHide, 1200)
         }
+        imeLog("finishInput fin=" + finishingInput)
         super.onFinishInputView(finishingInput)
     }
 
@@ -337,6 +358,7 @@ class LightKeyboardService : InputMethodService() {
         super.onWindowShown()
         imeRequested = true
         mainHandler.removeCallbacks(delayedHide)
+        imeLog("windowShown")
         wantFloating = useFloating()
         ensureInputRoot()
         if (wantFloating) showFloating()
@@ -346,10 +368,11 @@ class LightKeyboardService : InputMethodService() {
     override fun onWindowHidden() {
         // v1.2.95: same bridge as onFinishInputView — a hide/show
         // cycle during input restart re-shows via onWindowShown
-        // and cancels this; a real dismiss hides after 600ms.
+        // and cancels this; a real dismiss hides after 1200ms.
         imeRequested = false
+        imeLog("windowHidden")
         mainHandler.removeCallbacks(delayedHide)
-        mainHandler.postDelayed(delayedHide, 600)
+        mainHandler.postDelayed(delayedHide, 1200)
         super.onWindowHidden()
     }
 
@@ -453,6 +476,7 @@ class LightKeyboardService : InputMethodService() {
                 override fun onViewAttachedToWindow(v: View) { }
                 override fun onViewDetachedFromWindow(v: View) {
                     if (!serviceDestroyed && wantFloating && floatView === v) {
+                        imeLog("detachListener readd")
                         floatView = null
                         floatPad = null
                         floatLp = null
@@ -465,8 +489,10 @@ class LightKeyboardService : InputMethodService() {
             mainHandler.postDelayed(floatWatchdog, 800)
             try { view.resetForInput(pendingInitialPage) } catch (ignored: Exception) { }
             floatAttempts = 0
+            imeLog("showFloating OK")
             pushPadState()
         } catch (e: Exception) {
+            imeLog("showFloating EX " + e.javaClass.simpleName)
             scheduleFloatRetry()
         }
     }
@@ -487,6 +513,7 @@ class LightKeyboardService : InputMethodService() {
     }
 
     private fun dockedSessionFallback() {
+        imeLog("dockedFallback")
         if (floatView != null) return
         if (!rootIsDummy) {
             // Docked root already showing for this session.
