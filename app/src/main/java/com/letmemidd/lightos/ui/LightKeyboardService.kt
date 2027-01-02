@@ -1543,10 +1543,36 @@ class LightKeyboardService : InputMethodService() {
         return when (cmd) {
             "hapus kata terakhir", "hapus kata sebelumnya", "hapus kata",
             "delete last word", "delete previous word" -> {
-                deleteBeforeCursorVoice(ic, lineOnly = false)
+                deleteBeforeCursorVoice(ic, mode = 0)
             }
             "hapus baris", "delete line" -> {
-                deleteBeforeCursorVoice(ic, lineOnly = true)
+                deleteBeforeCursorVoice(ic, mode = 1)
+            }
+            // v1.8.1: sentence / whole-field deletion.
+            "hapus kalimat", "delete sentence" -> {
+                deleteBeforeCursorVoice(ic, mode = 2)
+            }
+            "hapus semua", "hapus teks", "clear all", "delete all" -> {
+                clearFieldVoice(ic)
+            }
+            // v1.8.1: copy selection (or word before cursor).
+            "salin", "salin kata", "copy", "copy word" -> {
+                copySelectionOrWordVoice(ic)
+                true
+            }
+            // v1.8.1: select everything in the field.
+            "pilih semua", "select all" -> {
+                try { ic.performContextMenuAction(android.R.id.selectAll) } catch (e: Exception) { }
+                true
+            }
+            // v1.8.1: paste / undo by voice.
+            "tempel", "paste" -> {
+                pasteClipboard()
+                true
+            }
+            "urungkan", "undo" -> {
+                imeUndo()
+                true
             }
             "kirim", "kirim pesan", "send", "send message" -> {
                 sendEnterExplicit()
@@ -1556,12 +1582,65 @@ class LightKeyboardService : InputMethodService() {
         }
     }
 
+    // v1.8.1: "salin" — copies the host selection if there is
+    // one, else the word right before the cursor, into the
+    // clipboard and the clipboard history.
+    private fun copySelectionOrWordVoice(ic: android.view.inputmethod.InputConnection) {
+        try {
+            val req = ExtractedTextRequest().apply { token = (SystemClock.uptimeMillis() % 100000).toInt() }
+            val et = ic.getExtractedText(req, 0) ?: return
+            val text = et.text ?: return
+            val s = et.selectionStart.coerceIn(0, text.length)
+            val e = et.selectionEnd.coerceIn(s, text.length)
+            var toCopy = if (e > s) text.substring(s, e) else ""
+            if (toCopy.isEmpty()) {
+                var i = s
+                while (i > 0 && text[i - 1] == ' ') i--
+                val we = i
+                while (i > 0 && text[i - 1].isLetterOrDigit()) i--
+                if (i < we) toCopy = text.substring(i, we)
+            }
+            if (toCopy.isEmpty()) return
+            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText("LightOS", toCopy))
+            KbClip.record(this, toCopy)
+        } catch (e: Exception) { }
+    }
+
+    // v1.8.1: "hapus semua" — clears the whole field text;
+    // the full text goes on the undo stack first.
+    private fun clearFieldVoice(ic: android.view.inputmethod.InputConnection): Boolean {
+        var whole = ""
+        try {
+            val req = ExtractedTextRequest().apply { token = (SystemClock.uptimeMillis() % 100000).toInt() }
+            val et = ic.getExtractedText(req, 0) ?: return false
+            val text = et.text ?: return false
+            val len = text.length
+            val selStart = et.selectionStart.coerceIn(0, len)
+            val selEnd = et.selectionEnd.coerceIn(selStart, len)
+            if (len == 0) return true
+            whole = text.toString()
+            if (selEnd > selStart) {
+                try { ic.setSelection(selStart, selStart) } catch (e: Exception) { }
+            }
+            if (!ic.deleteSurroundingText(selStart, len - selStart)) return false
+        } catch (e: Exception) { return false }
+        if (whole.isNotEmpty()) {
+            imeUndoStack.add(ImeUndo(0, whole, 0))
+            while (imeUndoStack.size > 20) imeUndoStack.removeAt(0)
+        }
+        refreshPreview()
+        mainHandler.postDelayed({ resetTracker() }, 80)
+        scheduleRefresh()
+        return true
+    }
+
     // Deletes the word (or current-line start) before the host
     // cursor, from the extracted text; the deleted text goes
     // on the undo stack so the undo key can restore it.
     private fun deleteBeforeCursorVoice(
         ic: android.view.inputmethod.InputConnection,
-        lineOnly: Boolean
+        mode: Int
     ): Boolean {
         var deleted = ""
         try {
@@ -1570,11 +1649,13 @@ class LightKeyboardService : InputMethodService() {
             val text = et.text ?: return false
             val end = et.selectionStart.coerceIn(0, text.length)
             var i = end
-            if (lineOnly) {
-                while (i > 0 && text[i - 1] != '\n') i--
-            } else {
-                while (i > 0 && text[i - 1] == ' ') i--
-                while (i > 0 && text[i - 1].isLetterOrDigit()) i--
+            when (mode) {
+                1 -> while (i > 0 && text[i - 1] != '\n') i--
+                2 -> while (i > 0 && text[i - 1] !in ".!?\n") i--
+                else -> {
+                    while (i > 0 && text[i - 1] == ' ') i--
+                    while (i > 0 && text[i - 1].isLetterOrDigit()) i--
+                }
             }
             if (i >= end) return true
             deleted = text.substring(i, end)
