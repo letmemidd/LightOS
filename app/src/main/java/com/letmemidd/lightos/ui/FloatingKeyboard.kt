@@ -181,6 +181,14 @@ object KbLayout {
         KbKey("n", tr = ":", bl = ",", br = ";"), KbKey("m", bl = ".")
     )
 
+    // Upstream res/xml/numpad.xml (4x4); the pad bottom row stays.
+    val numpadRows: List<List<KbKey>> = listOf(
+        listOf(KbKey("7"), KbKey("8"), KbKey("9"), KbKey("/")),
+        listOf(KbKey("4"), KbKey("5"), KbKey("6"), KbKey("*")),
+        listOf(KbKey("1"), KbKey("2"), KbKey("3"), KbKey("-")),
+        listOf(KbKey("0"), KbKey("."), KbKey("="), KbKey("+"))
+    )
+
     const val LAYOUT_US = 0
     const val LAYOUT_GB = 1
     const val LAYOUT_CUSTOM = 2
@@ -318,6 +326,29 @@ fun kbApplyScript(token: String, mode: Int): String {
     return mapped?.toString() ?: token
 }
 
+/** Vibration patterns (v1.2.91): index 0 = standard kb_vib_ms buzz. */
+val KB_VIB_PATTERNS: List<Pair<String, LongArray>> = listOf(
+    "Standar" to longArrayOf(25),
+    "Denyut" to longArrayOf(35, 45, 35),
+    "Ringan" to longArrayOf(12),
+    "Berirama" to longArrayOf(20, 35, 20, 35, 20),
+    "Panjang" to longArrayOf(90)
+)
+
+/** Emoji keyword search (v1.2.91): EMOJI_KEYWORDS + category names. */
+fun kbEmojiSearch(query: String): List<String> {
+    val toks = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (toks.isEmpty()) return emptyList()
+    val kw = KbSuggest.emojiKeywordsForSearch()
+    return KbLayout.emojisAll.filter { em ->
+        toks.all { tok ->
+            tok == em ||
+                (kw[tok]?.contains(em) == true) ||
+                KbLayout.emojiCategories.any { it.first.lowercase().contains(tok) && it.second.contains(em) }
+        }
+    }
+}
+
 /**
  * Lightweight Indonesian word completion (v1.2.65): a compact common-
  * word list kept on-device. Suggestions are derived from the trailing
@@ -441,6 +472,8 @@ object KbSuggest {
         "pasar" to listOf("🛒"),
         "toko" to listOf("🛒", "🏪")
     )
+
+    fun emojiKeywordsForSearch(): Map<String, List<String>> = EMOJI_KEYWORDS
 
     private fun emojiFor(partialLower: String): List<String> {
         if (partialLower.length < 2) return emptyList()
@@ -1562,6 +1595,7 @@ fun KeyboardKeysArea(
     val fbCtx = LocalContext.current
     val kbHSpaceDp = fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getInt("kb_hspace", 4).dp
     val kbSpaceLayoutOn = fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getBoolean("kb_space_layout", true)
+    val kbNumpadOn = fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getBoolean("kb_numpad", false)
     val kbVPadDp = (fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getInt("kb_vspace", 2) / 2f).dp
     var toneGen by remember { mutableStateOf<android.media.ToneGenerator?>(null) }
     DisposableEffect(Unit) {
@@ -1574,11 +1608,13 @@ fun KeyboardKeysArea(
             val p = fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
             if (p.getBoolean("kb_vibrate", false)) {
                 val vib = fbCtx.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
-                vib?.vibrate(
-                    android.os.VibrationEffect.createOneShot(
-                        8, android.os.VibrationEffect.DEFAULT_AMPLITUDE
-                    )
-                )
+                val patIdx = p.getInt("kb_vib_pattern", 0)
+                if (patIdx > 0 && patIdx < KB_VIB_PATTERNS.size) {
+                    vib?.vibrate(android.os.VibrationEffect.createWaveform(KB_VIB_PATTERNS[patIdx].second, -1))
+                } else {
+                    val ms = p.getInt("kb_vib_ms", 25).coerceIn(1, 300).toLong()
+                    vib?.vibrate(android.os.VibrationEffect.createOneShot(ms, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                }
             }
             if (p.getBoolean("kb_sound", false)) {
                 val tg = toneGen ?: android.media.ToneGenerator(
@@ -1592,6 +1628,9 @@ fun KeyboardKeysArea(
     var scriptMode by remember { mutableStateOf(0) } // 0 none, 1 sup, 2 sub
     var cursorMode by remember { mutableStateOf(true) } // cluster tap toggles
     var emojiCat by remember { mutableStateOf(0) }
+    var emojiSearch by remember { mutableStateOf(false) }
+    var emojiQuery by remember { mutableStateOf("") }
+    var emojiPreview by remember { mutableStateOf<String?>(null) }
     var emojiRecents by remember {
         mutableStateOf(
             try {
@@ -1611,6 +1650,16 @@ fun KeyboardKeysArea(
 
     fun typeText(text: String, isLetterMain: Boolean) {
         kbFeedback()
+        if (page == 2 && emojiSearch) {
+            when {
+                text == "↵" -> { emojiSearch = false; return }
+                text.length == 1 && (text[0].isLetterOrDigit() || text[0] == ' ') -> {
+                    emojiQuery = (emojiQuery + text).lowercase().take(40)
+                    return
+                }
+                else -> return
+            }
+        }
         if (text == "↕" || text == "⊘") { cursorMode = !cursorMode; return }
         if (text == "↖" || text == "↙" || text == "→") return
         when (text) {
@@ -1633,6 +1682,14 @@ fun KeyboardKeysArea(
         if (scriptMode != 0) scriptMode = 0
         onInsert(out)
         if (isLetterMain && shift == 1) shift = 0
+    }
+
+    fun kbBackspaceAction() {
+        if (page == 2 && emojiSearch && emojiQuery.isNotEmpty()) {
+            emojiQuery = emojiQuery.dropLast(1)
+            return
+        }
+        onBackspace()
     }
 
     // Map a position in this area to the nearest letter key (letters
@@ -1749,7 +1806,7 @@ fun KeyboardKeysArea(
                     Spacer(Modifier.width(kbHSpaceDp))
                     KbRowKeys(KbLayout.row3For(layoutStyle), 1f, fontFamily, shifted = shift > 0, modifier = Modifier.weight(7f), glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
                     Spacer(Modifier.width(kbHSpaceDp))
-                    KbBackspaceKey(fontFamily, { kbFeedback(); onBackspace() }, Modifier.weight(1.5f).fillMaxHeight(), onDeleteWordBack = onDeleteWordBack, onDeleteWordForward = onDeleteWordForward, onDeleteForward = onDeleteForward, colors = colors, fontScale = fontScale)
+                    KbBackspaceKey(fontFamily, { kbFeedback(); kbBackspaceAction() }, Modifier.weight(1.5f).fillMaxHeight(), onDeleteWordBack = onDeleteWordBack, onDeleteWordForward = onDeleteWordForward, onDeleteForward = onDeleteForward, colors = colors, fontScale = fontScale)
                 }
             }
             1 -> {
@@ -1757,6 +1814,13 @@ fun KeyboardKeysArea(
                 KbRow(Modifier.weight(1f), KbLayout.symbolsRow2, fontFamily, shifted = false, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
                 Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = kbVPadDp)) {
                     KbRowKeys(KbLayout.symbolsRow3, 1f, fontFamily, shifted = false, modifier = Modifier.weight(10f), colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
+                }
+            }
+            3 -> {
+                Column(Modifier.fillMaxWidth().weight(3f)) {
+                    KbLayout.numpadRows.forEach { rowKeys ->
+                        KbRow(Modifier.weight(1f), rowKeys, fontFamily, shifted = false, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
+                    }
                 }
             }
             else -> {
@@ -1781,25 +1845,89 @@ fun KeyboardKeysArea(
                             }
                             Spacer(Modifier.width(6.dp))
                         }
+                        Box(
+                            Modifier.height(28.dp).clip(RoundedCornerShape(14.dp))
+                                .background(if (emojiSearch) colors.keyBgSel else colors.chipBg)
+                                .border(0.5.dp, colors.previewBorder, RoundedCornerShape(14.dp))
+                                .then(Modifier.kbTap {
+                                    kbFeedback()
+                                    emojiSearch = !emojiSearch
+                                    if (!emojiSearch) emojiQuery = ""
+                                })
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(if (emojiSearch) "✕ Tutup" else "🔍 Cari", color = colors.chipText, fontSize = 12.sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
                     }
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(8),
-                        modifier = Modifier.fillMaxWidth().weight(1f).padding(4.dp)
-                    ) {
-                        items(emojiCats[emojiCatIdx].second) { emoji ->
-                            Box(
-                                Modifier.aspectRatio(1f).padding(2.dp)
-                                    .then(kbChrome(false, colors))
-                                    .pointerInput(emoji) {
-                                        detectTapGestures(onTap = {
-                                            kbFeedback()
-                                            recordEmoji(emoji)
-                                            onInsert(emoji)
-                                        })
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(emoji, fontSize = 20.sp, fontFamily = fontFamily)
+                    emojiPreview?.let { big ->
+                        Box(
+                            Modifier.fillMaxWidth().height(84.dp).padding(4.dp)
+                                .clip(RoundedCornerShape(12.dp)).background(colors.previewBg)
+                                .border(0.5.dp, colors.previewBorder, RoundedCornerShape(12.dp))
+                                .then(Modifier.kbTap { emojiPreview = null }),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(big, fontSize = 56.sp, fontFamily = fontFamily)
+                        }
+                    }
+                    if (emojiSearch) {
+                        Text(
+                            if (emojiQuery.isEmpty()) "Ketik kata kunci…" else emojiQuery,
+                            color = colors.previewText, fontSize = 15.sp, fontFamily = fontFamily,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), maxLines = 1
+                        )
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(8),
+                            modifier = Modifier.fillMaxWidth().weight(1f).padding(4.dp)
+                        ) {
+                            items(kbEmojiSearch(emojiQuery)) { emoji ->
+                                Box(
+                                    Modifier.aspectRatio(1f).padding(2.dp)
+                                        .then(kbChrome(false, colors))
+                                        .pointerInput(emoji) {
+                                            detectTapGestures(
+                                                onTap = {
+                                                    kbFeedback()
+                                                    recordEmoji(emoji)
+                                                    onInsert(emoji)
+                                                },
+                                                onLongPress = { emojiPreview = emoji }
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(emoji, fontSize = 20.sp, fontFamily = fontFamily)
+                                }
+                            }
+                        }
+                        KbRow(Modifier.weight(0.8f), KbLayout.numbersFor(layoutStyle), fontFamily, shifted = false, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
+                        KbRow(Modifier.weight(0.8f), KbLayout.row1For(layoutStyle), fontFamily, shifted = shift > 0, glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
+                        KbRow(Modifier.weight(0.8f), KbLayout.row2For(layoutStyle), fontFamily, shifted = shift > 0, glideSession = glideSession, colors = colors, fontScale = fontScale, leadWeight = 0.5f) { t, letter -> typeText(t, letter) }
+                        KbRowKeys(KbLayout.row3For(layoutStyle), 1f, fontFamily, shifted = shift > 0, modifier = Modifier.weight(0.8f), glideSession = glideSession, colors = colors, fontScale = fontScale) { t, letter -> typeText(t, letter) }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(8),
+                            modifier = Modifier.fillMaxWidth().weight(1f).padding(4.dp)
+                        ) {
+                            items(emojiCats[emojiCatIdx].second) { emoji ->
+                                Box(
+                                    Modifier.aspectRatio(1f).padding(2.dp)
+                                        .then(kbChrome(false, colors))
+                                        .pointerInput(emoji) {
+                                            detectTapGestures(
+                                                onTap = {
+                                                    kbFeedback()
+                                                    recordEmoji(emoji)
+                                                    onInsert(emoji)
+                                                },
+                                                onLongPress = { emojiPreview = emoji }
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(emoji, fontSize = 20.sp, fontFamily = fontFamily)
+                                }
                             }
                         }
                     }
@@ -1854,7 +1982,7 @@ fun KeyboardKeysArea(
             Spacer(Modifier.width(kbHSpaceDp))
             Box(
                 Modifier.weight(1.1f).fillMaxHeight()
-                    .then(kbChrome(page == 2, colors))
+                    .then(kbChrome(page == 2 || page == 3, colors))
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             val downEvent = awaitPointerEvent(PointerEventPass.Main)
@@ -1879,7 +2007,13 @@ fun KeyboardKeysArea(
                                     dx > thr && dy < 0f -> { kbFeedback(); onOpenKbSettings?.invoke() }
                                     dx < -thr && dy > 0f -> { kbFeedback(); page = 2 }
                                     sqrt(dx * dx + dy * dy) < viewConfiguration.touchSlop -> {
-                                        kbFeedback(); page = if (page == 2) 0 else 2
+                                        kbFeedback()
+                                        page = when {
+                                            page == 2 && kbNumpadOn -> 3
+                                            page == 3 -> 0
+                                            page == 2 -> 0
+                                            else -> 2
+                                        }
                                     }
                                 }
                             }
@@ -1889,7 +2023,7 @@ fun KeyboardKeysArea(
             ) {
                 Text(
                     "Fn",
-                    color = if (page == 2) colors.keyTextSel else colors.keyText,
+                    color = if (page == 2 || page == 3) colors.keyTextSel else colors.keyText,
                     fontSize = (13f * fontScale).sp, fontFamily = fontFamily, fontWeight = FontWeight.Bold
                 )
                 Text("⌨", color = colors.cornerText, fontSize = (10f * fontScale).sp, fontFamily = fontFamily,
@@ -1928,7 +2062,7 @@ fun KeyboardKeysArea(
             ) { t, letter -> typeText(t, letter) }
             Spacer(Modifier.width(kbHSpaceDp))
             if (page != 0) {
-                KbBackspaceKey(fontFamily, { kbFeedback(); onBackspace() }, Modifier.weight(1.4f).fillMaxHeight(), onDeleteWordBack = onDeleteWordBack, onDeleteWordForward = onDeleteWordForward, onDeleteForward = onDeleteForward, colors = colors, fontScale = fontScale)
+                KbBackspaceKey(fontFamily, { kbFeedback(); kbBackspaceAction() }, Modifier.weight(1.4f).fillMaxHeight(), onDeleteWordBack = onDeleteWordBack, onDeleteWordForward = onDeleteWordForward, onDeleteForward = onDeleteForward, colors = colors, fontScale = fontScale)
                 Spacer(Modifier.width(kbHSpaceDp))
             }
             KbKeyView(

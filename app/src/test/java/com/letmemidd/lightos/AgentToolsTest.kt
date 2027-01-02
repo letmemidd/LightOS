@@ -274,6 +274,16 @@ class AgentToolsTest {
         assertTrue(kb.numbers.all { it.main.length == 1 })
         assertTrue(kb.emojis.size >= 48)
         assertTrue(kb.emojis.all { it.isNotEmpty() })
+        // v1.2.91: numpad grid, emoji categories, vibration patterns, search.
+        assertEquals(4, kb.numpadRows.size)
+        assertEquals("7", kb.numpadRows[0][0].main)
+        assertEquals("/", kb.numpadRows[0][3].main)
+        assertEquals("+", kb.numpadRows[3][3].main)
+        assertTrue(kb.emojiCategories.size >= 8)
+        assertTrue(kb.emojiCategories.any { it.first == "Semua" })
+        assertEquals(5, com.letmemidd.lightos.ui.KB_VIB_PATTERNS.size)
+        assertTrue(com.letmemidd.lightos.ui.kbEmojiSearch("senang").isNotEmpty())
+        assertTrue(com.letmemidd.lightos.ui.kbEmojiSearch("tidakada12345").isEmpty())
     }
 
     @Test

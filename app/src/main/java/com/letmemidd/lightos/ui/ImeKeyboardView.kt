@@ -124,6 +124,9 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private var scriptMode = 0
     private var cursorMode = true
     private var emojiCat = 0
+    private var emojiSearchActive = false
+    private var emojiQuery = ""
+    private var numpadPref = false
     private var spaceSensPx = 32f
     private var radiusPx = 8f
     private var borderPx = 0.5f
@@ -318,6 +321,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         shiftCapsPref = p.getBoolean("kb_shift_caps", true)
         spacePickerPref = p.getBoolean("kb_space_picker", true)
         spaceLayoutPref = p.getBoolean("kb_space_layout", true)
+        numpadPref = p.getBoolean("kb_numpad", false)
         spaceSensPx = p.getInt("kb_space_sens", 32).coerceIn(12, 80) * density
         val panelA = p.getFloat("kb_panel_alpha", 1f).coerceIn(0.5f, 1f)
         val keyA = p.getFloat("kb_key_alpha", 1f).coerceIn(0.3f, 1f)
@@ -813,6 +817,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         zones.removeAll { it.kind in 1..9 }
         when (page) {
             2 -> buildEmojiPage()
+            3 -> buildNumPadPage()
             1 -> {
                 keysCol.addView(rowOf(KbLayout.symbolsRow1))
                 keysCol.addView(rowOf(KbLayout.symbolsRow2))
@@ -882,11 +887,51 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         try { prefs.edit().putString("kb_emoji_recent", next.joinToString(",")).apply() } catch (e: Exception) { }
     }
 
+    private var emojiPreviewView: TextView? = null
+
+    private fun showEmojiPreview(em: String) {
+        try {
+            emojiPreviewView?.let { (it.parent as? ViewGroup)?.removeView(it) }
+            val tv = TextView(context).apply {
+                text = em
+                textSize = 64f
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setBackgroundColor(android.graphics.Color.parseColor("#CC000000"))
+            }
+            emojiPreviewView = tv
+            tv.setOnTouchListener { v, _ ->
+                try { (v.parent as? ViewGroup)?.removeView(v) } catch (e: Exception) { }
+                if (emojiPreviewView === v) emojiPreviewView = null
+                true
+            }
+            addView(tv, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            tv.postDelayed({
+                try { (tv.parent as? ViewGroup)?.removeView(tv) } catch (e: Exception) { }
+                if (emojiPreviewView === tv) emojiPreviewView = null
+            }, 1400L)
+        } catch (e: Exception) { }
+    }
+
+    private fun buildNumPadPage() {
+        val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        for (rowKeys in KbLayout.numpadRows) {
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            val lp = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+            lp.bottomMargin = (vSpacePx / 2).toInt()
+            row.layoutParams = lp
+            for (k in rowKeys) row.addView(makeKey(k, 1f).root)
+            applyRowGaps(row)
+            col.addView(row)
+        }
+        keysCol.addView(col, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+    }
+
     private fun buildEmojiPage() {
         val cats = emojiCategoriesNow()
         val catIdx = emojiCat.coerceIn(0, cats.lastIndex)
         val rootCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        // Category chips (v1.2.90).
+        // Category chips + search toggle (v1.2.90/91).
         val hsv = HorizontalScrollView(context)
         val chipRowLocal = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         for ((idx, cat) in cats.withIndex()) {
@@ -906,22 +951,78 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             zones.add(Zone(tv, Z_EMOJI_CAT, null, cat.first))
             chipRowLocal.addView(tv)
         }
+        val searchTv = TextView(context).apply {
+            text = if (emojiSearchActive) "✕ Tutup" else "🔍 Cari"
+            textSize = 12f * fontScalePref
+            setTextColor(cPrevText)
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+            if (emojiSearchActive) background = chipDrawable()
+        }
+        val slp = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(28))
+        slp.rightMargin = dp(6)
+        searchTv.layoutParams = slp
+        searchTv.setOnTouchListener { v, ev -> feedTouch(v, ev); true }
+        zones.add(Zone(searchTv, Z_EMOJI_CAT, null, "__search"))
+        chipRowLocal.addView(searchTv)
         hsv.addView(chipRowLocal)
         rootCol.addView(hsv, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
-        val scroll = ScrollView(context).apply { isFillViewport = true }
-        val grid = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        for (chunk in cats[catIdx].second.chunked(8)) {
-            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            for (em in chunk) {
-                row.addView(emojiCell(em), LinearLayout.LayoutParams(0, dp(48), 1f))
+        if (emojiSearchActive) {
+            val ql = TextView(context).apply {
+                text = if (emojiQuery.isEmpty()) "Ketik kata kunci…" else emojiQuery
+                textSize = 14f * fontScalePref
+                setTextColor(cPrevText)
+                includeFontPadding = false
+                setSingleLine(true)
+                setPadding(dp(8), dp(2), dp(8), dp(2))
             }
-            for (i in chunk.size until 8) {
-                row.addView(View(context), LinearLayout.LayoutParams(0, dp(48), 1f))
+            rootCol.addView(ql, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(26)))
+            val scroll = ScrollView(context).apply { isFillViewport = true }
+            val grid = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            for (chunk in kbEmojiSearch(emojiQuery).chunked(8)) {
+                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                for (em in chunk) {
+                    row.addView(emojiCell(em), LinearLayout.LayoutParams(0, dp(48), 1f))
+                }
+                for (i in chunk.size until 8) {
+                    row.addView(View(context), LinearLayout.LayoutParams(0, dp(48), 1f))
+                }
+                grid.addView(row)
             }
-            grid.addView(row)
+            scroll.addView(grid)
+            rootCol.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+            val st = prefs.getInt("kb_layout", KbLayout.LAYOUT_CUSTOM)
+            for (keys in listOf(KbLayout.numbersFor(st), KbLayout.row1For(st), KbLayout.row2For(st))) {
+                val r = rowOf(keys)
+                (r.layoutParams as LinearLayout.LayoutParams).weight = 0.55f
+                rootCol.addView(r)
+            }
+            val row3 = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            val lp3 = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 0.55f)
+            lp3.bottomMargin = (vSpacePx / 2).toInt()
+            row3.layoutParams = lp3
+            row3.addView(makeKey(KbKey("", "", "⇪"), 1.5f, Z_SHIFT, glyph = "⇧", selected = shift > 0).root)
+            for (k in KbLayout.row3For(st)) row3.addView(makeKey(k, 1f).root)
+            row3.addView(makeKey(KbKey("", "", "⌦", "W", "W"), 1.5f, Z_BACK, glyph = "⌫").root)
+            applyRowGaps(row3)
+            rootCol.addView(row3)
+        } else {
+            val scroll = ScrollView(context).apply { isFillViewport = true }
+            val grid = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            for (chunk in cats[catIdx].second.chunked(8)) {
+                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                for (em in chunk) {
+                    row.addView(emojiCell(em), LinearLayout.LayoutParams(0, dp(48), 1f))
+                }
+                for (i in chunk.size until 8) {
+                    row.addView(View(context), LinearLayout.LayoutParams(0, dp(48), 1f))
+                }
+                grid.addView(row)
+            }
+            scroll.addView(grid)
+            rootCol.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         }
-        scroll.addView(grid)
-        rootCol.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         keysCol.addView(rootCol, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
     }
 
@@ -934,18 +1035,23 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         }
         var downX = 0f
         var downY = 0f
+        var downT = 0L
         tv.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    downX = ev.x; downY = ev.y
+                    downX = ev.x; downY = ev.y; downT = SystemClock.uptimeMillis()
                     v.background = chipDrawable()
                 }
                 MotionEvent.ACTION_UP -> {
                     v.background = null
                     if (abs(ev.x - downX) < touchSlop && abs(ev.y - downY) < touchSlop) {
-                        feedback()
-                        recordEmojiRecent(em)
-                        host?.onInsert(em)
+                        if (SystemClock.uptimeMillis() - downT > 450L) {
+                            showEmojiPreview(em)
+                        } else {
+                            feedback()
+                            recordEmojiRecent(em)
+                            host?.onInsert(em)
+                        }
                     }
                 }
                 MotionEvent.ACTION_CANCEL -> v.background = null
@@ -983,9 +1089,14 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         try {
             val p = prefs
             if (p.getBoolean("kb_vibrate", false)) {
-                val ms = p.getInt("kb_vib_ms", 25).coerceIn(1, 300).toLong()
                 val vib = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                vib?.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+                val patIdx = p.getInt("kb_vib_pattern", 0)
+                if (patIdx > 0 && patIdx < KB_VIB_PATTERNS.size) {
+                    vib?.vibrate(VibrationEffect.createWaveform(KB_VIB_PATTERNS[patIdx].second, -1))
+                } else {
+                    val ms = p.getInt("kb_vib_ms", 25).coerceIn(1, 300).toLong()
+                    vib?.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+                }
             }
             if (p.getBoolean("kb_sound", false)) {
                 val tg = toneGen ?: ToneGenerator(AudioManager.STREAM_MUSIC, 30).also { toneGen = it }
@@ -1154,10 +1265,17 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         }
         when (zone.kind) {
             Z_BACK -> {
-                host?.onBackspace()
-                if (keyRepeatPref) {
-                    val delay = (longpressMs * 0.75).toLong().coerceAtLeast(200L)
-                    scheduleRepeat(delay, repeatMs) { host?.onBackspace() }
+                if (page == 2 && emojiSearchActive) {
+                    if (emojiQuery.isNotEmpty()) {
+                        emojiQuery = emojiQuery.dropLast(1)
+                        buildKeys()
+                    }
+                } else {
+                    host?.onBackspace()
+                    if (keyRepeatPref) {
+                        val delay = (longpressMs * 0.75).toLong().coerceAtLeast(200L)
+                        scheduleRepeat(delay, repeatMs) { host?.onBackspace() }
+                    }
                 }
             }
             Z_ARROW -> {
@@ -1261,11 +1379,17 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             }
             Z_PREVIEW -> host?.onPreviewTap()
             Z_EMOJI_CAT -> {
-                val cats = emojiCategoriesNow()
-                val idx = cats.indexOfFirst { it.first == zone.text }
-                if (idx >= 0) {
-                    emojiCat = idx
+                if (zone.text == "__search") {
+                    emojiSearchActive = !emojiSearchActive
+                    if (!emojiSearchActive) emojiQuery = ""
                     buildKeys()
+                } else {
+                    val cats = emojiCategoriesNow()
+                    val idx = cats.indexOfFirst { it.first == zone.text }
+                    if (idx >= 0) {
+                        emojiCat = idx
+                        buildKeys()
+                    }
                 }
             }
             Z_CHIP_SUG -> zone.text?.let { host?.onSuggestion(it) }
@@ -1295,7 +1419,10 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             }
             Z_ARROW -> { /* acted on down (+repeat) */ }
             Z_ENTER -> {
-                if (dist < touchSlop) host?.onEnter()
+                if (page == 2 && emojiSearchActive) {
+                    emojiSearchActive = false
+                    buildKeys()
+                } else if (dist < touchSlop) host?.onEnter()
                 else if (dy < 0f) host?.onVoiceToggle()
             }
             Z_PAGE -> {
@@ -1309,7 +1436,12 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
             Z_EMOJI -> {
                 when {
                     dist < touchSlop || dx < 0f -> {
-                        page = if (page == 2) 0 else 2
+                        page = when {
+                            page == 2 && numpadPref -> 3
+                            page == 3 -> 0
+                            page == 2 -> 0
+                            else -> 2
+                        }
                         buildKeys()
                     }
                     dx > 0f && dy < 0f -> host?.onShowInputMethodPicker()
@@ -1354,7 +1486,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
                 } else if (key != null) {
                     if (dist < touchSlop) {
                         tapKey(key)
-                    } else if (!glided) {
+                    } else if (!glided && !(page == 2 && emojiSearchActive)) {
                         val hit = KbLayout.resolveSwipe(key, dx, dy, swipeDistPx)
                         if (hit != null && !dispatchToken(hit)) {
                             val out = kbApplyScript(hit, scriptMode)
@@ -1389,6 +1521,14 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     }
 
     private fun tapKey(key: KbKey) {
+        if (page == 2 && emojiSearchActive) {
+            val q0 = key.main
+            if (q0.length == 1 && (q0[0].isLetterOrDigit() || q0 == " ")) {
+                emojiQuery = (emojiQuery + q0).lowercase().take(40)
+                buildKeys()
+            }
+            return
+        }
         val m0 = key.main
         val m = kbApplyScript(m0, scriptMode)
         if (scriptMode != 0) scriptMode = 0

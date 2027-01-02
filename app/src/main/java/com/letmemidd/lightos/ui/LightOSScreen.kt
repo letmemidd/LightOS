@@ -1135,6 +1135,7 @@ fun LightOSScreen() {
     var kbNumbers by remember { mutableStateOf(loadAsBool(ctx, "kb_numbers", true)) }
     var kbLayoutStyle by remember { mutableStateOf(loadAsInt(ctx, "kb_layout", KbLayout.LAYOUT_CUSTOM)) }
     var kbSpaceLayout by remember { mutableStateOf(loadAsBool(ctx, "kb_space_layout", true)) }
+    var kbNumpad by remember { mutableStateOf(loadAsBool(ctx, "kb_numpad", false)) }
     var kbEnterSend by remember { mutableStateOf(loadAsBool(ctx, "kb_enter_send", true)) }
     var kbOffX by remember { mutableStateOf(loadAsFloat(ctx, "kb_off_x", 0f)) }
     var kbOffY by remember { mutableStateOf(loadAsFloat(ctx, "kb_off_y", 0f)) }
@@ -1155,6 +1156,7 @@ fun LightOSScreen() {
     var kbSuggSpace by remember { mutableStateOf(loadAsBool(ctx, "kb_sugg_space", true)) }
     var kbAutocompleteSpace by remember { mutableStateOf(loadAsBool(ctx, "kb_autocomplete_space", false)) }
     var kbVibMs by remember { mutableStateOf(loadAsInt(ctx, "kb_vib_ms", 25)) }
+    var kbVibPattern by remember { mutableStateOf(loadAsInt(ctx, "kb_vib_pattern", 0)) }
     var kbSpacePicker by remember { mutableStateOf(loadAsBool(ctx, "kb_space_picker", true)) }
     var kbHidePhysical by remember { mutableStateOf(loadAsBool(ctx, "kb_hide_physical", false)) }
     var kbLabelAlpha by remember { mutableStateOf(loadAsFloat(ctx, "kb_label_alpha", 1f)) }
@@ -1522,6 +1524,83 @@ fun LightOSScreen() {
                 setStrip("Impor selesai: $n kata terpelajar ditambahkan/diperbarui")
             } catch (e: Exception) {
                 setStrip("Gagal mengimpor kata terpelajar")
+            }
+        }
+    }
+
+    val kbExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val all = lightosPrefs(ctx).all
+                val root = org.json.JSONObject()
+                root.put("app", "LightBoard")
+                root.put("version", 1)
+                val data = org.json.JSONObject()
+                for ((k, v) in all) {
+                    val e = org.json.JSONObject()
+                    when (v) {
+                        is Boolean -> { e.put("t", "b"); e.put("v", v) }
+                        is Int -> { e.put("t", "i"); e.put("v", v) }
+                        is Long -> { e.put("t", "l"); e.put("v", v) }
+                        is Float -> { e.put("t", "f"); e.put("v", v.toDouble()) }
+                        is String -> { e.put("t", "s"); e.put("v", v) }
+                        is Set<*> -> { e.put("t", "ss"); e.put("v", org.json.JSONArray(v.filterIsInstance<String>())) }
+                        else -> { }
+                    }
+                    if (e.length() > 0) data.put(k, e)
+                }
+                root.put("data", data)
+                ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(root.toString(2).toByteArray(Charsets.UTF_8))
+                }
+                setStrip("Pengaturan dicadangkan (${data.length()} kunci)")
+            } catch (e: Exception) {
+                setStrip("Gagal mencadangkan pengaturan")
+            }
+        }
+    }
+
+    val kbRestoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val text = ctx.contentResolver.openInputStream(uri)
+                    ?.bufferedReader()?.readText() ?: ""
+                val root = org.json.JSONObject(text)
+                val data = root.optJSONObject("data") ?: root
+                val ed = lightosPrefs(ctx).edit()
+                var n = 0
+                val keys = data.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val e = data.optJSONObject(k) ?: continue
+                    when (e.optString("t")) {
+                        "b" -> ed.putBoolean(k, e.optBoolean("v"))
+                        "i" -> ed.putInt(k, e.optInt("v"))
+                        "l" -> ed.putLong(k, e.optLong("v"))
+                        "f" -> ed.putFloat(k, e.optDouble("v").toFloat())
+                        "s" -> ed.putString(k, e.optString("v"))
+                        "ss" -> {
+                            val arr = e.optJSONArray("v")
+                            val set = HashSet<String>()
+                            if (arr != null) for (i in 0 until arr.length()) set.add(arr.optString(i))
+                            ed.putStringSet(k, set)
+                        }
+                        else -> continue
+                    }
+                    n++
+                }
+                ed.commit()
+                kbHeightFrac = kbHeightFraction(ctx)
+                kbLayoutStyle = loadAsInt(ctx, "kb_layout", KbLayout.LAYOUT_CUSTOM)
+                kbNumpad = loadAsBool(ctx, "kb_numpad", false)
+                kbVibPattern = loadAsInt(ctx, "kb_vib_pattern", 0)
+                setStrip("Pengaturan dipulihkan ($n kunci) — mulai ulang aplikasi untuk menerapkan semuanya")
+            } catch (e: Exception) {
+                setStrip("Gagal memulihkan: bukan file cadangan yang valid")
             }
         }
     }
@@ -4508,6 +4587,23 @@ fun LightOSScreen() {
                                             }
                                         }
                                         item {
+                                            SettingsToggleRow("NumPad", if (kbNumpad) "Aktif" else "Mati", kbNumpad, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbNumpad = !kbNumpad
+                                                saveAsBool(ctx, "kb_numpad", kbNumpad)
+                                                setStrip(if (kbNumpad) "Halaman NumPad aktif: ketuk Fn berurutan membuka emoji lalu numpad" else "Halaman NumPad mati")
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Cadangkan Pengaturan", "Ekspor JSON", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbExportLauncher.launch("lightboard-settings.json")
+                                            }
+                                        }
+                                        item {
+                                            SettingsToggleRow("Pulihkan Pengaturan", "Impor JSON", false, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                kbRestoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                            }
+                                        }
+                                        item {
                                             SettingsToggleRow("Enter Mengirim", if (kbEnterSend) "Aktif" else "Mati", kbEnterSend, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
                                                 kbEnterSend = !kbEnterSend
                                                 saveAsBool(ctx, "kb_enter_send", kbEnterSend)
@@ -4665,6 +4761,15 @@ fun LightOSScreen() {
                                                         saveAsInt(ctx, "kb_vib_ms", next.first)
                                                         setStrip("Intensitas getar: " + next.second)
                                                 }
+                                        }
+                                        item {
+                                            val patIdx = kbVibPattern.coerceIn(0, KB_VIB_PATTERNS.lastIndex)
+                                            SettingsToggleRow("Pola Getar", KB_VIB_PATTERNS[patIdx].first, patIdx > 0, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
+                                                val next = (patIdx + 1) % KB_VIB_PATTERNS.size
+                                                kbVibPattern = next
+                                                saveAsInt(ctx, "kb_vib_pattern", next)
+                                                setStrip("Pola getar: " + KB_VIB_PATTERNS[next].first)
+                                            }
                                         }
                                         item {
                                                 SettingsToggleRow("Spasi Lama = Ganti Keyboard", if (kbSpacePicker) "Aktif" else "Mati", kbSpacePicker, settingsSp, settingsPad, appFont, pageW, pillMinWidth = pageW * 0.2263f) {
