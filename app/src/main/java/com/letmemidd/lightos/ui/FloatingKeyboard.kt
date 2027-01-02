@@ -42,6 +42,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
@@ -847,6 +853,16 @@ object KbLearn {
     }
 
     /** Forget everything learned (words, pairs, triples). */
+    // v1.4.0: drop cached maps so the next load re-reads prefs
+    // (words learned/imported by another process — e.g. the
+    // settings import in the app process — become visible to
+    // this long-lived IME service process).
+    fun invalidateCache() {
+        wordsCache = null
+        pairsCache = null
+        triplesCache = null
+    }
+
     fun clearAll(ctx: Context) {
         wordsCache = mutableMapOf()
         pairsCache = mutableMapOf()
@@ -1337,6 +1353,19 @@ fun KeyboardPad(
     // v1.2.85 diagnostic: incoming-touch counter in the preview
     // (touches reaching this pad), mirrors the IME pad meter.
     val shown = if (kbDowns > 0) "⌁$kbDowns " + shownBase else shownBase
+    // v1.4.0: blinking block cursor at the end of the preview
+    // text (Android caret cadence), parity with the IME pad.
+    var cursorBlinkOn by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(530)
+            cursorBlinkOn = !cursorBlinkOn
+        }
+    }
+    val shownWithCursor = buildAnnotatedString {
+        append(shown)
+        withStyle(SpanStyle(color = if (cursorBlinkOn) colors.previewText else Color.Transparent)) { append("▍") }
+    }
     Box(modifier.then(Modifier.pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) {
@@ -1448,7 +1477,7 @@ fun KeyboardPad(
                     if (shown.isEmpty()) {
                         Text("ketikan muncul di sini", color = colors.placeholderText, fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1)
                     } else {
-                        Text(shown, color = colors.previewText, fontSize = 12.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(shownWithCursor, color = colors.previewText, fontSize = 12.sp, fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Spacer(Modifier.width(6.dp))
@@ -1639,6 +1668,7 @@ fun KeyboardKeysArea(
     val shiftNow by rememberUpdatedState(shift)
     val glidePreviewCb by rememberUpdatedState(onGlidePreview)
     val fbCtx = LocalContext.current
+    val fbView = LocalView.current
     val kbHSpaceDp = fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getInt("kb_hspace", 4).dp
     val kbSpaceLayoutOn = fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getBoolean("kb_space_layout", true)
     val kbNumpadOn = fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE).getBoolean("kb_numpad", false)
@@ -1653,6 +1683,10 @@ fun KeyboardKeysArea(
         try {
             val p = fbCtx.getSharedPreferences("lightos_prefs", Context.MODE_PRIVATE)
             if (p.getBoolean("kb_vibrate", true)) {
+                // v1.4.0: system haptic tap first (parity with
+                // the IME pad) — felt on devices where custom
+                // waveform effects are swallowed/throttled.
+                try { fbView.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP, android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING) } catch (e: Exception) { }
                 // v1.3.3: same fix as the IME pad — explicit
                 // amplitude + patterns treated as on/off starting
                 // with ON (the raw waveform's first segment is a
@@ -1667,10 +1701,13 @@ fun KeyboardKeysArea(
                     if (patIdx > 0 && patIdx < KB_VIB_PATTERNS.size) {
                         val base = KB_VIB_PATTERNS[patIdx].second
                         val timings = LongArray(base.size + 1) { if (it == 0) 0L else base[it - 1] }
-                        val amps = IntArray(timings.size) { if (it == 0) 0 else 255 }
+                        // v1.4.0: amplitudes must ALTERNATE 0/255
+                        // (off segments need amp 0).
+                        val amps = IntArray(timings.size) { if (it % 2 == 1) 255 else 0 }
                         vib.vibrate(android.os.VibrationEffect.createWaveform(timings, amps, -1))
                     } else {
-                        val ms = p.getInt("kb_vib_ms", 25).coerceIn(1, 300).toLong()
+                        // v1.4.0: 35ms floor (see IME pad).
+                        val ms = p.getInt("kb_vib_ms", 25).coerceIn(35, 300).toLong()
                         vib.vibrate(android.os.VibrationEffect.createOneShot(ms, 255))
                     }
                 }
