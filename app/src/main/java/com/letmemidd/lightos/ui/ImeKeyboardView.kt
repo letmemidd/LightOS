@@ -491,7 +491,7 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
         chipsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            visibility = View.GONE
+            visibility = View.VISIBLE
         }
         chipsRow.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(28))
         chipsRow.setPadding(dp(8), 0, dp(8), 0)
@@ -603,16 +603,17 @@ class ImeKeyboardView(context: Context) : FrameLayout(context) {
     private fun rebuildChips(snippets: List<String>, suggestions: List<String>) {
         chipsRow.removeAllViews()
         zones.removeAll { it.kind >= Z_CHIP_SUG }
-        var count = 0
         for (s in snippets.take(2)) {
             chipsRow.addView(chipView(s, Z_CHIP_SNIP))
-            count++
         }
         for (s in suggestions) {
             chipsRow.addView(chipView(s, Z_CHIP_SUG))
-            count++
         }
-        chipsRow.visibility = if (count > 0) View.VISIBLE else View.GONE
+        // v1.2.99: always reserve the fixed 28dp chips strip.
+        // Collapsing it when empty made the whole pad jump
+        // up/down by 28dp whenever suggestions appeared or
+        // vanished (user: "layar berkedip naik turun terus").
+        chipsRow.visibility = View.VISIBLE
     }
 
     private fun chipView(text: String, kind: Int): TextView {
