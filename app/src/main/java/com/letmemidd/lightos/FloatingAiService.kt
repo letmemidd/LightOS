@@ -42,7 +42,15 @@ import android.view.inputmethod.EditorInfo
 import android.graphics.Typeface
 import kotlinx.coroutines.*
 import org.json.JSONArray
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
 import com.letmemidd.lightos.launcher.LauncherApp
+import com.letmemidd.lightos.ui.MicAiButton
+import com.letmemidd.lightos.ui.SendAiButton
 import com.letmemidd.lightos.launcher.loadLauncherApps
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -159,8 +167,11 @@ class FloatingAiService : Service() {
     private var panelInput: EditText? = null
     private var panelShown = false
     @Volatile private var panelBusy = false
-    private var panelSendBtn: TextView? = null
-    private var panelMicBtn: TextView? = null
+    // v1.13.0: Compose state for the panel's homescreen-style
+    // mic/send buttons (MicAiButton/SendAiButton).
+    private var panelListeningUi by mutableStateOf(false)
+    private var panelMicAnimKey by mutableStateOf(0)
+    private var panelSendAnimKey by mutableStateOf(0)
     private var panelJob: Job? = null
     private var panelTtsJob: Job? = null
     private var panelTtsTrack: AudioTrack? = null
@@ -274,18 +285,19 @@ class FloatingAiService : Service() {
         if (fab != null) return
         val windowManager = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
         val density = resources.displayMetrics.density
-        fabSizePx = (36 * density).toInt().coerceAtLeast(1)
+        // v1.13.0: same size as the keyboard mini button (28dp).
+        fabSizePx = (28 * density).toInt().coerceAtLeast(1)
         val bg = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(0xE6000000.toInt())
-            setStroke((2 * density).toInt().coerceAtLeast(1), Color.argb(150, 255, 255, 255))
+            setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.argb(150, 255, 255, 255))
         }
         val view = ImageView(this).apply {
             alpha = 0.55f
             setImageResource(R.drawable.ic_robot_head)
             scaleType = ImageView.ScaleType.CENTER
             background = bg
-            val pad = (7 * density).toInt()
+            val pad = (5 * density).toInt()
             setPadding(pad, pad, pad, pad)
             setOnTouchListener { _, ev -> onFabTouch(ev) }
         }
@@ -397,7 +409,7 @@ class FloatingAiService : Service() {
                 setColor(0xF2000000.toInt())
                 setStroke(dp(1f).coerceAtLeast(1), Color.argb(120, 255, 255, 255))
             }
-            setPadding(dp(14f), dp(10f), dp(14f), dp(12f))
+            setPadding(dp(14f), dp(8f), dp(14f), dp(10f))
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val title = TextView(this).apply {
@@ -437,8 +449,9 @@ class FloatingAiService : Service() {
         val scroll = ScrollView(this).apply {
             addView(answerTv, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        val scrollParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150f))
-        scrollParams.topMargin = dp(8f)
+        // v1.13.0: shorter panel — answer area 150dp -> 92dp.
+        val scrollParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(92f))
+        scrollParams.topMargin = dp(6f)
         root.addView(scroll, scrollParams)
 
         val inputRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -464,49 +477,44 @@ class FloatingAiService : Service() {
             }
         }
         panelInput = input
-        val micBtn = TextView(this).apply {
-            text = "🎤"
-            setTextColor(Color.WHITE)
-            textSize = 15f
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(24f).toFloat()
-                setColor(Color.argb(40, 255, 255, 255))
-                setStroke(dp(1f).coerceAtLeast(1), Color.argb(160, 255, 255, 255))
-            }
-            setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
-            setOnClickListener { togglePanelMic() }
-        }
-        panelMicBtn = micBtn
-        val micParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        micParams.rightMargin = dp(8f)
-        inputRow.addView(micBtn, micParams)
-        inputRow.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val sendBtn = TextView(this).apply {
-            text = "Kirim"
-            setTextColor(Color.BLACK)
-            textSize = 14f
-            setTypeface(Typeface.DEFAULT_BOLD)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(24f).toFloat()
-                setColor(Color.WHITE)
-            }
-            setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
-            setOnClickListener {
-                when {
-                    panelListeningOwn -> stopOwnPanelRecording(true)
-                    panelBusy -> stopPanelGeneration()
-                    else -> submitPanel()
+        // v1.13.0: same mic button (glyph + animation) as the
+        // homescreen bottom area.
+        val micBtn = ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                MicAiButton(panelListeningUi, panelMicAnimKey, 40.dp) {
+                    panelMicAnimKey++
+                    togglePanelMic()
                 }
             }
         }
-        panelSendBtn = sendBtn
-        val sendParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        val micParams = LinearLayout.LayoutParams(dp(40f), dp(40f))
+        micParams.rightMargin = dp(8f)
+        inputRow.addView(micBtn, micParams)
+        inputRow.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // v1.13.0: same send button (paper-plane glyph +
+        // animation) as the homescreen; clicking while busy
+        // stops generation, exactly like there.
+        val sendBtn = ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                SendAiButton(panelSendAnimKey, 40.dp) {
+                    when {
+                        panelListeningOwn -> stopOwnPanelRecording(true)
+                        panelBusy -> stopPanelGeneration()
+                        else -> {
+                            panelSendAnimKey++
+                            submitPanel()
+                        }
+                    }
+                }
+            }
+        }
+        val sendParams = LinearLayout.LayoutParams(dp(40f), dp(40f))
         sendParams.leftMargin = dp(8f)
         inputRow.addView(sendBtn, sendParams)
         val rowParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        rowParams.topMargin = dp(10f)
+        rowParams.topMargin = dp(8f)
         root.addView(inputRow, rowParams)
 
         val lp = WindowManager.LayoutParams(
@@ -554,29 +562,16 @@ class FloatingAiService : Service() {
         panelView = null
         panelInput = null
         panelAnswer = null
-        panelSendBtn = null
-        panelMicBtn = null
         panelShown = false
     }
 
-    private fun updateSendBtn() {
-        val b = panelSendBtn ?: return
-        val busyNow = panelBusy
-        b.text = if (busyNow) "Berhenti" else "Kirim"
-        b.setTextColor(if (busyNow) Color.WHITE else Color.BLACK)
-        val r = 24f * resources.displayMetrics.density
-        b.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = r
-            setColor(if (busyNow) Color.argb(215, 205, 40, 40) else Color.WHITE)
-        }
-    }
+    // v1.13.0: the Compose send button always shows the
+    // homescreen paper-plane (clicking while busy stops, as
+    // on the homescreen) — nothing to repaint here.
+    private fun updateSendBtn() { }
 
     private fun updateMicBtn() {
-        val b = panelMicBtn ?: return
-        val listening = panelListeningOwn || panelRecogListening
-        b.text = if (listening) "■" else "🎤"
-        b.setTextColor(if (listening) Color.argb(255, 255, 120, 120) else Color.WHITE)
+        panelListeningUi = panelListeningOwn || panelRecogListening
     }
 
     private fun stopPanelGeneration() {
